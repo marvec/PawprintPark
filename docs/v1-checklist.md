@@ -33,9 +33,9 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | Night can be fast-forwarded | 1 | `time.test.js › clock › night can be fast-forwarded, and the skip ends at sunrise` |
 | [x] | Hourly, daily, monthly and yearly work runs exactly once per boundary (wages and interest monthly) | 1 | `time.test.js › clock › every boundary is reported once, even across a long step` |
 | [x] | In-game seasons follow the months | 1 | `time.test.js › calendar › seasons follow the months` |
-| [ ] | The game runs only while open; nothing happens while closed or in the background | 4 | |
-| [ ] | Speed controls in the HUD, by keyboard, mouse and touch | 4 | |
-| [ ] | The game pauses automatically while a full-screen menu is open on a phone | 4 | |
+| [x] | The game runs only while open; nothing happens while closed or in the background | 4 | `session.test.js › the clock in the loop › only moves when the loop steps, and not while a menu pauses it`; `bun scripts/game-shots.js` checks `stillWhileHidden` (the renderer stops in the background) |
+| [x] | Speed controls in the HUD, by keyboard, mouse and touch | 4 | `gameUi.test.js › game screens › the HUD shows the new zoo…`; keys 0–3 and F; `docs/game/m04/walk-desktop.jpg`, `night-phone.jpg` (skip to morning) |
+| [x] | The game pauses automatically while a full-screen menu is open on a phone | 4 | `bun scripts/game-shots.js` checks `shopPauses` (phone: true, desktop: false) and `menuPauses`; `docs/game/m04/shop-phone.jpg` |
 | [ ] | Visitors leave in the evening; animals sleep at night and nocturnal species are active | 5 | |
 | [ ] | Only staff with staff quarters work night shifts | 8 | |
 | [ ] | Wages and loan interest are charged monthly | 6 | |
@@ -50,9 +50,9 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | Paths are automatic: placing something connects it to the network on its viewing or entrance side | 1 | `paths.test.js › automatic paths › a new enclosure gets a route from its viewing side to the network`; `› removing a placement keeps every other one connected` |
 | [x] | Start: entrance gate with a sign, two Farmyard enclosures, a small storehouse | 1 | `paths.test.js › starting layout › gate, storehouse and two Farmyard enclosures sit in the start area without overlapping`; `› every starting placement connects to the gate on the same paths for every seed` |
 | [x] | One enclosure is empty; the other holds a neglected sheep (dirty, empty feeder and water, low happiness, mild illness) | 1 | `state.test.js › a new zoo › holds a neglected sheep next to an empty enclosure (PRD §3)` |
-| [x] | The player names the zoo ("Pawprint Park" by default) | 1 | `state.test.js › a new zoo › starts with 2,000 Z, the default name and the start plots` (core); naming UI in M4 |
-| [ ] | The world scene: terrain, water, trees, rocks, plots and paths drawn from the world state | 4 | |
-| [ ] | The new-zoo flow asks for the name; the name shows on the entrance sign and in awards | 4 | |
+| [x] | The player names the zoo ("Pawprint Park" by default) | 1 | `state.test.js › a new zoo › starts with 2,000 Z, the default name and the start plots` (core); naming UI: `docs/game/m04/new-zoo-desktop.jpg` |
+| [x] | The world scene: terrain, water, trees, rocks, plots and paths drawn from the world state | 4 | `gameUi.test.js › the world view frees what it drops › …`; `docs/game/m04/overview-desktop.jpg`, `placed-desktop.jpg` |
+| [x] | The new-zoo flow asks for the name; the name shows on the entrance sign and in awards | 4 | `docs/game/m04/new-zoo-desktop.jpg`, `build-desktop.jpg` (the sign); `__pawprint.newZoo(seed, name)`. Awards come with achievements (M6) |
 | [ ] | Land plots are bought with stars | 6 | |
 | [ ] | The entrance gate can be decorated | 8 | |
 
@@ -60,15 +60,15 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 
 | ✓ | Requirement | M | Proof |
 |---|---|---|---|
-| [ ] | A 3/4 camera follows the keeper; zooming out gives the overview; rotation in 90° steps | 4 | |
-| [ ] | Movement by WASD/arrows, an on-screen joystick, and tap/click to walk | 4 | |
+| [x] | A 3/4 camera follows the keeper; zooming out gives the overview; rotation in 90° steps | 4 | `src/game/camera.js`; `docs/game/m04/walk-desktop.jpg`, `overview-desktop.jpg`; `__pawprint.view('overview' | 'left' | 'right')` |
+| [x] | Movement by WASD/arrows, an on-screen joystick, and tap/click to walk | 4 | `session.test.js › the keeper › …` (walls, sliding, routes, walking to a spot); `docs/game/m04/walk-phone.jpg` (joystick); `__pawprint.walk(x, z)` |
 | [ ] | Quick-travel to alerts, listed animals and enclosures | 5 | |
 | [ ] | An unlockable golf cart makes the keeper faster | 6 | |
 | [ ] | Chores: walk up and press E, Space, click or tap; a 1–2 s progress ring | 5 | |
 | [ ] | Chores: fill feeder, fill water, pick up poop, clean, give medicine, pet/brush/treat, repair fence | 5 | |
-| [ ] | Build mode from the overview: pick a shop item, ghost preview shows valid spots | 4 | |
-| [ ] | Items can be rotated, moved and sold back; the keeper doesn't need to walk there | 4 | |
-| [ ] | Everything works by keyboard, mouse and touch | 4 | |
+| [x] | Build mode from the overview: pick a shop item, ghost preview shows valid spots | 4 | `build.test.js › placing › …`; `docs/game/m04/shop-desktop.jpg`, `build-desktop.jpg`, `build-invalid-desktop.jpg`, `placed-desktop.jpg`; `__pawprint.build(size, biome)` |
+| [x] | Items can be rotated, moved and sold back; the keeper doesn't need to walk there | 4 | `build.test.js › moving, turning and selling › …`; `docs/game/m04/select-desktop.jpg`, `select-phone.jpg` |
+| [x] | Everything works by keyboard, mouse and touch | 4 | Keys, mouse and touch for every M4 action in `src/game/game.js` and the controls sheet (`gameUi.test.js`); camera buttons for touch (`docs/game/m04/*-phone.jpg`). Full audit in M11 |
 
 ## §5 Enclosures and habitats
 
@@ -209,7 +209,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [ ] | Tutorial: walk to the sheep, clean, feed and water, name it, treat it, buy a goat, set the entrance fee | 6 | |
 | [ ] | Tutorial reward 1,000 Z, also when skipped; the tutorial can be skipped | 6 | |
 | [ ] | One-off tips when later features unlock | 6 | |
-| [ ] | HUD: coins, stars, level and XP, date and time, speed, reputation, buttons for alerts, shop, stats, Zoopedia, menu | 4 | |
+| [x] | HUD: coins, stars, level and XP, date and time, speed, reputation, buttons for alerts, shop, stats, Zoopedia, menu | 4 | `gameUi.test.js › game screens › the HUD shows the new zoo…`; `docs/game/m04/walk-desktop.jpg`, `walk-phone.jpg` (level, XP and reputation are placeholders until M6) |
 | [ ] | The alert feed warns before things become critical; tapping an alert quick-travels there | 5 | |
 
 ## §16 Audio
@@ -247,8 +247,8 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | Storage use is reported and the picker warns when nearly full (core) | 1 | `slots.test.js › slot store › reports storage use and warns when nearly full` |
 | [x] | A full or blocked storage never crashes the game | 1 | `slots.test.js › slot store › a full or blocked storage returns an error instead of throwing` |
 | [x] | Slots can be deleted, exported and imported as a file (core) | 1 | `slots.test.js › slot store › deleting a slot removes its save and thumbnail`; `› exports a slot as a file and imports it into a new slot`; `› refuses imports that are not saves` |
-| [ ] | Autosave every in-game day and when the app goes to the background | 4 | |
-| [ ] | The slot picker shows name, date, thumbnail and storage use | 4 | |
+| [x] | Autosave every in-game day and when the app goes to the background | 4 | `session.test.js › the clock in the loop › a day boundary is reported once (for the autosave)…`; `bun scripts/game-shots.js` checks `autosaveAtMidnight` and `autosaveInBackground`; reload identical |
+| [x] | The slot picker shows name, date, thumbnail and storage use | 4 | `gameUi.test.js › game screens › render…`; `docs/game/m04/slots-desktop.jpg`, `slots-phone.jpg` |
 | [ ] | Export, import and delete in the picker UI; the near-full warning on screen | 11 | |
 | [ ] | Saves are mirrored to native storage in the apps | — | Out of scope for v1 milestones (Capacitor apps) |
 
@@ -378,6 +378,51 @@ The milestone 3 decisions below were approved on 2026-11-09.
   with each slot (`thumbnail` in the slot store).
 - **Mockup page text** (M3): the dev panel is English only, like the other mockups. Everything inside the stage comes
   from the strings table.
+
+The milestone 4 decisions below are open for review.
+
+- **Starting a game** (M4): the game continues the zoo played last. Without one, it asks for the zoo's name over a
+  preview of the new zoo, whose seed is picked at random. "New zoo" in the slot picker does the same. The title screen
+  (and the pause menu's "Back to the title") is gone; the pause menu leads to the slot picker instead.
+- **Where the keeper walks** (M4): on the zoo's own land (unlocked, dry, slopes up to 1.2 height per tile) and outside
+  every footprint, so not into enclosures until milestone 5 opens their keeper gates. The keeper walks at 5 m/s in real
+  time whatever the game speed, also while paused at speed 0; only the menus stop everything. The keeper starts on the
+  avenue, eight tiles in from the gate, and the position is saved (`keeper` in the state).
+- **Camera** (M4): close up the camera is 34 m from the keeper. Past 110 m it is the overview: it lets go of the keeper,
+  WASD and the joystick pan instead of walking, and a tap picks an enclosure instead of walking. V (or the map button)
+  jumps between the keeper and a 300 m overview. Dragging pans at any distance; walking brings the camera back.
+- **Camera buttons** (M4): turn left, overview and turn right sit in a small group bottom right on desktops and tablets
+  (above the action button on touch) and in a column on the left on phones, because touch has no Q and R. The mockup
+  had no camera buttons.
+- **Build mode keys** (M4): R rotates the ghost (as in the mockup), so in build mode the camera turns with Q and E.
+  M moves and X sells the picked enclosure; Enter places or finishes; Esc cancels.
+- **Placing by mouse and touch** (M4): with a mouse the ghost follows the pointer and a click places it. On touch the
+  ghost stays in the middle of the view as you drag the map, a tap moves it to the tapped spot, and the Place button
+  builds it. Keys pan the view under the ghost.
+- **Picking things** (M4): in the overview, a tap or click on an enclosure (or Enter on the one in the middle) picks it,
+  showing rotate, move, sell and done. The entrance gate can't move; only enclosures can be sold.
+- **Moving** (M4): moving or turning is free. A moved placement goes last in the path replay order, and a move or a sale
+  that would leave something without a path is refused ("Something would lose its path").
+- **Selling** (M4): an empty enclosure pays back half its coin price (`sellRefund` 0.5 in `economy.js`); its stars are
+  not paid back. Milestone 6 may change this.
+- **Prices** (M4): enclosures and plots cost what economy.md §3.5 says. A new zoo has no stars, so the "Get stars"
+  dialog (approved in M3) is in now with its free packs (25, 100, 500); the exchange to coins waits for milestone 6.
+- **The shop** (M4): only the Enclosures section (biome, size, land) and "Get stars" are in; the other sections come
+  with their systems. The dock's Alerts, Statistics and Zoopedia buttons are there but disabled ("Coming soon"), and so
+  is Settings in the pause menu.
+- **HUD placeholders** (M4): level 1 with 0 of 30 XP, reputation 50, sunny weather and a temperature by season (spring
+  14 °C) until milestones 6 and 9.
+- **Day and night** (M4): the light blends between the approved dawn, day, dusk and night looks by the hour (night
+  until 4:48, dawn at 5:36, day 6:48–18:36, dusk at 19:24, night from 20:12). "Skip to morning" (F, or the moon button
+  next to the speeds) shows only at night.
+- **Pausing** (M4): the pause menu, slots, naming and controls stop the clock everywhere; the shop and "Get stars" stop
+  it on phones, where they fill the screen.
+- **Autosave** (M4): every in-game day, when the app goes to the background, and when the page closes. Each save keeps a
+  192×120 JPEG of the view as the slot's thumbnail (about 5–8 KB). The slot picker shows "Day N", counted from the day
+  the zoo opened.
+- **The map's edge** (M4): where the edge stands above the land outside, a 40 m grassy slope now runs down to it,
+  instead of an upright earth wall. From the game's 300 m overview the walls showed as a speckled dark seam (seen
+  almost edge-on). Where the edge dips below (a river leaving the map) the wall stays.
 
 ## Problems
 

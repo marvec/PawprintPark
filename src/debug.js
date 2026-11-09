@@ -4,7 +4,8 @@ import { generateMap } from './core/map.js';
 import { buildPathNetwork } from './core/paths.js';
 import { createSlotStore } from './core/slots.js';
 import { createWorld, serialize } from './core/state.js';
-import { calendarOf } from './core/time.js';
+import { calendarOf, HOURS, MINUTES_PER_DAY, MINUTES_PER_HOUR } from './core/time.js';
+import { dayOfPlay } from './ui/model.js';
 
 const DEV_MARKER = 'pawprint-dev-helpers';
 
@@ -41,9 +42,112 @@ Object.assign(globalThis, {
     /** Saves a fresh zoo for a seed into a new slot (for trying the slot store). */
     saveNew(seed = 1, name) {
       const w = createWorld({ seed, name });
-      return createSlotStore(localStorage).save(serialize(w), { name: w.name, savedAt: Date.now(), day: calendarOf(w.clock.minute).dayIndex });
+      return createSlotStore(localStorage).save(serialize(w), { name: w.name, savedAt: Date.now(), day: dayOfPlay(w) });
     },
   },
 });
+
+/** Hours for the named times of day. */
+const TIME_NAMES = { dawn: HOURS.dawn + 0.5, morning: 9, day: 13, noon: 12, dusk: HOURS.sunset + 0.5, night: 22, midnight: 0 };
+
+/**
+ * Game helpers, attached once the game has started (main.js). They jump the game to a state for testing and
+ * screenshots.
+ * @param {{ game: ReturnType<typeof import('./game/game.js').createGame>, renderer: ReturnType<typeof import('./engine/renderer.js').createRenderer> }} o
+ */
+export function attach({ game, renderer }) {
+  Object.assign(globalThis.__pawprint, {
+    game,
+    /** The world state being played. */
+    state: () => game.session.state,
+    /** Starts a new zoo on a seed (saved into a new slot), skipping the naming dialog. */
+    newZoo(seed = 1, name) {
+      game.g.firstZoo = false;
+      game.g.screen = 'hud';
+      game.newZoo(seed >>> 0, name);
+      return game.snapshot().length;
+    },
+    /**
+     * Sets the time of day today: a name (dawn, morning, noon, day, dusk, night, midnight), 'HH:MM' or an hour.
+     * Returns the date and time.
+     */
+    time(when = 'day') {
+      const clock = game.session.state.clock;
+      let hour = typeof when === 'number' ? when : TIME_NAMES[when];
+      if (hour === undefined && /^\d{1,2}:\d{2}$/.test(String(when))) {
+        const [h, m] = String(when).split(':').map(Number);
+        hour = h + m / 60;
+      }
+      if (hour === undefined) throw new Error(`Unknown time ${when}`);
+      clock.minute = Math.floor(clock.minute / MINUTES_PER_DAY) * MINUTES_PER_DAY + Math.round(hour * MINUTES_PER_HOUR);
+      clock.skipNight = false;
+      game.render();
+      return calendarOf(clock.minute);
+    },
+    /**
+     * Opens build mode with a ghost near the view's middle: `size` S–XL and a v1 biome. Adds the stars and coins it
+     * needs, so the ghost can be placed. Returns the ghost's spot and verdict.
+     */
+    build(size = 'M', biome = 'african-savanna') {
+      const st = game.session.state;
+      st.stars = Math.max(st.stars, 200);
+      st.coins = Math.max(st.coins, 60000);
+      game.g.screen = 'hud';
+      game.startPlacing({ kind: 'enclosure', size, biome });
+      return { spot: game.g.spot, check: game.g.check };
+    },
+    /** Places what build mode holds, as the Place button does. */
+    place() {
+      game.commitGhost();
+      return game.g.mode;
+    },
+    /** Opens land buying in the overview. */
+    land() {
+      game.session.state.stars = Math.max(game.session.state.stars, 100);
+      game.startPlots();
+    },
+    /** Camera: 'overview', 'keeper', or a quarter turn with 'left' / 'right'. */
+    view(what = 'overview') {
+      if (what === 'overview') game.cam.setDist(300);
+      else if (what === 'keeper') game.cam.followKeeper(34);
+      else game.cam.turn(what === 'left' ? -1 : 1);
+      game.render();
+    },
+    /** Walks the keeper to a tile (or by an offset in tiles with `{ by: true }`). */
+    walk(x, z, { by = false } = {}) {
+      const k = game.session.state.keeper;
+      return game.session.walkTo(by ? k.x + x : x, by ? k.z + z : z);
+    },
+    stars(n = 100) {
+      game.session.addStars(n);
+      game.render();
+      return game.session.state.stars;
+    },
+    coins(n = 10000) {
+      game.session.state.coins += n;
+      game.render();
+      return game.session.state.coins;
+    },
+    save: () => game.save({ quiet: false }),
+    /** The save text of the zoo being played. */
+    snapshot: () => game.snapshot(),
+    /** The zoo as it was right after loading, before any frame ran (to check a reload is identical). */
+    loaded: () => game.g.loaded,
+    /** Loses the WebGL context and gets it back, to check the game survives it. */
+    async loseContext(ms = 300) {
+      const ext = renderer.renderer.getContext().getExtension('WEBGL_lose_context');
+      if (!ext) return 'no WEBGL_lose_context';
+      ext.loseContext();
+      await new Promise((r) => setTimeout(r, ms));
+      ext.restoreContext();
+      await new Promise((r) => setTimeout(r, ms));
+      renderer.step(2);
+      return { lost: renderer.lost, calls: renderer.renderer.info.render.calls };
+    },
+    /** GPU memory and draw calls, to check that rebuilding the world doesn't leak. */
+    memory: () => ({ ...renderer.renderer.info.memory, calls: renderer.renderer.info.render.calls, triangles: renderer.renderer.info.render.triangles }),
+  });
+  console.info('Pawprint Park game helpers: __pawprint.{ newZoo(seed, name), time(when), build(size, biome), place(), land(), view(what), walk(x, z), stars(n), coins(n), save(), snapshot(), loaded(), loseContext(), memory(), state(), game }');
+}
 
 console.info('Pawprint Park dev helpers: __pawprint.{ mockup(), worldMockup(query), uiMockup(query), world(seed), map(seed), slots(), saveNew(seed) }, __step(frames)');

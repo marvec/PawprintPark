@@ -22,15 +22,16 @@ export { groundY } from './terrain.js';
  *   map: import('../../core/map.js').GameMap, plots: number[], placements: WorldThing[],
  *   network: { path: Uint8Array }, name: string,
  *   materials: ReturnType<typeof import('./kit.js').createWorldMaterials>, detail?: number,
- *   sign?: (name: string) => THREE.Texture | null,
- * }} opts
+ *   sign?: (name: string) => THREE.Texture | null, terrain?: ReturnType<typeof buildTerrain>,
+ * }} opts `terrain` reuses terrain built before (it is the slow part, and only changes with the plots); the caller
+ *   keeps it and disposes it.
  */
-export function buildWorldScene({ map, plots, placements, network, name, materials, detail = 1, sign }) {
+export function buildWorldScene({ map, plots, placements, network, name, materials, detail = 1, sign, terrain: reuse }) {
   const group = new THREE.Group();
   group.name = 'world';
   const ground = (x, z) => groundY(map, x, z);
 
-  const terrain = buildTerrain(map, { plots });
+  const terrain = reuse ?? buildTerrain(map, { plots });
   group.add(terrain.group);
 
   const n = map.size;
@@ -118,7 +119,8 @@ export function buildWorldScene({ map, plots, placements, network, name, materia
       group.traverse((o) => o.name === 'roof' && (o.visible = visible));
     },
     dispose() {
-      terrain.dispose();
+      if (!reuse) terrain.dispose();
+      group.remove(terrain.group);
       scatter.dispose();
       group.traverse((o) => {
         // Terrain and scatter free their own; animal geometry is cached and shared, so it stays.

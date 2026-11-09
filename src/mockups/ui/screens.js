@@ -4,11 +4,14 @@
 // and wires `data-go` buttons. Every piece of text comes from the strings table; names of animals, staff and zoos
 // are data.
 
-import { stretchText } from '../../core/strings.js';
 import { calendarOf } from '../../core/time.js';
 import { SPECIES } from '../../data/species.js';
 import { ENCLOSURE_SIZES } from '../../data/world.js';
-import { coinIcon, icon, pawIcon, starIcon, warningIcon, WARNING_KINDS } from './icons.js';
+import { HOTKEYS, renderHud, touchControls, goalRow, keyOf } from '../../ui/hud.js';
+import { coinIcon, icon, pawIcon, starIcon, warningIcon, WARNING_KINDS } from '../../ui/icons.js';
+import { ago, btn, coins, esc, kbd, num, placeName, sheet, speciesName, stars } from '../../ui/widgets.js';
+
+export { HOTKEYS, renderHud, speciesName };
 
 /**
  * @typedef {{ t: (key: string, params?: Record<string, string | number>) => string, long: boolean, data: any,
@@ -18,68 +21,7 @@ import { coinIcon, icon, pawIcon, starIcon, warningIcon, WARNING_KINDS } from '.
 
 const SPECIES_BY_ID = Object.fromEntries(SPECIES.map((s) => [s.id, s]));
 
-/**
- * Game hotkeys shown on the HUD (desktop) and handled by the page. The keeper's movement keys (WASD, arrows),
- * E/Space for the action and Q/R for turning the camera are taken.
- */
-export const HOTKEYS = { n: 'alerts', b: 'shop', i: 'stats', z: 'zoopedia', escape: 'pause', p: 'pause', t: 'travel', c: 'photo', k: 'staff', g: 'goals', m: 'badges' };
-const keyOf = (screen) => Object.keys(HOTKEYS).find((k) => HOTKEYS[k] === screen && k !== 'escape');
-
 // ---- Helpers -------------------------------------------------------------------------------------------------------
-
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-
-/** Numbers in the UI language's style (Czech groups thousands with a space). */
-const num = (ctx, n) => new Intl.NumberFormat(ctx.long ? 'cs' : 'en').format(n);
-
-/** A species' name: from the strings table once it has one (milestone 11), from the catalogue until then. */
-export function speciesName(ctx, id) {
-  const key = `species.${id}`;
-  const v = ctx.t(key);
-  if (v !== key) return v;
-  const name = SPECIES_BY_ID[id]?.name ?? id;
-  return ctx.long ? stretchText(name) : name;
-}
-
-/** An enclosure's default name, e.g. "Savanna 2". */
-const placeName = (ctx, p) => (p ? (p.building ? ctx.t(`building.${p.building}`) : ctx.t('place.enclosure', { biome: ctx.t(`biome.short.${p.biome}`), n: p.n })) : ctx.t('place.wholeZoo'));
-
-const coins = (ctx, n) => `<span class="money">${coinIcon(16)}${num(ctx, n)}</span>`;
-const stars = (ctx, n) => `<span class="money">${starIcon(16)}${num(ctx, n)}</span>`;
-
-/** A key hint, shown only with a keyboard (the page hides them on touch layouts). */
-const kbd = (k) => (k ? `<kbd>${k === 'escape' ? 'Esc' : k.toUpperCase()}</kbd>` : '');
-
-/**
- * A button. `go` opens a screen (and `variant`), so the mockup can be clicked through.
- * @param {string} label
- * @param {{ icon?: string, cls?: string, go?: string, variant?: string, key?: string, title?: string, pressed?: boolean, disabled?: boolean, iconOnly?: boolean }} [o]
- */
-function btn(label, o = {}) {
-  const attrs = [
-    o.go ? `data-go="${o.go}"` : '',
-    o.variant ? `data-variant="${o.variant}"` : '',
-    o.pressed !== undefined ? `aria-pressed="${o.pressed}"` : '',
-    o.disabled ? 'disabled' : '',
-    o.iconOnly ? `aria-label="${esc(label)}" title="${esc(label)}"` : '',
-  ].join(' ');
-  const body = o.iconOnly ? icon(o.icon) : `${o.icon ? icon(o.icon) : ''}<span>${label}</span>`;
-  return `<button type="button" class="btn ${o.cls ?? ''}" ${attrs}>${body}${kbd(o.key)}</button>`;
-}
-
-/** A dialog or sheet with a title bar and a close button. */
-function sheet(ctx, { title, body, cls = '', icon: ic = '', back = '', footer = '' }) {
-  return `<section class="sheet ${cls}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-    <header class="sheet-head">
-      ${back ? btn(ctx.t('ui.back'), { icon: 'back', go: back, iconOnly: true, cls: 'ghost round' }) : ''}
-      ${ic ? `<span class="sheet-icon">${ic}</span>` : ''}
-      <h2>${title}</h2>
-      ${btn(ctx.t('ui.close'), { icon: 'close', go: 'hud', iconOnly: true, cls: 'ghost round', key: '' })}
-    </header>
-    <div class="sheet-body">${body}</div>
-    ${footer ? `<footer class="sheet-foot">${footer}</footer>` : ''}
-  </section>`;
-}
 
 /** Tabs that switch the screen's variant. */
 function tabs(ctx, screen, list, current, labelKey) {
@@ -101,83 +43,7 @@ const portrait = (id, { size = 56, silhouette = false } = {}) =>
 /** Quality as 1–5 pips. */
 const pips = (n, max = 5) => `<span class="pips" aria-label="${n}/${max}">${Array.from({ length: max }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
 
-const ago = (ctx, minutes) => (minutes < 60 ? ctx.t('time.minutesAgo', { count: minutes }) : minutes < 60 * 24 ? ctx.t('time.hoursAgo', { count: Math.round(minutes / 60) }) : ctx.t('time.daysAgo', { count: Math.round(minutes / 1440) }));
-
 const sexMark = (ctx, sex) => `<span class="sex ${sex}" title="${ctx.t(`sex.${sex}`)}">${sex === 'male' ? '♂' : '♀'}</span>`;
-
-// ---- HUD (PRD §15.2) -----------------------------------------------------------------------------------------------
-
-/** The HUD: resources top left, date and speed top right, the button dock, goals, and touch controls. */
-export function renderHud(ctx, { parts = 'full', active = '' } = {}) {
-  const { zoo, alerts, goals } = ctx.data;
-  const cal = calendarOf(zoo.minute);
-  const xpShare = Math.round((zoo.xp / zoo.xpNext) * 100);
-  const rep = zoo.reputation / 20;
-  const paws = Array.from({ length: 5 }, (_, i) => pawIcon(17, Math.max(0, Math.min(1, rep - i)), `r${i}`)).join('');
-  const date = ctx.t('calendar.dateShort', { day: cal.day, month: ctx.t(`calendar.monthShort.${cal.month}`) });
-  const time = ctx.t('calendar.time', { hour: cal.hour, minute: String(cal.minute).padStart(2, '0') });
-  const speeds = [0, 1, 2, 3]
-    .map((s) => `<button type="button" class="speed" aria-pressed="${s === zoo.speed}" aria-label="${ctx.t(`hud.speed.${s}`)}" title="${ctx.t(`hud.speed.${s}`)}">${s === 0 ? icon('pause', { size: 16 }) : `<span class="chev">${'›'.repeat(s)}</span>`}${kbd(String(s))}</button>`)
-    .join('');
-  const top = `<header class="hud-top">
-    <div class="hud-res">
-      <button type="button" class="level" data-go="levelup" aria-label="${ctx.t('hud.levelAria', { level: zoo.level, xp: num(ctx, zoo.xp), next: num(ctx, zoo.xpNext) })}">
-        <span class="level-num">${zoo.level}</span>
-        <span class="xp"><span class="xp-fill" style="width:${xpShare}%"></span></span>
-        <span class="xp-text">${ctx.t('hud.xp', { xp: num(ctx, zoo.xp), next: num(ctx, zoo.xpNext) })}</span>
-      </button>
-      <span class="chip" title="${ctx.t('hud.coins')}">${coinIcon(18)}<b>${num(ctx, zoo.coins)}</b></span>
-      <button type="button" class="chip" data-go="stars" title="${ctx.t('hud.stars')}">${starIcon(18)}<b>${num(ctx, zoo.stars)}</b><span class="plus">${icon('plus', { size: 14 })}</span></button>
-      <span class="chip rep" title="${ctx.t('hud.reputation', { value: zoo.reputation })}"><span class="paws">${paws}</span><span class="rep-one">${pawIcon(17, 1, 'one')}<b>${zoo.reputation}</b></span></span>
-    </div>
-    <div class="hud-time">
-      <span class="chip clock">${icon(zoo.weather, { size: 18 })}<span>${ctx.t('hud.temperature', { degrees: zoo.temperature })}</span><b>${date}</b><b class="time">${time}</b></span>
-      <span class="speeds" role="group" aria-label="${ctx.t('hud.speed')}">${speeds}</span>
-    </div>
-  </header>`;
-  if (parts === 'top') return top;
-  const warn = alerts.filter((a) => a.level === 'critical').length;
-  const dock = `<nav class="hud-dock" aria-label="${ctx.t('hud.menu')}">
-    ${[
-      ['alerts', 'bell', `<span class="count ${warn ? 'hot' : ''}">${alerts.length}</span>`],
-      ['shop', 'shop', ''],
-      ['stats', 'stats', ''],
-      ['zoopedia', 'book', ''],
-      ['pause', 'menu', ''],
-    ]
-      .map(([go, ic, extra]) => `<button type="button" class="dock-btn" data-go="${go}" aria-pressed="${active === go}" aria-label="${ctx.t(`hud.${go === 'pause' ? 'menu' : go}`)}">${icon(ic, { size: 24 })}${extra}<span class="dock-label">${ctx.t(`hud.${go === 'pause' ? 'menu' : go}`)}</span>${kbd(keyOf(go) ?? (go === 'pause' ? 'escape' : ''))}</button>`)
-      .join('')}
-  </nav>`;
-  const g = goals.active;
-  const goalList = `<aside class="hud-goals" aria-label="${ctx.t('goals.title')}">
-    <button type="button" class="goals-head" data-go="goals">${icon('flag', { size: 16 })}<span>${ctx.t('goals.title')}</span>${kbd('g')}</button>
-    ${g.map((x) => goalRow(ctx, x, true)).join('')}
-  </aside>`;
-  return `${top}${parts === 'full' ? goalList : ''}${dock}${ctx.touch && (parts === 'full' || parts === 'dock') ? touchControls(ctx) : ''}`;
-}
-
-function goalRow(ctx, g, compact = false) {
-  const [a, b] = g.progress ?? [0, 1];
-  const params = { ...g.params };
-  if (params.species) params.species = speciesName(ctx, params.species);
-  if (params.biome) params.biome = ctx.t(`biome.${params.biome}`);
-  if (params.count !== undefined) params.count = num(ctx, params.count);
-  return `<div class="goal ${g.done ? 'done' : ''} ${compact ? 'compact' : ''}">
-    <span class="goal-check">${g.done ? icon('check', { size: 14 }) : ''}</span>
-    <span class="goal-text">${ctx.t(g.key, params)}</span>
-    ${b > 1 && !g.done ? `<span class="goal-prog"><span style="width:${Math.round((a / b) * 100)}%"></span></span><span class="goal-num">${num(ctx, a)}/${num(ctx, b)}</span>` : ''}
-    ${g.stars && !compact ? `<span class="goal-reward">${stars(ctx, g.stars)}<span class="xp-chip">${ctx.t('ui.xp', { xp: g.xp })}</span></span>` : ''}
-  </div>`;
-}
-
-/** The on-screen joystick and action button (PRD §4); `ring` 0–1 draws the chore progress ring on the button. */
-function touchControls(ctx, { ring = -1, label = '' } = {}) {
-  const r = 46;
-  const c = 2 * Math.PI * r;
-  const ringSvg = ring >= 0 ? `<svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="${r}" class="ring-track"/><circle cx="50" cy="50" r="${r}" class="ring-fill" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - ring)).toFixed(1)}"/></svg>` : '';
-  return `<div class="joystick" role="img" aria-label="${ctx.t('controls.joystick')}"><span class="stick"></span></div>
-  <button type="button" class="action" aria-label="${ctx.t('controls.action')}">${ringSvg}<span class="action-face">${icon(label || 'hand', { size: 30 })}</span></button>`;
-}
 
 // ---- Screens -------------------------------------------------------------------------------------------------------
 

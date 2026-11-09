@@ -1,5 +1,5 @@
-/* The UI mockup's look: warm cream cards with soft shadows over the world (PRD §17), rounded type, big touch
-   targets. Layouts switch on #stage[data-layout] = phone | phone-land | tablet | desktop, which the page sets from
+/* The game's UI look, approved on the UI mockup (milestone 3), which shares this file: warm cream cards with soft
+   shadows over the world (PRD §17), rounded type, big touch targets. Layouts switch on #stage[data-layout] = phone | phone-land | tablet | desktop, which the page sets from
    the stage's size, so a device frame on a desktop browser lays out exactly like the device. */
 
 :root {
@@ -3250,4 +3250,104 @@ button.chip {
 #stage[data-layout='phone-land'] .pause .btn.wide {
   min-height: 42px;
   font-size: 15px;
+}
+
+/* ---- The game (milestone 4): camera buttons, hints, land tags, and states the mockup didn't need -------------- */
+
+.cam-buttons {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 999px;
+  background: var(--glass);
+  box-shadow: var(--shadow);
+}
+.cam-buttons .btn[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.cam-left svg {
+  scale: -1 1;
+}
+#stage[data-touch='1'] .cam-buttons {
+  bottom: 150px;
+}
+#stage[data-layout='phone'] .cam-buttons,
+#stage[data-layout='phone-land'] .cam-buttons {
+  right: auto;
+  left: max(12px, env(safe-area-inset-left));
+  top: 50%;
+  bottom: auto;
+  translate: 0 -50%;
+  flex-direction: column;
+}
+.pick-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 700;
+  font-size: 13.5px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#stage[data-layout='phone'] .pick-hint,
+#stage[data-layout='phone-land'] .pick-hint {
+  bottom: 190px;
+  white-space: normal;
+  width: max-content;
+  max-width: calc(100% - 140px);
+}
+.plot-tag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 800 15px/1 var(--font);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}
+.plot-tag.short {
+  opacity: 0.75;
+}
+.item.short .item-btn {
+  opacity: 0.8;
+}
+.short-of {
+  color: var(--bad) !important;
+  font-weight: 700;
+}
+.slot-actions .confirm {
+  margin-right: 6px;
+  color: var(--bad);
+  font-weight: 700;
+  font-size: 13px;
+}
+img.thumb {
+  object-fit: cover;
+}
+ul.plain {
+  margin: 0;
+  padding-left: 18px;
+}
+ul.plain li {
+  margin: 4px 0;
+}
+.dock-btn[disabled] {
+  opacity: 0.45;
+  cursor: default;
 }

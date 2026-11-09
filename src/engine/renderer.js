@@ -18,6 +18,8 @@ export function createRenderer(canvas, opts) {
   let last = performance.now();
   let t = 0;
   let raf = 0;
+  /** @type {((r: THREE.WebGLRenderer) => void)[]} */
+  const rebuilt = [];
 
   function make() {
     const r = new THREE.WebGLRenderer({
@@ -72,6 +74,7 @@ export function createRenderer(canvas, opts) {
     renderer = make();
     resize();
     lost = false;
+    for (const fn of rebuilt) fn(renderer);
   });
   globalThis.addEventListener('resize', resize);
   onAppState((active) => {
@@ -95,6 +98,15 @@ export function createRenderer(canvas, opts) {
       renderer.dispose();
       renderer = make();
       resize();
+      for (const fn of rebuilt) fn(renderer);
+    },
+    /** Calls fn with the new WebGLRenderer whenever it is rebuilt (context restored, quality changed). */
+    onRebuild(fn) {
+      rebuilt.push(fn);
+    },
+    /** Whether the WebGL context is lost right now (frames are skipped until it comes back). */
+    get lost() {
+      return lost;
     },
     /** Advances by hand (background tabs pause requestAnimationFrame; agents drive the page this way). */
     step(frames = 1) {

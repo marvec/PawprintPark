@@ -145,14 +145,31 @@ export function buildTerrain(map, { plots }) {
     }
   }
 
-  // Walls down from the map's edge, and land around the map out to the horizon.
+  // Where the map's edge stands above the land outside, a grassy slope runs down to it; where it dips below (a river
+  // leaving the map), a wall goes down to the bed. Upright walls on raised edges showed from the overview as a
+  // speckled dark seam (seen almost edge-on).
   const edge = createKit();
   const metres = n * TILE;
-  const wall = (x0, z0, x1, z1, h0, h1) => {
-    // Flat edges meet the land outside without a wall (a thin wall there only shows as a dark seam).
-    if (h0 < 0.05 && h1 < 0.05 && h0 > -0.05 && h1 > -0.05) return;
+  const outerColor = mixHex(PALETTE.grassDark, PALETTE.grassLight, 0.4);
+  const APRON = 40;
+  const wall = (x0, z0, x1, z1, h0, h1, ox, oz) => {
+    if (Math.abs(h0) < 0.05 && Math.abs(h1) < 0.05) return;
     const g = new THREE.BufferGeometry();
-    // Both windings, so the wall shows from either side.
+    if (Math.max(h0, h1) > 0) {
+      // The slope ends just under the land outside, so the two meet in a clean line instead of flickering.
+      const lo = -0.3;
+      const [a0, a1] = [Math.max(h0, 0), Math.max(h1, 0)];
+      const [fx0, fz0, fx1, fz1] = [x0 + ox * APRON, z0 + oz * APRON, x1 + ox * APRON, z1 + oz * APRON];
+      // Both windings, so it shows whichever way the edge runs.
+      g.setAttribute('position', new THREE.Float32BufferAttribute([
+        x0, a0, z0, x1, a1, z1, fx0, lo, fz0, x1, a1, z1, fx1, lo, fz1, fx0, lo, fz0,
+        x0, a0, z0, fx0, lo, fz0, x1, a1, z1, x1, a1, z1, fx0, lo, fz0, fx1, lo, fz1,
+      ], 3));
+      // Lit as flat ground, so the slope's facets don't show as stripes.
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({ length: 12 }, () => [0, 1, 0]).flat(), 3));
+      edge.add(g, outerColor, undefined, { smooth: true });
+      return;
+    }
     g.setAttribute('position', new THREE.Float32BufferAttribute([
       x0, h0, z0, x1, h1, z1, x0, -4, z0, x1, h1, z1, x1, -4, z1, x0, -4, z0,
       x0, h0, z0, x0, -4, z0, x1, h1, z1, x1, h1, z1, x0, -4, z0, x1, -4, z1,
@@ -160,17 +177,16 @@ export function buildTerrain(map, { plots }) {
     edge.add(g, PALETTE.earth);
   };
   for (let i = 0; i < n; i++) {
-    wall(i * TILE, 0, (i + 1) * TILE, 0, H(i, 0), H(i + 1, 0));
-    wall((i + 1) * TILE, metres, i * TILE, metres, H(i + 1, n), H(i, n));
-    wall(0, (i + 1) * TILE, 0, i * TILE, H(0, i + 1), H(0, i));
-    wall(metres, i * TILE, metres, (i + 1) * TILE, H(n, i), H(n, i + 1));
+    wall(i * TILE, 0, (i + 1) * TILE, 0, H(i, 0), H(i + 1, 0), 0, -1);
+    wall((i + 1) * TILE, metres, i * TILE, metres, H(i + 1, n), H(i, n), 0, 1);
+    wall(0, (i + 1) * TILE, 0, i * TILE, H(0, i + 1), H(0, i), -1, 0);
+    wall(metres, i * TILE, metres, (i + 1) * TILE, H(n, i), H(n, i + 1), 1, 0);
   }
-  // Edge walls take no shadows: seen edge-on from far away, shadow acne turns them into a jagged dark line.
+  // The edge takes no shadows: seen edge-on from far away, shadow acne turns it into a jagged dark line.
   const edgeMesh = edge.mesh(material, { name: 'map-edge', shadows: false, receive: false });
   if (edgeMesh) group.add(edgeMesh);
   const far = 3000;
   const outer = createKit();
-  const outerColor = mixHex(PALETTE.grassDark, PALETTE.grassLight, 0.4);
   for (const [x, z, w, d] of [
     [-far, -far, 2 * far + metres, far],
     [-far, metres, 2 * far + metres, far],

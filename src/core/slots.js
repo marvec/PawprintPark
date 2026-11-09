@@ -15,9 +15,9 @@ const EXPORT_FORMAT = 'pawprint-park-save';
 
 /**
  * @typedef {{ getItem(k: string): string | null, setItem(k: string, v: string): void, removeItem(k: string): void }} Storage
- * @typedef {{ id: number, name: string, savedAt: number, day: number, bytes: number, hasThumbnail: boolean }} SlotMeta
- *   `savedAt` is a wall-clock timestamp (ms) from the caller; `day` the in-game day index; `bytes` what the slot
- *   takes in storage.
+ * @typedef {{ id: number, name: string, savedAt: number, day: number, level: number, bytes: number, hasThumbnail: boolean }} SlotMeta
+ *   `savedAt` is a wall-clock timestamp (ms) from the caller; `day` the day of play (the game passes days since the zoo
+ *   opened, from 1); `level` the zoo's level; `bytes` what the slot takes in storage.
  */
 
 /** localStorage keeps UTF-16, so a character costs two bytes. */
@@ -76,10 +76,10 @@ export function createSlotStore(storage, { prefix = 'pawprint.', quota = STORAGE
     /**
      * Saves a zoo. Without `id` it makes a new slot.
      * @param {string} text the serialized world state
-     * @param {{ id?: number, name: string, savedAt: number, day: number, thumbnail?: string | null }} meta
+     * @param {{ id?: number, name: string, savedAt: number, day: number, level?: number, thumbnail?: string | null }} meta
      * @returns {{ ok: true, id: number } | { ok: false, error: 'storage' }}
      */
-    save(text, { id, name, savedAt, day, thumbnail = null }) {
+    save(text, { id, name, savedAt, day, level = 1, thumbnail = null }) {
       const index = readIndex();
       const slotId = id ?? index.next;
       if (!write(saveKey(slotId), text)) return { ok: false, error: 'storage' };
@@ -91,7 +91,7 @@ export function createSlotStore(storage, { prefix = 'pawprint.', quota = STORAGE
         drop(thumbKey(slotId));
       }
       /** @type {SlotMeta} */
-      const meta = { id: slotId, name, savedAt, day, bytes, hasThumbnail: !!thumbnail };
+      const meta = { id: slotId, name, savedAt, day, level, bytes, hasThumbnail: !!thumbnail };
       index.slots = index.slots.filter((s) => s.id !== slotId).concat(meta);
       index.next = Math.max(index.next, slotId + 1);
       if (!writeIndex(index)) return { ok: false, error: 'storage' };
@@ -132,7 +132,7 @@ export function createSlotStore(storage, { prefix = 'pawprint.', quota = STORAGE
       const meta = readIndex().slots.find((s) => s.id === id);
       const save = read(saveKey(id));
       if (!meta || save === null) return null;
-      return JSON.stringify({ format: EXPORT_FORMAT, version: 1, name: meta.name, day: meta.day, thumbnail: read(thumbKey(id)), save });
+      return JSON.stringify({ format: EXPORT_FORMAT, version: 1, name: meta.name, day: meta.day, level: meta.level ?? 1, thumbnail: read(thumbKey(id)), save });
     },
 
     /**
@@ -157,6 +157,7 @@ export function createSlotStore(storage, { prefix = 'pawprint.', quota = STORAGE
         name: typeof data.name === 'string' ? data.name : state.name,
         savedAt,
         day: typeof data.day === 'number' ? data.day : 0,
+        level: typeof data.level === 'number' ? data.level : 1,
         thumbnail: typeof data.thumbnail === 'string' ? data.thumbnail : null,
       });
     },

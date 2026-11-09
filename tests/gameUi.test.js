@@ -1,0 +1,200 @@
+// The game's UI (milestone 4): the HUD shell and the screens render from the world state with every string in the
+// table, in English and long text; the view models; the light following the clock; the world view's GPU memory
+// being freed when it is rebuilt.
+
+import { describe, expect, test } from 'bun:test';
+import * as THREE from 'three';
+import { enclosureCost } from '../src/core/build.js';
+import { generateMap } from '../src/core/map.js';
+import { createSession } from '../src/core/session.js';
+import { createWorld } from '../src/core/state.js';
+import { createStrings } from '../src/core/strings.js';
+import { STRINGS } from '../src/data/strings.js';
+import { lookAtHour, TIME_LOOKS } from '../src/scene/world/atmosphere.js';
+import { renderHud } from '../src/ui/hud.js';
+import { dayOfPlay, hudModel, plotsModel, shopModel, slotRows } from '../src/ui/model.js';
+import {
+  buildScreen, cameraButtons, controlsScreen, nameScreen, overviewHint, pauseScreen, plotDialog, plotTags, sellDialog,
+  shopScreen, slotsScreen, starsScreen,
+} from '../src/ui/screens.js';
+
+const map = generateMap(7);
+
+/** A `t` that fails on keys missing from the English table. */
+function strict(long = false) {
+  const base = createStrings('en', undefined, { long });
+  const missing = new Set();
+  const t = (key, params) => {
+    if (!(key in STRINGS.en) && !key.startsWith('species.')) missing.add(key);
+    return base.t(key, params);
+  };
+  return { t, missing };
+}
+
+/** Every game screen, rendered for a new zoo. */
+function renderAll(t, { long = false, touch = false } = {}) {
+  const state = createWorld({ seed: 7 });
+  const ctx = { t, long, layout: 'desktop', touch, data: { zoo: hudModel(state), alerts: [], goals: { active: [] } } };
+  const pen = { biome: 'farmyard', n: 1 };
+  return [
+    renderHud(ctx, { disabled: ['alerts', 'stats', 'zoopedia'], skipNight: false }),
+    renderHud(ctx, { parts: 'top', skipNight: null }),
+    shopScreen(ctx, shopModel(state, 'polar')),
+    starsScreen(ctx, { packs: [25, 100, 500] }),
+    buildScreen(ctx, { mode: 'place', item: { biome: 'polar', size: 'L' }, cost: enclosureCost(state, 'L'), check: { ok: true } }),
+    ...['path', 'stars', 'cut-off', 'no-path'].map((reason) => buildScreen(ctx, { mode: 'place', item: { biome: 'coast', size: 'S' }, cost: enclosureCost(state, 'S'), check: { ok: false, reason } })),
+    buildScreen(ctx, { mode: 'move', place: pen, check: { ok: true } }),
+    buildScreen(ctx, { mode: 'select', place: pen, canMove: true, canSell: true }),
+    buildScreen(ctx, { mode: 'plots' }),
+    sellDialog(ctx, { place: pen, refund: 150 }),
+    sellDialog(ctx, { place: pen, refund: 150, reason: 'occupied' }),
+    plotDialog(ctx, { cost: 15, short: null }),
+    plotDialog(ctx, { cost: 15, short: 'stars' }),
+    plotTags(ctx, plotsModel(state)),
+    nameScreen(ctx, { value: 'Pawprint Park', max: 28, first: true }),
+    slotsScreen(ctx, { slots: slotRows([{ id: 1, name: 'Zoo <1>', day: 3, level: 1, savedAt: 0, bytes: 9000, hasThumbnail: false }], { now: 600000, current: 1, thumb: () => null }), usage: { bytes: 4.5e6, quota: 5 * 1024 * 1024, nearlyFull: true }, confirm: null, error: 'slots.importFormat', canClose: true }),
+    slotsScreen(ctx, { slots: [], usage: { bytes: 0, quota: 1, nearlyFull: false }, canClose: false }),
+    pauseScreen(ctx, { name: state.name, autosavedAgo: 30 }),
+    controlsScreen(ctx),
+    cameraButtons(ctx, { overview: true }),
+    overviewHint(ctx),
+  ];
+}
+
+describe('game screens', () => {
+  test('render with every string key in the table, and no unfilled placeholders', () => {
+    for (const long of [false, true]) {
+      const s = strict(long);
+      const html = renderAll(s.t, { long, touch: true }).join('\n');
+      expect([...s.missing]).toEqual([]);
+      expect(html).not.toMatch(/\{[a-z]+\}/i);
+      expect(html).not.toContain('undefined');
+      expect(html).not.toContain('NaN');
+    }
+  });
+
+  test('names from players are escaped', () => {
+    const { t } = strict();
+    const html = slotsScreen({ t, long: false, layout: 'phone', touch: true }, { slots: [{ id: 2, name: '<b>x</b>', day: 1, level: 1, savedAgo: 1, bytes: 1, thumb: null, current: false }], usage: { bytes: 1, quota: 10, nearlyFull: false }, canClose: true });
+    expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');
+  });
+
+  test('the HUD shows the new zoo: 2,000 coins, no stars, 1 March 7:00, normal speed; unbuilt screens are disabled', () => {
+    const { t } = strict();
+    const state = createWorld({ seed: 7 });
+    const html = renderHud({ t, long: false, layout: 'desktop', touch: false, data: { zoo: hudModel(state), alerts: [], goals: { active: [] } } }, { disabled: ['stats'] });
+    expect(html).toContain('2,000');
+    expect(html).toContain('data-hud="stars">0<');
+    expect(html).toContain('1 Mar');
+    expect(html).toContain('7:00');
+    expect(html).toMatch(/data-arg="1" aria-pressed="true"/);
+    expect(html).toMatch(/data-go="stats"[^>]*disabled/);
+    expect(html).not.toContain('class="joystick"');
+    expect(html).not.toContain('hud-goals');
+  });
+
+  test('the place button is disabled while the ghost is refused', () => {
+    const { t } = strict();
+    const ctx = { t, long: false, layout: 'desktop', touch: false };
+    const off = buildScreen(ctx, { mode: 'place', item: { biome: 'polar', size: 'S' }, cost: { stars: 1, coins: 1 }, check: { ok: false, reason: 'water' } });
+    expect(off).toMatch(/data-act="place"[^>]*disabled|disabled[^>]*data-act="place"/);
+    expect(off).toContain(t('build.reason.water'));
+  });
+});
+
+describe('view models', () => {
+  test('the shop prices each size and says what the player is short of', () => {
+    const state = createWorld({ seed: 7 });
+    const m = shopModel(state, 'farmyard');
+    expect(m.sizes.map((s) => s.size)).toEqual(['S', 'M', 'L', 'XL']);
+    expect(m.sizes.every((s) => s.short === 'stars')).toBe(true);
+    state.stars = 1000;
+    expect(shopModel(state, 'farmyard').sizes.map((s) => s.short)).toEqual([null, null, 'coins', 'coins']);
+    expect(m.plot.buyable).toBe(plotsModel(state).length);
+  });
+
+  test('a new zoo is on day 1 of play', () => {
+    const s = createSession(createWorld({ seed: 7 }), { map });
+    expect(dayOfPlay(s.state)).toBe(1);
+    for (let i = 0; i < 121 * 60; i++) s.step(1 / 60);
+    expect(dayOfPlay(s.state)).toBe(2);
+  });
+});
+
+describe('day and night', () => {
+  test('the light blends between the approved looks through the day', () => {
+    expect(lookAtHour(13)).toMatchObject({ name: 'day', night: 0, sunI: TIME_LOOKS.day.sunI });
+    expect(lookAtHour(23)).toMatchObject({ name: 'night', night: 1, skyTop: TIME_LOOKS.night.skyTop });
+    expect(lookAtHour(19.4).skyTop).toBe(TIME_LOOKS.dusk.skyTop);
+    const mid = lookAtHour(19.8);
+    expect(mid.night).toBeGreaterThan(0);
+    expect(mid.night).toBeLessThan(1);
+    expect(mid.lamps).toBeGreaterThan(TIME_LOOKS.dusk.lamps);
+    // No jumps: each minute of the day changes the light a little.
+    for (let m = 0; m < 24 * 60; m++) {
+      const a = lookAtHour(m / 60);
+      const b = lookAtHour((m + 1) / 60);
+      expect(Math.abs(a.sunI - b.sunI)).toBeLessThan(0.05);
+      expect(Math.abs(a.lamps - b.lamps)).toBeLessThan(0.05);
+    }
+  });
+});
+
+describe('the world view frees what it drops', () => {
+  test('rebuilding after a placement disposes the old scene, and dispose() frees the rest', async () => {
+    // The view only needs three; a scene without a renderer is enough to count disposals.
+    const { createWorldView } = await import('../src/game/view.js');
+    const session = createSession(createWorld({ seed: 7 }), { map });
+    session.addStars(100);
+    const scene = new THREE.Scene();
+    const view = createWorldView(scene, session, { quality: 'low', sign: () => null });
+    const camera = new THREE.PerspectiveCamera(38, 1, 0.3, 5000);
+    const rig = { target: new THREE.Vector3(240, 0, 460), dist: 30 };
+    camera.position.set(260, 30, 480);
+    camera.lookAt(rig.target);
+    camera.updateMatrixWorld();
+    view.update(camera, rig, 0, { walking: false, dt: 0 });
+
+    const live = new Set();
+    const track = () => {
+      scene.traverse((o) => {
+        for (const r of [o.geometry, ...[o.material].flat()]) {
+          if (!r || live.has(r)) continue;
+          live.add(r);
+          r.addEventListener('dispose', () => live.delete(r));
+        }
+      });
+    };
+    track();
+    const first = view.world.group;
+    // Build something: the world is rebuilt on the next update, and the old one's meshes are freed.
+    let placed = null;
+    for (let z = map.start.z0; z < map.start.z1 && !placed; z += 2) {
+      for (let x = map.start.x0; x < map.start.x1 && !placed; x += 2) {
+        const r = session.place({ kind: 'enclosure', size: 'S', biome: 'polar' }, { x, z, rot: 0 });
+        if (r.ok) placed = r;
+      }
+    }
+    expect(placed).not.toBeNull();
+    const oldMeshes = [];
+    first.traverse((o) => o.isMesh && !o.isSkinnedMesh && o.parent?.name !== 'terrain' && oldMeshes.push(o.geometry));
+    view.update(camera, rig, 0.1, { walking: false, dt: 0.1 });
+    expect(view.world.group).not.toBe(first);
+    expect(oldMeshes.length).toBeGreaterThan(10);
+    // Every old geometry that isn't shared with the new world (terrain, cached animals) is gone.
+    const kept = new Set();
+    scene.traverse((o) => o.geometry && kept.add(o.geometry));
+    expect(oldMeshes.filter((geo) => live.has(geo) && !kept.has(geo))).toEqual([]);
+    // Ghosts come and go without leaking.
+    view.setGhost({ kind: 'enclosure', size: 'M', x: 110, z: 200, rot: 0 }, true);
+    track();
+    view.setGhost(null);
+    track();
+    const animalParts = new Set();
+    for (const a of view.animals) a.group.traverse((o) => [o.geometry, o.material].forEach((r) => r && animalParts.add(r)));
+    view.dispose();
+    // Only the animals' cached geometry stays: it is shared per species on purpose (buildAnimal's cache).
+    expect([...live].every((r) => r.isBufferGeometry && animalParts.has(r))).toBe(true);
+    expect(live.size).toBe(1);
+  }, 30000);
+});

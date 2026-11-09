@@ -28,6 +28,37 @@ export const WEATHER_LOOKS = {
   heat: { sunK: 1.2, hemiK: 1.05, tint: { skyTop: 0xa6c4da, skyHorizon: 0xfff0c4, fog: 0xf6e2b0, hemiSky: 0xfff4d0, k: 0.5 }, fogK: 0.7, snow: 0, wet: 0, dry: 1, fall: null },
 };
 
+/**
+ * The looks through a day, as keyframes by hour (PRD §2: night from 20:00 to 5:00, dawn 5–6, dusk 19–20). Between
+ * two keyframes the look blends, so the light follows the clock without jumps.
+ */
+const DAY_KEYS = [[0, 'night'], [4.8, 'night'], [5.6, 'dawn'], [6.8, 'day'], [18.6, 'day'], [19.4, 'dusk'], [20.2, 'night'], [24, 'night']];
+
+const HEX_KEYS = ['sunColor', 'hemiSky', 'hemiGround', 'skyTop', 'skyHorizon', 'fog'];
+const mixHex = (a, b, k) => new THREE.Color(a).lerp(new THREE.Color(b), k).getHex();
+
+/**
+ * The time-of-day look for an hour (0–24), blended between the four approved looks. `name` is the nearest look,
+ * `night` how much of it is night (0–1).
+ */
+export function lookAtHour(hour) {
+  const h = ((hour % 24) + 24) % 24;
+  let i = 0;
+  while (i < DAY_KEYS.length - 2 && h >= DAY_KEYS[i + 1][0]) i++;
+  const [h0, a] = DAY_KEYS[i];
+  const [h1, b] = DAY_KEYS[i + 1];
+  const k = h1 > h0 ? Math.min(1, Math.max(0, (h - h0) / (h1 - h0))) : 0;
+  const A = TIME_LOOKS[a];
+  const B = TIME_LOOKS[b];
+  const out = { name: k < 0.5 ? a : b, night: (a === 'night' ? 1 - k : 0) + (b === 'night' ? k : 0) };
+  for (const key of Object.keys(A)) {
+    if (key === 'sun') out.sun = A.sun.map((v, j) => v + (B.sun[j] - v) * k);
+    else if (HEX_KEYS.includes(key)) out[key] = mixHex(A[key], B[key], k);
+    else out[key] = A[key] + (B[key] - A[key]) * k;
+  }
+  return out;
+}
+
 const SKY_RADIUS = 2000;
 
 /** A sky dome whose gradient can be repainted. */
@@ -190,12 +221,21 @@ export function createAtmosphere(scene, tier) {
   const c = new THREE.Color();
   const pull = (hex, tint, key) => (tint && tint[key] != null ? c.setHex(hex).lerp(new THREE.Color(tint[key]), tint.k).getHex() : hex);
 
-  function set({ time = state.time, weather = state.weather } = {}) {
-    state.time = TIMES.includes(time) ? time : 'day';
+  /**
+   * Sets the time of day (one of TIMES, or `hour` 0–24 for a blend that follows the clock) and the weather.
+   */
+  function set({ time = state.time, weather = state.weather, hour = null } = {}) {
     state.weather = WEATHERS.includes(weather) ? weather : 'sun';
-    const t = TIME_LOOKS[state.time];
+    let t;
+    if (hour !== null) {
+      t = lookAtHour(hour);
+      state.time = t.name;
+    } else {
+      state.time = TIMES.includes(time) ? time : 'day';
+      t = TIME_LOOKS[state.time];
+    }
     const w = WEATHER_LOOKS[state.weather];
-    const night = state.time === 'night';
+    const night = hour !== null ? t.night > 0.5 : state.time === 'night';
     paintSky(sky, pull(t.skyTop, night ? null : w.tint, 'skyTop'), pull(t.skyHorizon, night ? null : w.tint, 'skyHorizon'));
     scene.fog.color.setHex(pull(t.fog, night ? null : w.tint, 'fog'));
     if (night && w.tint) scene.fog.color.lerp(new THREE.Color(0x2a3448), 0.4);

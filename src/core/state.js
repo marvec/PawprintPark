@@ -5,6 +5,7 @@
 // loading (handbook §8).
 
 import { ECONOMY } from '../data/economy.js';
+import { startKeeper } from './keeper.js';
 import { startingLayout } from './layout.js';
 import { startingPlots } from './plots.js';
 import { hashString } from './rng.js';
@@ -30,6 +31,7 @@ export const DEFAULT_ZOO_NAME = 'Pawprint Park';
  *   plots: number[],
  *   placements: PlacedThing[],
  *   animals: Animal[],
+ *   keeper: import('./keeper.js').Keeper,
  *   flags: Record<string, string | number | boolean>,
  *   nextId: number,
  * }} WorldState
@@ -79,6 +81,7 @@ export function createWorld({ seed, name = DEFAULT_ZOO_NAME }) {
     plots: startingPlots(),
     placements,
     animals: [sheep],
+    keeper: startKeeper(placements),
     flags: { tutorial: 'active' },
     nextId: id,
   };
@@ -93,8 +96,9 @@ export function newId(state) {
 export const serialize = (state) => JSON.stringify(state);
 
 /**
- * Loads a save. Fields missing from older saves get their defaults; objects one level down (`clock`, `flags`) are
- * merged too. Throws on text that isn't a Pawprint Park save, or a save from a newer version of the game.
+ * Loads a save. Fields missing from older saves get their defaults; objects one level down (`clock`, `flags`,
+ * `keeper`) are merged too. Throws on text that isn't a Pawprint Park save, or a save from a newer version of the
+ * game.
  * @param {string} text
  * @returns {WorldState}
  */
@@ -114,6 +118,7 @@ export function deserialize(text) {
   const state = { ...base, ...data };
   state.clock = { ...base.clock, ...data.clock };
   state.flags = { ...base.flags, ...data.flags };
+  state.keeper = { ...base.keeper, ...data.keeper };
   state.version = SAVE_VERSION;
   return state;
 }

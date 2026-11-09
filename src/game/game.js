@@ -1,0 +1,891 @@
+// The game controller: one session (src/core/session.js) with its 3D view, camera, input and DOM UI. It owns the
+// modes (playing, placing, moving, selecting, buying land), the screens (shop, "Get stars", pause, slots, naming,
+// controls), saving and loading, and the main loop's frame.
+//
+// Input: keys (WASD/arrows walk or pan, Q/R turn, +/−/V zoom, 0–3 speed, F skip night, B shop, Esc/P menu, Enter
+// confirms, R/M/X in build mode), the mouse (click to walk, drag to pan, wheel to zoom, hover moves the ghost) and
+// touch (tap to walk, drag to pan, pinch to zoom, the joystick, tap to place the ghost).
+
+import * as THREE from 'three';
+import { candidateFor, canMove, enclosureCost, isBuildItem } from '../core/build.js';
+import { footprintRect } from '../core/paths.js';
+import { buyablePlots, plotOfTile } from '../core/plots.js';
+import { hashString } from '../core/rng.js';
+import { createSession } from '../core/session.js';
+import { createWorld, DEFAULT_ZOO_NAME, serialize } from '../core/state.js';
+import { createStrings } from '../core/strings.js';
+import { isNight } from '../core/time.js';
+import { ECONOMY } from '../data/economy.js';
+import { ENCLOSURE_SIZES } from '../data/world.js';
+import { groundY, TILE } from '../scene/world/index.js';
+import { clockText, renderHud } from '../ui/hud.js';
+import { hudModel, plotsModel, shopModel, slotRows } from '../ui/model.js';
+import {
+  buildScreen, cameraButtons, controlsScreen, nameScreen, overviewHint, pauseScreen, plotDialog, plotTags, sellDialog,
+  shopScreen, slotsScreen, starsScreen, toast,
+} from '../ui/screens.js';
+import { num, placeName } from '../ui/widgets.js';
+import { BUILD_DIST, createCameraRig, NEAR_DIST, OVERVIEW_VIEW } from './camera.js';
+import { createSaves, download, pickFile } from './saves.js';
+import { createWorldView } from './view.js';
+
+const NAME_MAX = 28;
+const NAME_IDEAS = 8;
+/** Screens that stop the clock everywhere; the shop and "Get stars" stop it on phones, where they fill the screen. */
+const PAUSING = ['pause', 'slots', 'name', 'controls'];
+const FULL_ON_PHONE = ['shop', 'stars'];
+
+/** A fresh seed for a new zoo (input, not logic: the seed is then stored and everything follows from it). */
+export const randomSeed = () => globalThis.crypto.getRandomValues(new Uint32Array(1))[0];
+
+/**
+ * @param {{ stage: HTMLElement, ui: HTMLElement, canvas: HTMLCanvasElement, scene: THREE.Scene,
+ *   camera: THREE.PerspectiveCamera, quality: string, touch: 'auto' | 'on' | 'off', long?: boolean,
+ *   reduced?: boolean, isTouchDevice: boolean }} env
+ */
+export function createGame(env) {
+  const { stage, ui, canvas, scene, camera } = env;
+  const strings = createStrings('en', undefined, { long: !!env.long });
+  const saves = createSaves(localStorage);
+
+  /** @type {ReturnType<typeof createSession>} */
+  let session = null;
+  /** @type {ReturnType<typeof createWorldView>} */
+  let view = null;
+  /** @type {ReturnType<typeof createCameraRig>} */
+  let cam = null;
+  let slotId = null;
+  let lastSaveMinute = null;
+  let renderer = null;
+
+  const g = {
+    /** 'play' | 'place' | 'move' | 'select' | 'plots' */
+    mode: 'play',
+    /** 'hud' | 'shop' | 'stars' | 'pause' | 'slots' | 'controls' | 'name' | 'sell' | 'plot' */
+    screen: 'hud',
+    /** Where a closed screen goes back to. */
+    back: 'hud',
+    biome: 'african-savanna',
+    /** @type {import('../core/build.js').BuildItem | null} */
+    item: null,
+    /** The spot of the ghost, and how the ghost moves: with the pointer or with the middle of the screen. */
+    spot: { x: 0, z: 0, rot: 0 },
+    ghostFrom: 'centre',
+    check: null,
+    selected: null,
+    plot: null,
+    name: DEFAULT_ZOO_NAME,
+    firstZoo: false,
+    previewing: false,
+    loaded: '',
+    newSeed: 0,
+    slotConfirm: null,
+    slotError: null,
+    toast: null,
+    toastUntil: 0,
+    layout: 'desktop',
+    touch: false,
+    overview: false,
+    skipShown: null,
+    t: 0,
+  };
+
+  const ctx = () => ({ t: strings.t, long: !!env.long, layout: g.layout, touch: g.touch, data: null });
+
+  // ---- Sessions: new zoo, load, save ----------------------------------------------------------------------------
+
+  function open(state, id) {
+    g.previewing = false;
+    if (view) view.dispose();
+    session = createSession(state);
+    view = createWorldView(scene, session, { quality: env.quality, reduced: env.reduced });
+    cam = createCameraRig(camera, session.map);
+    slotId = id;
+    lastSaveMinute = id === null ? null : state.clock.minute;
+    g.mode = 'play';
+    g.selected = null;
+    cam.snap(keeperPos());
+    render();
+  }
+
+  /** Starts a new zoo from a seed and saves it into a new slot. */
+  function newZoo(seed = randomSeed(), name = DEFAULT_ZOO_NAME) {
+    const state = createWorld({ seed, name: name.trim() || DEFAULT_ZOO_NAME });
+    open(state, null);
+    save();
+    return state;
+  }
+
+  /** Shows a zoo for a seed behind the naming dialog, before it exists as a save. */
+  function preview(seed) {
+    g.newSeed = seed;
+    open(createWorld({ seed }), null);
+    g.previewing = true;
+  }
+
+  function load(id) {
+    try {
+      const state = saves.load(id);
+      open(state, id);
+      // What was loaded, before any frame runs: a reload must give back exactly what was saved.
+      g.loaded = serialize(session.state);
+      flash(strings.t('toast.loaded', { name: state.name }), 'home');
+      return true;
+    } catch {
+      g.slotError = 'slots.importSave';
+      return false;
+    }
+  }
+
+  /** A small picture of the view for the slot picker. */
+  function thumbnail() {
+    if (!renderer) return null;
+    try {
+      renderer.render(scene, camera);
+      const src = renderer.domElement;
+      const c = document.createElement('canvas');
+      c.width = 192;
+      c.height = 120;
+      const k = Math.max(c.width / src.width, c.height / src.height);
+      const w = src.width * k;
+      const h = src.height * k;
+      c.getContext('2d').drawImage(src, (c.width - w) / 2, (c.height - h) / 2, w, h);
+      return c.toDataURL('image/jpeg', 0.72);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Saves into the current slot (a new one the first time). */
+  function save({ quiet = true } = {}) {
+    // A zoo being named isn't a zoo yet.
+    if (!session || g.previewing) return { ok: false };
+    const r = saves.save(session.state, { id: slotId ?? undefined, thumbnail: thumbnail() });
+    if (r.ok) {
+      slotId = r.id;
+      lastSaveMinute = session.state.clock.minute;
+      if (!quiet) flash(strings.t('toast.saved'), 'save');
+    } else flash(strings.t('slots.saveFailed'), 'info');
+    return r;
+  }
+
+  // ---- Modes and screens ----------------------------------------------------------------------------------------
+
+  function show(screen) {
+    if (screen === 'hud' && g.screen === 'name' && g.firstZoo) return;
+    g.screen = screen;
+    if (screen === 'slots') {
+      g.slotConfirm = null;
+      g.slotError = null;
+    }
+    render();
+    // Keyboard users land on the screen's text field, or else its first button.
+    const first = ui.querySelector('.layer input') ?? ui.querySelector('.layer [role=dialog] button:not([disabled]), .layer [role=alertdialog] button');
+    /** @type {HTMLElement | null} */ (first)?.focus({ preventScroll: true });
+  }
+
+  /** Closes the open screen, back to where it came from. */
+  function close() {
+    if (g.screen === 'sell' || g.screen === 'plot') return show('hud');
+    if (g.screen === 'controls' || g.screen === 'slots') return show('pause');
+    if (g.screen === 'name') return g.firstZoo ? null : show('slots');
+    show('hud');
+  }
+
+  function setMode(mode) {
+    g.mode = mode;
+    if (mode !== 'place' && mode !== 'move') view.setGhost(null);
+    if (mode !== 'select' && mode !== 'move') view.setSelected(null);
+    if (mode !== 'plots') view.setPlots(null);
+    if (mode === 'play') {
+      g.item = null;
+      g.selected = null;
+    }
+    render();
+  }
+
+  /** Starts placing a shop item: the ghost appears near the middle of the view, in the overview. */
+  function startPlacing(item) {
+    if (!isBuildItem(item)) return false;
+    g.item = item;
+    g.spot = { ...g.spot, rot: g.spot.rot ?? 0 };
+    g.ghostFrom = 'centre';
+    g.screen = 'hud';
+    const near = nearbySpot((s) => session.checkPlace(item, s), cam.rig.goal.target);
+    g.spot = near;
+    const c = centreOf(candidateFor(item, near));
+    cam.focus(c.x, c.z, BUILD_DIST);
+    g.mode = 'place';
+    refreshGhost(true);
+    render();
+    return true;
+  }
+
+  function startMoving() {
+    const p = selectedPlacement();
+    if (!canMove(p)) return;
+    g.spot = { x: p.x, z: p.z, rot: p.rot };
+    g.ghostFrom = 'pointer';
+    g.mode = 'move';
+    refreshGhost(true);
+    render();
+  }
+
+  const selectedPlacement = () => session.state.placements.find((p) => p.id === g.selected) ?? null;
+
+  function select(id) {
+    g.selected = id;
+    const p = selectedPlacement();
+    view.setSelected(p);
+    g.mode = p ? 'select' : 'play';
+    render();
+  }
+
+  /** The candidate placement at the ghost's spot. */
+  function ghostCandidate() {
+    if (g.mode === 'place') return candidateFor(g.item, g.spot);
+    const p = selectedPlacement();
+    return p ? { ...p, ...g.spot } : null;
+  }
+
+  /** Re-checks the ghost where it stands; re-renders the bar when the verdict changes. */
+  function refreshGhost(force = false) {
+    const c = ghostCandidate();
+    if (!c) return;
+    const check = g.mode === 'place' ? session.checkPlace(g.item, g.spot) : session.checkMove(g.selected, g.spot);
+    const changed = force || !g.check || g.check.ok !== check.ok || g.check.reason !== check.reason;
+    g.check = check;
+    view.setGhost(c, check.ok);
+    if (changed) render();
+  }
+
+  /** The footprint's size in tiles at a rotation. */
+  function footprintSize(rot) {
+    if (g.mode === 'place') {
+      const s = ENCLOSURE_SIZES[g.item.size];
+      return { w: s, d: s };
+    }
+    const r = footprintRect({ ...selectedPlacement(), rot });
+    return { w: r.w, d: r.d };
+  }
+
+  /** Moves the ghost so its middle is at a point (metres). Returns whether the spot changed. */
+  function ghostTo(px, pz) {
+    const { w, d } = footprintSize(g.spot.rot);
+    const x = Math.round(px / TILE - w / 2);
+    const z = Math.round(pz / TILE - d / 2);
+    if (x === g.spot.x && z === g.spot.z) return false;
+    g.spot = { ...g.spot, x, z };
+    refreshGhost();
+    return true;
+  }
+
+  function rotateGhost() {
+    const c = centreOf(ghostCandidate());
+    g.spot = { ...g.spot, rot: /** @type {0|1|2|3} */ ((g.spot.rot + 1) % 4) };
+    const { w, d } = footprintSize(g.spot.rot);
+    g.spot.x = Math.round(c.x / TILE - w / 2);
+    g.spot.z = Math.round(c.z / TILE - d / 2);
+    refreshGhost(true);
+  }
+
+  /** The nearest spot (spiralling out from a point in metres) that passes `test`, or the point itself. */
+  function nearbySpot(test, at) {
+    const size = g.item ? ENCLOSURE_SIZES[g.item.size] : 6;
+    const cx = Math.round(at.x / TILE - size / 2);
+    const cz = Math.round(at.z / TILE - size / 2);
+    for (let r = 0; r <= 40; r += 2) {
+      for (let dz = -r; dz <= r; dz += 2) {
+        for (let dx = -r; dx <= r; dx += 2) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          const s = { x: cx + dx, z: cz + dz, rot: /** @type {0} */ (0) };
+          if (test(s).ok) return s;
+        }
+      }
+    }
+    return { x: cx, z: cz, rot: 0 };
+  }
+
+  const centreOf = (p) => {
+    const r = footprintRect(p);
+    return { x: ((r.x0 + r.x1) / 2) * TILE, z: ((r.z0 + r.z1) / 2) * TILE };
+  };
+
+  function commitGhost() {
+    if (!g.check?.ok) return;
+    if (g.mode === 'place') {
+      const r = session.place(g.item, g.spot);
+      if (!r.ok) return refreshGhost(true);
+      const p = r.placement;
+      flash(strings.t('toast.built', { place: placeName(ctx(), { biome: p.biome, n: enclosureNumberOf(p.id) }) }), 'check');
+      // Another of the same, if it's affordable; otherwise back to playing.
+      setMode('play');
+    } else if (g.mode === 'move') {
+      const r = session.move(g.selected, g.spot);
+      if (!r.ok) return refreshGhost(true);
+      flash(strings.t('toast.moved'), 'move');
+      select(g.selected);
+    }
+  }
+
+  const enclosureNumberOf = (id) => {
+    const p = session.state.placements.find((q) => q.id === id);
+    return session.state.placements.filter((q) => q.kind === 'enclosure' && q.biome === p.biome && q.id <= id).length;
+  };
+  const describe = (p) => (p.kind === 'enclosure' ? { biome: p.biome, n: enclosureNumberOf(p.id) } : { building: p.kind });
+
+  function startPlots() {
+    g.screen = 'hud';
+    g.mode = 'plots';
+    view.setPlots(plotsModel(session.state));
+    const s = session.map.start;
+    cam.focus(((s.x0 + s.x1) / 2) * TILE, ((s.z0 + s.z1) / 2 - 12) * TILE, OVERVIEW_VIEW + 60);
+    render();
+  }
+
+  function toggleOverview() {
+    if (cam.overview) cam.followKeeper(NEAR_DIST);
+    else cam.setDist(OVERVIEW_VIEW);
+    render();
+  }
+
+  // ---- Actions from buttons ---------------------------------------------------------------------------------------
+
+  const actions = {
+    speed: (s) => {
+      session.setSpeed(Number(s));
+      render();
+    },
+    'skip-night': () => {
+      if (session.state.clock.skipNight) session.setSpeed(session.state.clock.speed || 1);
+      else session.skipNight();
+      render();
+    },
+    biome: (id) => {
+      g.biome = id;
+      render();
+    },
+    build: (size) => startPlacing({ kind: 'enclosure', size, biome: g.biome }),
+    plots: () => startPlots(),
+    plot: (index) => {
+      g.plot = Number(index);
+      show('plot');
+    },
+    'plot-confirm': () => {
+      const r = session.buyPlot(g.plot);
+      if (r.ok) {
+        flash(strings.t('toast.land'), 'map');
+        view.setPlots(plotsModel(session.state));
+      }
+      show('hud');
+    },
+    stars: (n) => {
+      session.addStars(Number(n));
+      flash(strings.t('toast.stars', { count: Number(n) }), 'sparkle');
+      if (g.mode === 'place') refreshGhost(true);
+      show(g.back === 'plot' ? 'plot' : 'hud');
+    },
+    rotate: () => (g.mode === 'select' ? (startMoving(), rotateGhost()) : rotateGhost()),
+    move: () => startMoving(),
+    sell: () => show('sell'),
+    'sell-confirm': () => {
+      const r = session.sell(g.selected);
+      if (r.ok) flash(strings.t('toast.sold', { coins: num(ctx(), r.refund) }), 'sell');
+      g.screen = 'hud';
+      setMode('play');
+    },
+    place: () => commitGhost(),
+    cancel: () => (g.mode === 'move' ? select(g.selected) : (setMode('play'), show('shop'))),
+    done: () => setMode('play'),
+    back: () => close(),
+    turn: (d) => cam.turn(Number(d)),
+    overview: () => toggleOverview(),
+    save: () => {
+      save({ quiet: false });
+      show('hud');
+    },
+    new: () => {
+      g.firstZoo = false;
+      g.name = DEFAULT_ZOO_NAME;
+      show('name');
+    },
+    'name-idea': () => {
+      const input = /** @type {HTMLInputElement} */ (ui.querySelector('#zoo-name'));
+      const ideas = Array.from({ length: NAME_IDEAS }, (_, i) => strings.t(`name.zoo.idea.${i + 1}`));
+      // A different idea each time, picked from the clock (this is input, not game logic).
+      const now = ideas.indexOf(input.value);
+      input.value = ideas[(now + 1 + (hashString(String(performance.now())) % (NAME_IDEAS - 1))) % NAME_IDEAS];
+      g.name = input.value;
+      updateCount();
+    },
+    'new-zoo': () => {
+      const input = /** @type {HTMLInputElement} */ (ui.querySelector('#zoo-name'));
+      const name = (input?.value ?? g.name).trim() || DEFAULT_ZOO_NAME;
+      const seed = g.firstZoo && g.newSeed ? g.newSeed : randomSeed();
+      g.firstZoo = false;
+      g.screen = 'hud';
+      newZoo(seed, name);
+    },
+    'slot-load': (id) => {
+      if (load(Number(id))) show('hud');
+      else render();
+    },
+    'slot-export': (id) => {
+      const text = saves.store.exportSlot(Number(id));
+      const meta = saves.store.list().find((s) => s.id === Number(id));
+      if (text) {
+        download(text, `${(meta?.name ?? 'zoo').replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()}.pawprint.json`);
+        flash(strings.t('toast.exported'), 'download');
+      }
+    },
+    'slot-ask': (id) => {
+      g.slotConfirm = Number(id);
+      render();
+    },
+    'slot-keep': () => {
+      g.slotConfirm = null;
+      render();
+    },
+    'slot-delete': (id) => {
+      saves.store.remove(Number(id));
+      g.slotConfirm = null;
+      render();
+    },
+    import: async () => {
+      const text = await pickFile();
+      if (text === null) return;
+      const r = saves.store.importSlot(text, Date.now());
+      g.slotError = r.ok ? null : r.error === 'format' ? 'slots.importFormat' : r.error === 'save' ? 'slots.importSave' : 'slots.saveFailed';
+      if (r.ok) flash(strings.t('toast.imported'), 'upload');
+      render();
+    },
+  };
+
+  ui.addEventListener('click', (e) => {
+    const el = /** @type {HTMLElement} */ (e.target).closest('[data-act], [data-go]');
+    if (!el || el.hasAttribute('disabled')) return;
+    if (el.dataset.act) actions[el.dataset.act]?.(el.dataset.arg);
+    else {
+      const to = el.dataset.go;
+      if (to === 'stars') g.back = g.screen;
+      show(to);
+    }
+  });
+  ui.addEventListener('input', (e) => {
+    if (/** @type {HTMLElement} */ (e.target).id === 'zoo-name') {
+      g.name = /** @type {HTMLInputElement} */ (e.target).value;
+      updateCount();
+    }
+  });
+  function updateCount() {
+    const el = ui.querySelector('[data-count]');
+    if (el) el.textContent = strings.t('name.count', { n: g.name.length, max: NAME_MAX });
+  }
+
+  // ---- Rendering the DOM ------------------------------------------------------------------------------------------
+
+  function flash(text, ic) {
+    g.toast = { text, icon: ic };
+    g.toastUntil = performance.now() + 2600;
+    render();
+  }
+
+  /** Picks the layout from the stage's size, as approved in milestone 3. */
+  function fitLayout() {
+    const w = stage.clientWidth;
+    const h = stage.clientHeight;
+    g.layout = w < 600 ? 'phone' : h < 500 ? 'phone-land' : w < 1280 ? 'tablet' : 'desktop';
+    g.touch = env.touch === 'on' || (env.touch === 'auto' && (env.isTouchDevice || g.layout !== 'desktop'));
+    stage.dataset.layout = g.layout;
+    stage.dataset.touch = g.touch ? '1' : '0';
+  }
+
+  const hudData = () => ({ zoo: hudModel(session.state), alerts: [], goals: { active: [] } });
+  const DISABLED = ['alerts', 'stats', 'zoopedia'];
+
+  function render() {
+    if (!session) return;
+    fitLayout();
+    const c = { ...ctx(), data: hudData() };
+    const st = session.state;
+    g.overview = cam.overview;
+    const night = isNight(st.clock.minute) || st.clock.skipNight;
+    g.skipShown = night ? st.clock.skipNight : null;
+    const hudOpts = { disabled: DISABLED, skipNight: g.skipShown };
+    let hud = '';
+    let layer = '';
+    const building = g.mode !== 'play';
+    const cams = cameraButtons(c, { overview: g.overview });
+    if (g.screen === 'hud' || g.screen === 'sell' || g.screen === 'plot' || g.screen === 'stars') {
+      if (building) {
+        hud = renderHud(c, { parts: 'top', ...hudOpts }) + cams;
+        const m = { mode: g.mode, item: g.item, check: g.check };
+        if (g.mode === 'place') m.cost = enclosureCost(st, g.item.size);
+        if (g.mode === 'move' || g.mode === 'select') {
+          const p = selectedPlacement();
+          m.place = p ? describe(p) : null;
+          m.canMove = canMove(p);
+          m.canSell = p?.kind === 'enclosure';
+        }
+        layer = buildScreen(c, m);
+        if (g.mode === 'plots') layer += plotTags(c, plotsModel(st));
+      } else {
+        hud = renderHud(c, { parts: g.screen === 'hud' ? 'full' : 'top', ...hudOpts }) + (g.screen === 'hud' ? cams : '');
+        if (g.overview && g.screen === 'hud') layer = overviewHint(c);
+      }
+      if (g.screen === 'sell') {
+        const info = session.sellInfo(g.selected);
+        layer += sellDialog(c, { place: describe(selectedPlacement()), refund: info.refund, reason: info.ok ? null : info.reason });
+      } else if (g.screen === 'plot') {
+        const m = plotsModel(st).find((p) => p.index === g.plot);
+        layer += plotDialog(c, { cost: m?.stars ?? 0, short: m?.short ?? 'not-buyable' });
+      } else if (g.screen === 'stars') layer += starsScreen(c, { packs: ECONOMY.starPacks });
+    } else if (g.screen === 'shop') layer = shopScreen(c, shopModel(st, g.biome));
+    else if (g.screen === 'pause') layer = pauseScreen(c, { name: st.name, autosavedAgo: lastSaveMinute === null ? null : Math.round(st.clock.minute - lastSaveMinute) });
+    else if (g.screen === 'slots') {
+      const rows = slotRows(saves.store.list(), { now: Date.now(), current: slotId, thumb: (id) => saves.store.thumbnail(id) });
+      layer = slotsScreen(c, { slots: rows, usage: saves.store.usage(), confirm: g.slotConfirm, error: g.slotError, canClose: slotId !== null });
+    } else if (g.screen === 'controls') {
+      hud = renderHud(c, { parts: 'top', ...hudOpts });
+      layer = controlsScreen(c);
+    } else if (g.screen === 'name') layer = nameScreen(c, { value: g.name, max: NAME_MAX, first: g.firstZoo });
+    if (g.toast && performance.now() < g.toastUntil) layer += toast(c, g.toast.text, g.toast.icon);
+    const hudCls = hud ? (building ? 'top' : g.screen === 'hud' ? 'full' : 'top') : 'none';
+    ui.innerHTML = `<div class="hud ${hudCls}">${hud}</div><div class="layer screen-${g.screen} mode-${g.mode}">${layer}</div>`;
+    for (const el of [stage, ui]) el.scrollTop = el.scrollLeft = 0;
+    placeAnchors();
+  }
+
+  /** Keeps the HUD's clock, money and speed current without rebuilding it. */
+  function updateHud() {
+    const st = session.state;
+    const night = isNight(st.clock.minute) || st.clock.skipNight;
+    if ((night ? st.clock.skipNight : null) !== g.skipShown || cam.overview !== g.overview) return render();
+    if (g.toast && performance.now() > g.toastUntil) {
+      g.toast = null;
+      return render();
+    }
+    const c = ctx();
+    const { date, time } = clockText(c, st.clock.minute);
+    const set = (k, v) => {
+      const el = ui.querySelector(`[data-hud="${k}"]`);
+      if (el && el.textContent !== v) el.textContent = v;
+    };
+    set('date', date);
+    set('time', time);
+    set('coins', num(c, st.coins));
+    set('stars', num(c, st.stars));
+    ui.querySelectorAll('.speed[data-arg]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.arg) === st.clock.speed && !st.clock.skipNight)));
+  }
+
+  const projected = new THREE.Vector3();
+  /** Puts world-anchored elements over what they point at. */
+  function placeAnchors() {
+    const w = stage.clientWidth;
+    const h = stage.clientHeight;
+    ui.querySelectorAll('[data-anchor]').forEach((el) => {
+      const p = view.anchorAt(el.dataset.anchor);
+      if (!p) return el.classList.add('hidden-anchor');
+      projected.copy(p).project(camera);
+      const visible = projected.z < 1 && Math.abs(projected.x) < 1.1 && Math.abs(projected.y) < 1.1;
+      el.style.left = `${Math.round((projected.x * 0.5 + 0.5) * w)}px`;
+      el.style.top = `${Math.round((-projected.y * 0.5 + 0.5) * h)}px`;
+      el.classList.toggle('hidden-anchor', !visible);
+    });
+  }
+
+  // ---- Input ------------------------------------------------------------------------------------------------------
+
+  const held = new Set();
+  const joy = { id: null, x: 0, y: 0, cx: 0, cy: 0, r: 50 };
+  const MOVE_KEYS = { w: [0, 1], arrowup: [0, 1], s: [0, -1], arrowdown: [0, -1], a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0] };
+
+  const typing = (e) => /** @type {HTMLElement} */ (e.target).matches?.('input[type=text]');
+
+  addEventListener('keydown', (e) => {
+    if (!session || e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (typing(e)) {
+      if (k === 'enter') actions['new-zoo']();
+      else if (k === 'escape') close();
+      return;
+    }
+    if (k in MOVE_KEYS) {
+      held.add(k);
+      e.preventDefault();
+      return;
+    }
+    const dialog = g.screen !== 'hud';
+    if (k === 'escape') {
+      if (dialog) close();
+      else if (g.mode === 'move') select(g.selected);
+      else if (g.mode !== 'play') actions[g.mode === 'place' ? 'cancel' : 'done']();
+      else show('pause');
+    } else if (k === 'p') show(g.screen === 'pause' ? 'hud' : 'pause');
+    else if (k === 'enter') {
+      if (g.screen === 'sell') actions['sell-confirm']();
+      else if (g.screen === 'plot') actions['plot-confirm']();
+      else if (dialog) return;
+      else if (g.mode === 'place' || g.mode === 'move') commitGhost();
+      else if (g.mode === 'select') setMode('play');
+      else if (g.mode === 'plots') {
+        const tile = { x: Math.floor(cam.rig.goal.target.x / TILE), z: Math.floor(cam.rig.goal.target.z / TILE) };
+        const index = plotOfTile(tile.x, tile.z);
+        if (buyablePlots(session.state.plots).includes(index)) actions.plot(index);
+      } else if (cam.overview) {
+        const hit = placementAt(cam.rig.goal.target.x / TILE, cam.rig.goal.target.z / TILE);
+        if (hit) select(hit.id);
+      } else return;
+    } else if (dialog) return;
+    else if (k >= '0' && k <= '3') actions.speed(k);
+    else if (k === 'f') {
+      if (isNight(session.state.clock.minute) || session.state.clock.skipNight) actions['skip-night']();
+    } else if (k === 'b') show('shop');
+    else if (k === 'q') cam.turn(-1);
+    else if (k === 'r') {
+      if (g.mode === 'place' || g.mode === 'move' || g.mode === 'select') actions.rotate();
+      else cam.turn(1);
+    } else if (k === 'e' && g.mode !== 'play') cam.turn(1);
+    else if (k === 'm' && g.mode === 'select') startMoving();
+    else if (k === 'x' && g.mode === 'select') show('sell');
+    else if (k === 'v') toggleOverview();
+    else if (k === '+' || k === '=') cam.zoomBy(0.8);
+    else if (k === '-' || k === '_') cam.zoomBy(1.25);
+    else return;
+    e.preventDefault();
+  });
+  addEventListener('keyup', (e) => held.delete(e.key.toLowerCase()));
+  addEventListener('blur', () => held.clear());
+
+  // The joystick: drag from its middle; the stick follows the finger and the keeper walks that way.
+  ui.addEventListener('pointerdown', (e) => {
+    const el = /** @type {HTMLElement} */ (e.target).closest('.joystick');
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    Object.assign(joy, { id: e.pointerId, cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: r.width / 2, x: 0, y: 0 });
+    el.setPointerCapture?.(e.pointerId);
+    e.preventDefault();
+  });
+  addEventListener('pointermove', (e) => {
+    if (e.pointerId !== joy.id) return;
+    let x = (e.clientX - joy.cx) / joy.r;
+    let y = (e.clientY - joy.cy) / joy.r;
+    const len = Math.hypot(x, y);
+    if (len > 1) {
+      x /= len;
+      y /= len;
+    }
+    joy.x = x;
+    joy.y = y;
+  });
+  const joyEnd = (e) => {
+    if (e.pointerId !== joy.id) return;
+    Object.assign(joy, { id: null, x: 0, y: 0 });
+  };
+  addEventListener('pointerup', joyEnd);
+  addEventListener('pointercancel', joyEnd);
+
+  // The canvas: tap or click, drag to pan, pinch or wheel to zoom, hover to move the ghost.
+  const pointers = new Map();
+  let pinch = 0;
+  let moved = 0;
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+
+  /** The ground point under a screen position, in metres, or null. */
+  function groundAt(clientX, clientY) {
+    const r = canvas.getBoundingClientRect();
+    ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const hit = raycaster.intersectObject(view.terrain.group, true).find((h) => h.object.name !== 'water');
+    if (hit) return hit.point;
+    // Off the terrain mesh (water, beyond the edge): the plane at the camera's target height.
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -cam.rig.target.y);
+    return raycaster.ray.intersectPlane(plane, new THREE.Vector3());
+  }
+
+  /** The placement covering a tile, if any. */
+  function placementAt(tx, tz) {
+    return session.state.placements.find((p) => {
+      const r = footprintRect(p);
+      return tx >= r.x0 && tx < r.x1 && tz >= r.z0 && tz < r.z1;
+    });
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    moved = 0;
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    const prev = pointers.get(e.pointerId);
+    if (!prev) {
+      // A mouse hovering in build mode carries the ghost.
+      if (e.pointerType === 'mouse' && (g.mode === 'place' || g.mode === 'move') && g.screen === 'hud') {
+        const p = groundAt(e.clientX, e.clientY);
+        if (p) {
+          g.ghostFrom = 'pointer';
+          ghostTo(p.x, p.z);
+        }
+      }
+      return;
+    }
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    prev.x = e.clientX;
+    prev.y = e.clientY;
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (pointers.size === 1 && moved > 8) {
+      cam.panBy(dx, dy, canvas.clientHeight);
+      if (e.pointerType !== 'mouse') g.ghostFrom = 'centre';
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch > 0 && d > 0) cam.zoomBy(pinch / d);
+      pinch = d;
+    }
+  });
+  const release = (e) => {
+    const tap = pointers.size === 1 && moved < 8 && e.type === 'pointerup';
+    pointers.delete(e.pointerId);
+    pinch = 0;
+    if (tap) onTap(e.clientX, e.clientY, e.pointerType);
+  };
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    cam.zoomBy(Math.exp(e.deltaY * 0.0015));
+  }, { passive: false });
+
+  function onTap(x, y, type) {
+    if (g.screen !== 'hud') return;
+    const p = groundAt(x, y);
+    if (!p) return;
+    const tx = p.x / TILE;
+    const tz = p.z / TILE;
+    if (g.mode === 'place' || g.mode === 'move') {
+      ghostTo(p.x, p.z);
+      // A mouse click places; a tap only moves the ghost (the Place button confirms).
+      if (type === 'mouse') commitGhost();
+      else g.ghostFrom = 'tap';
+    } else if (g.mode === 'plots') {
+      const index = plotOfTile(Math.floor(tx), Math.floor(tz));
+      if (buyablePlots(session.state.plots).includes(index)) actions.plot(index);
+    } else if (cam.overview || g.mode === 'select') {
+      const hit = placementAt(tx, tz);
+      if (hit) select(hit.id);
+      else if (g.mode === 'select') setMode('play');
+    } else if (session.walkTo(tx, tz)) cam.followKeeper();
+  }
+
+  // ---- The frame --------------------------------------------------------------------------------------------------
+
+  const keeperPos = () => {
+    const k = session.state.keeper;
+    const x = k.x * TILE;
+    const z = k.z * TILE;
+    return new THREE.Vector3(x, groundY(session.map, x, z), z);
+  };
+
+  const paused = () => PAUSING.includes(g.screen) || (FULL_ON_PHONE.includes(g.screen) && (g.layout === 'phone' || g.layout === 'phone-land'));
+
+  function frame(dt, t) {
+    if (!session) return;
+    g.t = t;
+    // Keys and the joystick, turned by the camera: walk the keeper close up, pan the view in the overview and in
+    // build mode.
+    let ix = 0;
+    let iy = 0;
+    for (const k of held) {
+      ix += MOVE_KEYS[k][0];
+      iy += MOVE_KEYS[k][1];
+    }
+    if (joy.id !== null) {
+      ix += joy.x;
+      iy -= joy.y;
+    }
+    const len = Math.hypot(ix, iy);
+    if (len > 1) {
+      ix /= len;
+      iy /= len;
+    }
+    const walkMode = g.mode === 'play' && !cam.overview && g.screen === 'hud';
+    const ax = cam.axes();
+    let move;
+    if (len > 0.05 && walkMode) {
+      move = { x: ax.fx * iy + ax.rx * ix, z: ax.fz * iy + ax.rz * ix };
+      cam.followKeeper();
+    } else if (len > 0.05 && g.screen === 'hud') {
+      cam.panBy(-ix * 900 * dt, iy * 900 * dt, canvas.clientHeight);
+      if (g.mode === 'place' || g.mode === 'move') g.ghostFrom = 'centre';
+    }
+    const out = session.step(dt, { move, paused: paused() });
+    if (out.walking && g.mode === 'play' && !cam.overview) cam.rig.follow = true;
+    if (out.days.length) save();
+    cam.update(dt, keeperPos());
+    if ((g.mode === 'place' || g.mode === 'move') && g.ghostFrom === 'centre') ghostTo(cam.rig.goal.target.x, cam.rig.goal.target.z);
+    view.update(camera, cam.rig, t, { walking: out.walking, dt, grid: g.mode === 'place' || g.mode === 'move', plotLines: g.mode === 'plots' });
+    updateHud();
+    placeAnchors();
+    // The joystick's stick follows the finger.
+    const stick = /** @type {HTMLElement | null} */ (ui.querySelector('.joystick .stick'));
+    if (stick) stick.style.translate = `calc(-50% + ${(joy.x * 34).toFixed(1)}px) calc(-50% + ${(joy.y * 34).toFixed(1)}px)`;
+  }
+
+  return {
+    frame,
+    render,
+    save,
+    newZoo,
+    preview,
+    load,
+    open,
+    saves,
+    show,
+    startPlacing,
+    startPlots,
+    select,
+    setMode,
+    commitGhost,
+    toggleOverview,
+    /** Puts the camera where it is heading straight away (screenshots, loading). */
+    snapCamera: () => cam.snap(keeperPos()),
+    attach(r) {
+      renderer = r;
+    },
+    /** Starts the game: the last zoo played, or naming a new one over a preview of its world. */
+    boot({ seed = null } = {}) {
+      const last = seed === null ? saves.lastSlot() : null;
+      if (last !== null && load(last)) return;
+      g.firstZoo = true;
+      g.name = DEFAULT_ZOO_NAME;
+      preview(seed ?? randomSeed());
+      show('name');
+    },
+    get g() {
+      return g;
+    },
+    get session() {
+      return session;
+    },
+    get view() {
+      return view;
+    },
+    get cam() {
+      return cam;
+    },
+    get slotId() {
+      return slotId;
+    },
+    /** The save text of the zoo being played (for checking that a reload is identical). */
+    snapshot: () => serialize(session.state),
+    get isPaused() {
+      return paused();
+    },
+  };
+}

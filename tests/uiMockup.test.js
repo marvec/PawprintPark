@@ -6,7 +6,7 @@ import { createStrings, stretchText } from '../src/core/strings.js';
 import { STRINGS } from '../src/data/strings.js';
 import { SPECIES } from '../src/data/species.js';
 import { FIXTURE, overviewBadges, TIER_LEVEL, xpToNext } from '../src/mockups/ui/fixture.js';
-import { icon, ICON_NAMES, WARNING_KINDS, WARNINGS, warningIcon } from '../src/mockups/ui/icons.js';
+import { icon, ICON_NAMES, WARNING_KINDS, WARNINGS, warningIcon } from '../src/ui/icons.js';
 import { HOTKEYS, renderScreen, SCREEN_IDS, SCREENS, speciesName } from '../src/mockups/ui/screens.js';
 import { showcaseWorld } from '../src/mockups/world/layout.js';
 
