@@ -352,6 +352,8 @@ Build src/mockups/people/ in the approved style. It covers:
 - decorations: plants, rocks, fountains, statues;
 - 15–20 landmarks (§11.9);
 - the conservation wall;
+- trophies for the four zoo awards (PRD §12.4) in bronze, silver and gold, and the trophy shelf by the gate that
+  shows them;
 - Halloween and Christmas decorations;
 - litter.
 
@@ -383,12 +385,14 @@ Implement:
   icons, needs met by facilities, and incidents with guard coverage.
 - The facilities, decorations, landmarks (with the capped happiness bonus) and conservation wall from §11.9,
   using the approved visuals.
+- The trophy shelf by the gate showing every zoo award won (PRD §12.4, from `progress.awards`), with the approved
+  trophy visuals.
 
 Done when:
 - core tests cover workload, wages, the crowd model and incident odds;
 - `bun test` passes and `bun run build` succeeds;
 - `bun run sim --v1` is rerun (show any changes against the targets);
-- screenshots show a busy zoo with staff working, visitor emotions, facilities and a landmark;
+- screenshots show a busy zoo with staff working, visitor emotions, facilities, a landmark and the trophy shelf;
 - the milestone-8 checklist lines are ticked;
 - the work is committed and develop is fast-forwarded;
 - you have stopped.

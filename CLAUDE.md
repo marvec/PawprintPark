@@ -300,7 +300,8 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   `'dusk'`, `'19:30'` or an hour, today), `.build(size, biome)` (build mode with a ghost; adds the stars and coins it
   needs), `.place()`, `.land()` (buying land), `.view('overview' | 'keeper' | 'left' | 'right')`, `.walk(x, z, { by })`,
   `.stars(n)`, `.coins(n)`, `.save()`, `.snapshot()` (the save text), `.loaded()` (the state right after loading), `.loseContext()` (loses and restores WebGL),
-  `.memory()` (GPU memory and draw calls), `.state()`, `.game` (the controller).
+  `.memory({ all })` (GPU memory and draw calls; `all` draws a frame with culling off and hidden things shown first,
+  so everything in the scene is uploaded and only a leak moves the count), `.state()`, `.game` (the controller).
 - Animals and care: `__pawprint.animals()`, `.addAnimal(species, { enclosure, sex, years, name })`, `.stats(id, { food })`,
   `.ill(id, illness, severity)`, `.care(enclosure, { cleanliness, piles, fence, … })`, `.store(food, medicine)`,
   `.chore(start)` (the chores in reach; `true` starts the best), `.alerts()`, `.travel(enclosure | { animal })`,

@@ -44,10 +44,14 @@ Results of the last run (2026-11-17):
 | The pause menu stops the clock | yes | yes |
 | Autosave at midnight, and when the page goes to the background | yes | yes |
 | Nothing happens while the page is hidden | yes | yes |
-| GPU memory over six build-and-sell cycles (after four warm-up cycles) | 46 → 47 geometries once, then flat; textures flat | 37 → 42 geometries, 9 → 11 textures, rising by one a cycle in the last three |
+| GPU memory over six build-and-sell cycles (after four warm-up cycles, everything in the scene drawn) | flat (63 geometries, 11 textures) | flat (63 geometries, 11 textures) |
 | GPU memory while an enclosure is rebuilt for its care | flat | flat |
 | The game renders again after losing and regaining the WebGL context | yes | yes |
 
-The build-and-sell check reports `noLeak: false` on both. On the desktop it is the same single step seen in M5
-(a first-time upload, then flat). On the phone the count was still rising at the end of the run, so it may be a real
-leak in build mode on the phone layout. It is not resolved in this milestone; see the checklist's Problems.
+The first run reported `noLeak: false` on both, rising on the phone. It was not a leak: three.js uploads a geometry
+the first time it is drawn, not when it is made, so the count also rose whenever something already in the scene first
+came into view. That was a terrain chunk as the eased camera settled, or an animal walking into view (the view hides
+animals outside the camera itself). The narrow phone view kept revealing more, so its count kept climbing. Every object
+that arrived during the cycles was traced, and each one was either in the scene before or replaced one that was
+disposed. The check now measures with `__pawprint.memory({ all: true })`, which first draws a frame with culling off and
+hidden things shown, and both devices stay flat.

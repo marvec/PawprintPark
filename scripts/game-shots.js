@@ -195,7 +195,8 @@ for (const [device, d] of Object.entries(DEVICES)) {
       Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
       document.dispatchEvent(new Event('visibilitychange'));
       // GPU memory stays flat while things are built and sold again and again (measured after a warm-up, so
-      // one-off uploads such as shader-side textures don't count).
+      // one-off uploads such as shader-side textures don't count, and with everything in the scene drawn, so things
+      // first coming into view don't count either).
       const cycle = () => {
         __pawprint.build('S', 'farmyard');
         __pawprint.place();
@@ -206,13 +207,13 @@ for (const [device, d] of Object.entries(DEVICES)) {
       // The clock stands still, so care (poop, water) doesn't change what the enclosures are made of meanwhile.
       g.session.setSpeed(0);
       for (let i = 0; i < 4; i++) cycle();
-      const mem0 = __pawprint.memory();
+      const mem0 = __pawprint.memory({ all: true });
       out.geometriesPerCycle = [];
       for (let i = 0; i < 6; i++) {
         cycle();
-        out.geometriesPerCycle.push(__pawprint.memory().geometries);
+        out.geometriesPerCycle.push(__pawprint.memory({ all: true }).geometries);
       }
-      const mem1 = __pawprint.memory();
+      const mem1 = __pawprint.memory({ all: true });
       out.memory = { geometries: [mem0.geometries, mem1.geometries], textures: [mem0.textures, mem1.textures] };
       out.noLeak = mem1.geometries === mem0.geometries && mem1.textures === mem0.textures;
       // Enclosures rebuilt for their care (poop picked up, dirt) free what they drop.
@@ -222,9 +223,9 @@ for (const [device, d] of Object.entries(DEVICES)) {
         __step(2);
       };
       for (let i = 0; i < 4; i++) careCycle(i);
-      const c0 = __pawprint.memory();
+      const c0 = __pawprint.memory({ all: true });
       for (let i = 0; i < 6; i++) careCycle(i);
-      const c1 = __pawprint.memory();
+      const c1 = __pawprint.memory({ all: true });
       out.careMemory = { geometries: [c0.geometries, c1.geometries], textures: [c0.textures, c1.textures] };
       out.careNoLeak = c0.geometries === c1.geometries && c0.textures === c1.textures;
       // Splitting and joining again (milestone 5b) frees the fences and ground it drops.
@@ -237,9 +238,9 @@ for (const [device, d] of Object.entries(DEVICES)) {
           __step(2);
         };
         for (let i = 0; i < 3; i++) joinCycle();
-        const j0 = __pawprint.memory();
+        const j0 = __pawprint.memory({ all: true });
         for (let i = 0; i < 4; i++) joinCycle();
-        const j1 = __pawprint.memory();
+        const j1 = __pawprint.memory({ all: true });
         out.joinMemory = { geometries: [j0.geometries, j1.geometries], textures: [j0.textures, j1.textures] };
         out.joinNoLeak = j0.geometries === j1.geometries && j0.textures === j1.textures;
       }

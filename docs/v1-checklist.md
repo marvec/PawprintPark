@@ -10,7 +10,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 |---|---|---|---|
 | 2 | World: terrain, enclosures, props, keeper, weather | approved | Approved 2026-11-08. Page `/mockups/world/`; screenshots and per-tier costs in [mockups/world/](mockups/world/README.md). Review: camera, fences, wear, levels, snow, night, locked land and buildings fine. Changed after review: no lamp at a gate or against a fence; the keeper is 1.8 m; the ground no longer flickers from far away; enclosures grow by joining (PRD §5). |
 | 3 | HUD and UI | approved | Approved 2026-11-09. Page `/mockups/ui/`; screens, URL params and screenshots in [mockups/ui/](mockups/ui/README.md). Review: everything looks good; no changes. |
-| 5b | World: a joined enclosure | awaiting review | Page `/mockups/world/?focus=joined`; `docs/mockups/world/joined-{high,low}.jpg`. Not a new look: the approved fences and ground, with the fence between two joined parts taken down (PRD §5, the M2 review's "enclosures grow by joining"). In the game: `docs/game/m05/joined-*.jpg`. |
+| 5b | World: a joined enclosure | approved | Approved 2026-11-17. Page `/mockups/world/?focus=joined`; `docs/mockups/world/joined-{high,low}.jpg`. Not a new look: the approved fences and ground, with the fence between two joined parts taken down (PRD §5, the M2 review's "enclosures grow by joining"). In the game: `docs/game/m05/joined-*.jpg`. |
 | 7 | People and buildings | awaiting review | |
 
 ---
@@ -180,7 +180,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | A level cap once everything is unlocked; endless play after | 6 | `economy.test.js › XP and levels › a level cap at 50; XP still counts after it (endless play)` |
 | [x] | Always 3 active goals giving stars and XP, replaced to fit the zoo | 6 | `economy.test.js › goals… › always 3 active goals that fit the zoo…`, `› the same zoo gets the same goals`; `docs/game/m06/goals-desktop.jpg` |
 | [x] | A permanent achievements list | 6 | `economy.test.js › goals… › achievements are earned once and stay on the list`; `docs/game/m06/achievements-desktop.jpg` |
-| [x] | Yearly zoo awards with stars and a trophy at the entrance | 6 | `economy.test.js › goals… › yearly awards grade the year: stars, 150 XP and a trophy each`; `docs/game/m06/awards-desktop.jpg`. The trophy shows in the Awards tab; the 3D trophy at the entrance waits for a mockup (Problems) |
+| [x] | Yearly zoo awards with stars and a trophy at the entrance | 6 | `economy.test.js › goals… › yearly awards grade the year: stars, 150 XP and a trophy each`; `docs/game/m06/awards-desktop.jpg`. The trophy shows in the Awards tab; the trophy shelf by the gate is mocked up in M7 and built in M8 (Problems) |
 
 ## §13 Events
 
@@ -380,7 +380,7 @@ The milestone 3 decisions below were approved on 2026-11-09.
 - **Mockup page text** (M3): the dev panel is English only, like the other mockups. Everything inside the stage comes
   from the strings table.
 
-The milestone 4 decisions below are open for review.
+The milestone 4 decisions below were approved on 2026-11-17.
 
 - **Starting a game** (M4): the game continues the zoo played last. Without one, it asks for the zoo's name over a
   preview of the new zoo, whose seed is picked at random. "New zoo" in the slot picker does the same. The title screen
@@ -493,7 +493,7 @@ The milestone 5 decisions below were approved on 2026-11-17.
   chance a day; the mother rests a week after a birth. The player names the first baby of a litter; the others keep
   their suggested names.
 
-The milestone 5b decisions below await review.
+The milestone 5b decisions below were approved on 2026-11-17.
 
 - **What is stored** (M5b): only the decision. Every part but the first carries `joined` (the first part's id). The
   first part, the head, holds the shared care, name and habitat level, and its id is the joined enclosure's id for the
@@ -535,7 +535,7 @@ The milestone 5b decisions below await review.
 - **The enclosure panel** (M5b): a line under the title gives the ground in m², and for a joined enclosure its parts
   ("Joined from 2 enclosures (Small + Small) · 288 m²").
 
-The milestone 6 decisions below await review.
+The milestone 6 decisions below were approved on 2026-11-17.
 
 - **The economy file** (M6): every number is in `src/data/economy.js` and matches economy.md, which now explains
   the new ones: per-species animal prices inside the tier bands, unlock levels for biomes (Farmyard 1, Savanna 2,
@@ -620,13 +620,16 @@ The milestone 6 decisions below await review.
 - **Trophies at the entrance** (M6, PRD §12.4): awards are won and their trophies listed in the goals sheet's Awards
   tab, but a 3D trophy at the entrance is a new visual without an approved mockup. Proposed change: add trophies (and
   a trophy shelf by the gate) to the M7 people and buildings mockup next to the conservation wall, and place them in M8.
+  *Accepted 2026-11-17:* milestones.md now lists the trophies and the shelf in M7's mockup and their placement in M8.
 - **Pacing gaps on the real core** (M6, economy.md §7): (1) the first tier 3 species at 4.9 hours instead of 1 hour,
   and the expensive species later than planned, because income is tickets only until stands exist; (2) levels about
   20% late after 5 hours because goals finish about every 39 days instead of every 6; (3) stars pile up and get
   exchanged because a well-run zoo is happy almost every day. Proposed change: rerun after M8 adds stands and staff;
   if the gaps stay, raise goal XP or the visitor constant, and consider the happy-zoo star every second day (economy.md
   §4.1 tried it once).
-- **GPU memory in build mode on the phone** (M6): over six build-and-sell cycles the phone's geometry count rose from
-  37 to 42 and textures from 9 to 11, still rising by one a cycle at the end (`docs/game/m06/README.md`); the desktop
-  stepped once (46 → 47) and stayed flat, as in M5. Proposed change: find what build mode keeps per cycle on the phone
-  layout (portraits for the shop's silhouettes and the level-up card are the new candidates) before M10's memory work.
+- **GPU memory in build mode on the phone** (M6). *Resolved 2026-11-17, not a leak:* three.js counts a geometry when
+  it is first drawn, so things already in the scene that came into view later (a terrain chunk as the camera settled,
+  animals the view had hidden outside the camera) raised the count, and more so in the phone's narrow view. Traced
+  object by object, nothing outlived its rebuild. The check now uses `__pawprint.memory({ all: true })` (a frame with
+  culling off and hidden things shown before counting), and both devices stay flat at 63 geometries and 11 textures
+  (`docs/game/m06/README.md`).

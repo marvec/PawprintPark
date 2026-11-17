@@ -64,7 +64,7 @@ const TIME_NAMES = { dawn: HOURS.dawn + 0.5, morning: 9, day: 13, noon: 12, dusk
  * screenshots.
  * @param {{ game: ReturnType<typeof import('./game/game.js').createGame>, renderer: ReturnType<typeof import('./engine/renderer.js').createRenderer> }} o
  */
-export function attach({ game, renderer }) {
+export function attach({ game, renderer, scene, camera }) {
   /** After changing the state by hand: the scene, the alerts and the HUD catch up. */
   const bump = () => {
     game.session.touch();
@@ -381,10 +381,33 @@ export function attach({ game, renderer }) {
       game.show(id ? 'tip' : 'hud');
       return g.tip;
     },
-    /** GPU memory and draw calls, to check that rebuilding the world doesn't leak. */
-    memory: () => ({ ...renderer.renderer.info.memory, calls: renderer.renderer.info.render.calls, triangles: renderer.renderer.info.render.triangles }),
+    /**
+     * GPU memory and draw calls, to check that rebuilding the world doesn't leak. three.js uploads a geometry the
+     * first time it is drawn, so an object that comes into view later (a terrain chunk as the camera settles, an
+     * animal walking in) raises the count without leaking. `{ all: true }` first draws one frame with frustum
+     * culling off and hidden things shown (the view hides animals out of view itself), so everything in the scene
+     * is uploaded and the count only moves when something leaks; its calls
+     * and triangles are that frame's.
+     */
+    memory: ({ all = false } = {}) => {
+      const r = renderer.renderer;
+      if (all) {
+        const culled = [];
+        const hidden = [];
+        scene.traverse((o) => {
+          if (o.frustumCulled) culled.push(o);
+          if (!o.visible) hidden.push(o);
+        });
+        for (const o of culled) o.frustumCulled = false;
+        for (const o of hidden) o.visible = true;
+        r.render(scene, camera);
+        for (const o of culled) o.frustumCulled = true;
+        for (const o of hidden) o.visible = false;
+      }
+      return { ...r.info.memory, calls: r.info.render.calls, triangles: r.info.render.triangles };
+    },
   });
-  console.info('Pawprint Park game helpers: __pawprint.{ newZoo(seed, name), time(when), build(size, biome), place(), land(), view(what), walk(x, z), stars(n), coins(n), save(), snapshot(), loaded(), loseContext(), memory(), state(), game, animals(), addAnimal(species, o), stats(id, v), ill(id, illness, severity), care(id, v), store(food, medicine), chore(start), alerts(), travel(to), enter(id), panel(id, tab), enclosurePanel(id), breed(id, days), hours(n), tutorial(on), die(id, cause), join(a, b), split(id), parts(id), joinMode(a, b), xp(n, { level }), levelUp(level), reputation(n), economy(), steps(), skipTutorial(), market(), buy(i, enclosure), open(screen, arg), goals(awards), tip(id) }');
+  console.info('Pawprint Park game helpers: __pawprint.{ newZoo(seed, name), time(when), build(size, biome), place(), land(), view(what), walk(x, z), stars(n), coins(n), save(), snapshot(), loaded(), loseContext(), memory({ all }), state(), game, animals(), addAnimal(species, o), stats(id, v), ill(id, illness, severity), care(id, v), store(food, medicine), chore(start), alerts(), travel(to), enter(id), panel(id, tab), enclosurePanel(id), breed(id, days), hours(n), tutorial(on), die(id, cause), join(a, b), split(id), parts(id), joinMode(a, b), xp(n, { level }), levelUp(level), reputation(n), economy(), steps(), skipTutorial(), market(), buy(i, enclosure), open(screen, arg), goals(awards), tip(id) }');
 }
 
 console.info('Pawprint Park dev helpers: __pawprint.{ mockup(), worldMockup(query), uiMockup(query), world(seed), map(seed), slots(), saveNew(seed) }, __step(frames)');
