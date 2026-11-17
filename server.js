@@ -9,6 +9,7 @@ import game from './src/index.html';
 import bodyPlans from './src/mockups/body-plans.html';
 import worldMockup from './src/mockups/world/index.html';
 import uiMockup from './src/mockups/ui/index.html';
+import peopleMockup from './src/mockups/people/index.html';
 
 const port = Number(process.env.PORT) || 5427;
 const publicDir = join(import.meta.dir, 'public');
@@ -21,6 +22,7 @@ const server = Bun.serve({
     '/mockups/body-plans/': bodyPlans,
     '/mockups/world/': worldMockup,
     '/mockups/ui/': uiMockup,
+    '/mockups/people/': peopleMockup,
   },
   async fetch(req) {
     const path = decodeURIComponent(new URL(req.url).pathname);
@@ -37,3 +39,4 @@ console.log(`Pawprint Park dev server: ${server.url}`);
 console.log(`Body-plan mockup:         ${server.url}mockups/body-plans/`);
 console.log(`World mockup:             ${server.url}mockups/world/`);
 console.log(`HUD and UI mockup:        ${server.url}mockups/ui/`);
+console.log(`People mockup:            ${server.url}mockups/people/`);

@@ -40,6 +40,7 @@ bun scripts/species-from-md.js            # regenerate src/data/species.js after
 bun scripts/screenshot.js <url> <out.png> # headless-Chrome screenshot (port 9438, CDP_PORT overrides); WIDTH, HEIGHT, WAIT env vars; .jpg saves JPEG
 bun scripts/world-mockup-shots.js [--only=a,b]   # world mockup screenshots, High and Low → docs/mockups/world/ (dev server on 5428)
 bun scripts/ui-mockup-shots.js [--only=phone,desktop] [--screens=hud,shop]   # UI mockup screenshots → docs/mockups/ui/
+bun scripts/people-mockup-shots.js [--only=a,b] [--perf]   # people and buildings mockup, High and Low → docs/mockups/people/; --perf prints the crowd's cost per tier
 bun scripts/game-shots.js [--set=m06] [--only=desktop,phone] [--shots=walk,build]   # game screenshots → docs/game/<set>/ (m04 world and build mode, m05 animals, care and joining, m06 the tutorial, shop, market, statistics, prices, goals, level-up), and a save-reload check
 ```
 
@@ -87,6 +88,20 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   text, colour vision, touch, backdrop and panel. The game hotkeys work too (N, B, I, Z, T, C, K, G, M, E, Esc, 0–3).
   Layouts follow `#stage[data-layout]`, which is set from the stage's size. Screens and screenshots:
   `docs/mockups/ui/`.
+
+- `/mockups/people/` (`src/mockups/people/`): **art-direction mockup of people and buildings** (milestone 7). A flat
+  showcase (`layout.js`: paths, the gate, every piece beside a path, the plaza's rows of people, the crowd's routes)
+  with seeded visitors of every age, the eight emotion icons, Halloween and Christmas outfits, the four staff
+  uniforms and the welfare inspector, walking, standing and sitting; the facilities, decorations, 18 landmarks, the
+  conservation wall, the award trophies and the trophy shelf by the gate, holiday decorations and litter; and a
+  crowd at the tier's visitor cap. No game systems run on it. URL params:
+  `focus=overview|entrance|trophies|wall|visitors|emotions|holidays|staff|poses|crowd|food|facilities|fun|decorations|landmarks|halloween|christmas|litter`,
+  `landmark=<id>`, `facility=<id>`, `piece=<kind>:<id>` (any piece, e.g. `shelf:shelf`, `trophy:welfare:2`),
+  `holiday=none|halloween|christmas` (the crowd's outfits), `crowd=<n>` (walkers; default the tier's cap), `time=`,
+  `weather=`, `quality=`, `rot=0-3`, `zoom=2`, `labels=0`, `ui=0`, `still=1`. Keys: ←/→ section, 0 overview, WASD pan,
+  Q/E rotate, +/− zoom, K landmark, F facility, O outfits, T time, Y weather, L labels, X quality, H panel; drag pans,
+  scroll or pinch zooms, click or tap a building to focus it. Screenshots and the crowd's cost per tier:
+  `docs/mockups/people/`.
 
 ## Key files
 
@@ -236,7 +251,7 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
 - `src/data/world.js`: map, plot and start-area sizes, `ENCLOSURE_SIZES`, `BIOMES` (16, the first 8 in v1; ids
   match `species.js`), `FOOTPRINTS`. `src/data/economy.js`: `ECONOMY`, every economy number (building, upkeep,
   animal prices and selling, appeal, visitors and the price steps, reputation, food and the storehouse, medicine, the
-  vet, equipment, facilities, loans, XP and levels, unlock levels, stars, conservation projects, the tutorial reward,
+  vet, equipment, facilities, `landmarks` (18, each with its price and unlock level), loans, XP and levels, unlock levels, stars, conservation projects, the tutorial reward,
   goals, achievements and awards) and `xpToNext`.
 - `src/data/animals.js`: the animal model's data. `NEEDS` per v1 species (space per animal, group size, comfort
   temperature, drink or swim, food and portions per day, enrichment, lifespan, maturity, gestation in real days,
@@ -247,7 +262,7 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   requirement with its proof, mockup review status, decisions to review).
 - `src/data/species.js`: the 233-species catalogue, **generated** from `docs/species.md` (a test checks they match).
 - `src/data/palette.js`, `src/data/quality.js`: world colours; quality tiers (`low`/`medium`/`high`: DPR cap,
-  shadows, geometry detail, animal draw budget).
+  shadows, geometry detail, animal draw budget, `visitorCap` 40/80/150 walking visitors).
 - `src/scene/animals/`: code-built animals, one skinned mesh each. `buildAnimal(id, { sex, age, seed, detail, cache })`
   → `{ group, rig, look }`; `animate(rig, pose, t, opts)` with poses `idle | walk | eat | sleep`. Pass the quality
   tier's `detail`; `cache: true` shares geometry per species, sex, age and detail. A code-built quad cage (`cage.js`:
@@ -279,6 +294,16 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     flower beds and a pond at 3), equipment, poop and dirt, the Reptile House (tanks, liftable roof) and the Aviary
     (net). `look.open` takes the fence down along spans of a side (joined enclosures; `buildWorldScene` fills it in
     from the placements' `joined`), and `look.piles` draws a joined part's own poop piles.
+  - People and buildings (milestone 7 mockup; M8 places them in the game): `crowd.js` (`createCrowd`: visitors and
+    staff as one instanced figure plus one instanced mesh per item kind, colours, shape and pose per instance, limbs
+    posed in the vertex shader; `createPeopleGeometries(detail)`, `createCrowdMaterials`, `ITEMS`, `PERSON_POSES`
+    idle, walk, sit, cheer, work), `people-looks.js` (`visitorLook(seed, { holiday, age })`, `staffLook(role, seed)`
+    for the four roles and the inspector), `emotions.js` (`EMOTIONS`, `createEmotionIcons`: instanced bubbles over
+    heads; `paintEmotionAtlas`, browser only), `facilities.js` (`FACILITY_SIZES` in tiles, `addFacility`, the
+    decorations, `SEASONAL` Halloween and Christmas decorations, litter), `landmarks.js` (`LANDMARK_SIZES`, 18
+    landmarks, statues from the animal builder in stone, marble, bronze, gold or hedge, `addTrophy`, `addTrophyShelf`,
+    the conservation wall with `PROJECT_PINS`; `buildPiece(kind, id, ctx)` builds any piece as one group;
+    `createPieceMaterials`) and `wall-paint.js` (the wall's painted map and plaques; browser only).
   - `props.js` (equipment, plants, gate, storehouse, lamps), `people.js` (`buildKeeper` at `KEEPER_HEIGHT` 1.8 m, `animateKeeper` with
     `walk`/`idle`/`sit`, `buildCart`), `atmosphere.js` (`createAtmosphere`: `TIMES`, `WEATHERS`, sky, sun, fog,
     stars, rain and snow on the GPU; `set({ hour })` and `lookAtHour` blend the four looks so the light follows the
@@ -318,6 +343,11 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   (fill the goals; `true` runs the year's awards), `.tip(id)`.
 - `__pawprint.worldMockup(query)`: open the world mockup with URL parameters. `__pawprint.uiMockup(query)`: the same
   for the UI mockup.
+- `__people.{ state, rig, focusOn(section), focusLandmark(id), focusFacility(id), setTime(t), setWeather(w),
+  setQuality(q), setHoliday(h), perf(frames), built() }` (people mockup). `perf()` reports draw calls and triangles
+  per part (terrain, trees and paths, gate, facilities, decorations, seasonal, landmarks, wall and trophies, litter,
+  the plaza's people, the crowd, its icons, sky), the shadow pass, the visitors, the crowd's layers, triangles per
+  visitor and GPU memory.
 - `__ui.{ state, screens, variants(id), show(screen, variant), setDevice(d), setLong(on), setCvd(c), setTouch(on),
   anchors(), overflow(), backdrop() }` (UI mockup). `overflow()` lists elements that stick out of the stage, which
   is a quick check for long text. `anchors()` shows where the world-anchored bits landed. `backdrop()` gives the

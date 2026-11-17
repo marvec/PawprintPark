@@ -132,7 +132,29 @@ export const ECONOMY = {
     quarters: { price: 4000, upkeep: 150 },
     restaurant: { price: 6000, upkeep: 400 },
     'show-arena': { price: 15000, upkeep: 400 },
+    carousel: { price: 3000, upkeep: 150 },
   },
+  /** Landmarks (PRD §11.9; M8 builds them): one of each, cheapest first, with the level each unlocks at. */
+  landmarks: [
+    { id: 'clock-tower', price: 50000, level: 10 },
+    { id: 'topiary-garden', price: 60000, level: 12 },
+    { id: 'jungle-gate', price: 70000, level: 14 },
+    { id: 'windmill', price: 75000, level: 15 },
+    { id: 'fountain-plaza', price: 80000, level: 16 },
+    { id: 'lighthouse', price: 90000, level: 18 },
+    { id: 'observation-tower', price: 100000, level: 20 },
+    { id: 'giraffe-statue', price: 110000, level: 22 },
+    { id: 'pagoda', price: 125000, level: 25 },
+    { id: 'dino-skeleton', price: 140000, level: 28 },
+    { id: 'panda-statue', price: 150000, level: 32 },
+    { id: 'glasshouse', price: 175000, level: 34 },
+    { id: 'elephant-fountain', price: 200000, level: 35 },
+    { id: 'balloon', price: 225000, level: 36 },
+    { id: 'rainbow-bridge', price: 250000, level: 37 },
+    { id: 'ferris-wheel', price: 275000, level: 38 },
+    { id: 'light-show', price: 300000, level: 38 },
+    { id: 'golden-ark', price: 500000, level: 45 },
+  ],
 
   // ---- Loans (economy.md §3.9) ----------------------------------------------------------------------------------
   /** The limit is loanBase + loanShare × the zoo's value; interest is charged monthly. */
@@ -168,7 +190,7 @@ export const ECONOMY = {
   /** Equipment unlocks: the basics from the start, the climate kit later. */
   equipmentUnlock: { feeder: 1, water: 1, toy: 1, shelter: 2, 'climbing-frame': 3, chute: 4, pool: 4, heater: 6, cooler: 6 },
   /** Facilities unlock by level too (they're built from M8). */
-  facilityUnlock: { bin: 1, bench: 1, toilet: 2, drinks: 2, coffee: 3, hotdog: 4, 'ice-cream': 5, playground: 6, souvenir: 7, quarters: 9, restaurant: 13, 'show-arena': 19 },
+  facilityUnlock: { bin: 1, bench: 1, toilet: 2, drinks: 2, coffee: 3, hotdog: 4, 'ice-cream': 5, playground: 6, souvenir: 7, carousel: 8, quarters: 9, restaurant: 13, 'show-arena': 19 },
   /** The golf cart: the keeper rides it for quick-travel, this much faster. */
   cartUnlock: 8,
   cartSpeed: 1.6,

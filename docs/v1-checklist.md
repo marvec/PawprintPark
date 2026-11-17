@@ -11,7 +11,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | 2 | World: terrain, enclosures, props, keeper, weather | approved | Approved 2026-11-08. Page `/mockups/world/`; screenshots and per-tier costs in [mockups/world/](mockups/world/README.md). Review: camera, fences, wear, levels, snow, night, locked land and buildings fine. Changed after review: no lamp at a gate or against a fence; the keeper is 1.8 m; the ground no longer flickers from far away; enclosures grow by joining (PRD §5). |
 | 3 | HUD and UI | approved | Approved 2026-11-09. Page `/mockups/ui/`; screens, URL params and screenshots in [mockups/ui/](mockups/ui/README.md). Review: everything looks good; no changes. |
 | 5b | World: a joined enclosure | approved | Approved 2026-11-17. Page `/mockups/world/?focus=joined`; `docs/mockups/world/joined-{high,low}.jpg`. Not a new look: the approved fences and ground, with the fence between two joined parts taken down (PRD §5, the M2 review's "enclosures grow by joining"). In the game: `docs/game/m05/joined-*.jpg`. |
-| 7 | People and buildings | awaiting review | |
+| 7 | People and buildings | awaiting review | Page `/mockups/people/`; views, URL params, screenshots and the crowd's cost per tier in [mockups/people/](mockups/people/README.md). Choices to review are under "Decisions to review" (M7). |
 
 ---
 
@@ -141,8 +141,8 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | ✓ | Requirement | M | Proof |
 |---|---|---|---|
 | [ ] | The core tracks visitor count, spending, needs and happiness for the whole crowd | 8 | |
-| [ ] | A capped sample walks around (about 40 on phones, 150 on desktop, by tier) | 8 | |
-| [ ] | Emotion icons: happy, hungry, thirsty, toilet, tired, bored, disgusted, wowed | 8 | |
+| [ ] | A capped sample walks around (about 40 on phones, 150 on desktop, by tier) | 8 | M7 mockup: `visitorCap` in `quality.js`, `docs/mockups/people/crowd-*.jpg` and its cost per tier |
+| [ ] | Emotion icons: happy, hungry, thirsty, toilet, tired, bored, disgusted, wowed | 8 | M7 mockup: `docs/mockups/people/emotions-*.jpg`; `peopleMockup.test.js › people: emotion icons` |
 | [ ] | Needs: food and drink stands, clean toilets, benches and shade, fun and souvenirs | 8 | |
 | [ ] | Unmet needs lower happiness, which feeds reputation | 8 | |
 | [ ] | Hourly incident chance per enclosure, growing with visitors and dropping with guard coverage | 8 | |
@@ -227,7 +227,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | ✓ | Requirement | M | Proof |
 |---|---|---|---|
 | [x] | Warm pastel palette, low warm sun, gentle haze | 2 | `docs/mockups/world/*.jpg` (day, dawn, dusk, night, rain, snow, heat); `worldScene.test.js › atmosphere › …` |
-| [ ] | Toy-like animals, guests, staff and props; faceted scenery | 2, 7 | M2 part: keeper, cart, props and scenery in `docs/mockups/world/` (`keeper-*.jpg`, `equipment-*.jpg`); guests in M7 |
+| [x] | Toy-like animals, guests, staff and props; faceted scenery | 2, 7 | M2: keeper, cart, props and scenery in `docs/mockups/world/` (`keeper-*.jpg`, `equipment-*.jpg`). M7: visitors, staff, facilities and landmarks in `docs/mockups/people/` (`visitors-*.jpg`, `staff-*.jpg`, `food-*.jpg`, `landmarks-*.jpg`); `peopleMockup.test.js` |
 | [ ] | Quality tiers: pixel ratio, shadows, best animal mesh, visitor count; foliage sway and post-processing on High only | 10 | |
 | [ ] | Full-detail animals up to a budget per tier (~40/80/150); staff with a smaller budget | 10 | |
 | [ ] | Detail by distance with a margin; the tier caps the best resolution | 10 | |
@@ -603,6 +603,60 @@ The milestone 6 decisions below were approved on 2026-11-17.
   will use the same chores without XP.
 
 
+### Milestone 7: people and buildings mockup
+
+- **How people are drawn** (M7): one rounded figure for everyone, sized by age (kids are about 0.6 of an adult's
+  height with a 1.4× head), thickened by girth, coloured per person (skin, top, bottom, hair, shoes, accent), plus
+  the items they wear or carry. The crowd is one instanced mesh for the figure and one per item kind, with the limbs
+  posed in the vertex shader. So a crowd costs about 14 draw calls per pass whatever its size, and walking costs no
+  CPU per person. The figure is 1,422 triangles on High and 826 on Low.
+- **Visitor caps** (M7, PRD §10.1): 40 on Low, 80 on Medium, 150 on High (`visitorCap` in `quality.js`). The mix of
+  visitors: 26% kids, 10% teens, 48% adults, 16% older visitors.
+- **Poses** (M7): walk, idle and sit, plus `cheer` (both arms up, for a wowed visitor) and `work` (an arm sweeps or
+  scoops, for staff at a chore). A tired visitor sits.
+- **Emotion icons** (M7, PRD §10.1): a speech bubble with a dark outline and a glyph that differs per emotion, so it
+  reads without colour. Happy is a smile, wowed starry eyes, hungry a bowl, thirsty a drop, toilet "WC", tired a
+  moon, bored a flat face, disgusted a wavy mouth. Bubbles grow with the camera's distance (up to 3.2×) so they stay
+  readable over a crowd.
+- **Holiday outfits** (M7, PRD §13.5): about three in four visitors dress up (older visitors less often).
+  - Halloween: witch hats, pumpkin heads (kids), cat ears, horns, skeleton tops and capes.
+  - Christmas: Santa and elf hats, antlers, beanies, scarves and jumpers in red, green and white.
+- **Staff uniforms** (M7, PRD §9): each role has its own colour and something in hand.
+  - Caretaker: olive shirt, green overalls, a bush hat and a bucket.
+  - Janitor: blue, with a hi-vis vest, a broom and a bin bag.
+  - Guard: navy, with a peaked cap, a badge and a radio.
+  - Vet: a white coat over teal scrubs, a stethoscope and a bag with a green cross (not red, which is a protected
+    emblem).
+  - The welfare inspector: a grey suit, a bowler hat, a red tie, glasses, a lanyard and a clipboard.
+- **Kids' attractions** (M7, PRD §11.5): the playground (slide, swings, seesaw, climbing dome, spring rider) and a
+  new **carousel** facility: 3,000 Z, 150 Z a month, level 8 (added to `economy.js`).
+- **Stands wear giant signs** (M7): a cup on the coffee stand, a hotdog, a lemonade cup, an ice cream cone, a plate
+  on the restaurant, a plush panda on the souvenir shop, so each reads without text. The show arena is a sea lion
+  pool with a curved stand, and a real sea lion on its stage.
+- **Landmarks** (M7, PRD §11.9): 18, priced from 50,000 to 500,000 Z with unlock levels 10–45, in `ECONOMY.landmarks`.
+  They are: clock tower, topiary garden, jungle gate, windmill, fountain plaza, lighthouse, lookout tower, bronze
+  giraffe, pagoda garden, dinosaur skeleton, giant panda statue, palm house, elephant fountain, balloon ride, rainbow
+  bridge, big wheel, light show and the golden ark. The four from the M3 shop mockup keep their prices. Statues use
+  the animal builder's own models in stone, bronze, gold or clipped hedge; the panda statue keeps its black and
+  white coat. M8 sets the happiness bonus and its cap.
+- **Decorations** (M7): ten everyday ones (flower bed, bush, tree, planter, hedge, boulders, fountain, lion statue,
+  elephant statue, bird bath) and six per holiday:
+  - Halloween: pumpkin pile, spooky lantern, scarecrow, graves, spooky tree, bat arch.
+  - Christmas: tree, snowman, presents, candy canes, light arch, light-up reindeer.
+  The M3 shop's single "Statue" becomes the lion and elephant statues. Lights are unlit colours, so they glow at
+  night.
+- **Trophies** (M7, PRD §12.4): a cup on a wooden base. The award's emblem sits on top (a heart for welfare, a
+  person for visitors, a leaf for conservation, a sparkle for the cleanest zoo), with a band of its colour on the
+  base. Bronze, silver and gold differ in metal and size.
+- **The trophy shelf** (M7): a roofed, glass-fronted cabinet by the gate with three shelves of four. Proposed for
+  M8: when there are more than 12, it shows the 12 newest.
+- **The conservation wall** (M7, PRD §11.9): a stone wall with a painted world map, a numbered pin at each funded
+  project and a plaque naming it. Proposed for M8: one pin and one plaque per project, however often it was funded.
+- **Litter** (M7): napkins, cups, cans, paper, banana peels and wrappers at 1.6× life size, so they read from the
+  game's camera; an overflowing bin spills over.
+- **Footprints** (M7): facilities and landmarks have footprints in tiles (`FACILITY_SIZES`, `LANDMARK_SIZES`) from
+  1×1 (bin, bench) to 9×8 (the show arena). M8 moves them into `FOOTPRINTS`, so the path rules place them.
+
 ## Problems
 
 - **Trees are never culled** (M2): each tree part is one instanced mesh over the whole map, so every tree is
@@ -633,3 +687,9 @@ The milestone 6 decisions below were approved on 2026-11-17.
   object by object, nothing outlived its rebuild. The check now uses `__pawprint.memory({ all: true })` (a frame with
   culling off and hidden things shown before counting), and both devices stay flat at 63 geometries and 11 textures
   (`docs/game/m06/README.md`).
+- **Statues are heavy** (M7): landmark statues are full skinned animal models at the tier's detail. In the crowd
+  view on High, the landmarks are 326k triangles with their shadows. Proposed change: M8 builds statues at Low detail
+  and freezes them into plain meshes, so they skip skinning too.
+- **Lamps don't know facilities yet** (M7): the path lamps are placed by the game's rules, which only know
+  enclosures and the gate and storehouse. The mockup hides them. Proposed change: M8 adds facilities and landmarks to
+  `FOOTPRINTS`, and the lamps keep clear of them like any placement.
