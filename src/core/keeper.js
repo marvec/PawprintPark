@@ -1,11 +1,12 @@
 // The keeper (PRD §4): the player's figure. Walks by direction (WASD, arrows, joystick) with collision, or along a
 // route to a tapped or clicked spot. Pure: positions are in tiles (floats); the scene turns them into metres.
 //
-// The keeper walks on the zoo's own land: dry, not too steep, unlocked, and outside every footprint (milestone 5
-// opens the keeper gates into enclosures).
+// The keeper walks on the zoo's own land: dry, not too steep and unlocked. Buildings block; enclosures are walled by
+// their fence (the outer ring of their tiles) except at the keeper gate in the front, so the keeper goes in and out
+// through the gate.
 
-import { doorTile } from './paths.js';
-import { eachTile } from './paths.js';
+import { frameOf, gateTile, poolOf } from './enclosure.js';
+import { doorTile, eachTile, footprintRect } from './paths.js';
 import { isTileUnlocked } from './plots.js';
 import { tileSlope } from './map.js';
 
@@ -40,7 +41,23 @@ export function walkGrid(map, plots, placements) {
       grid[z * n + x] = map.water[z * n + x] === 0 && tileSlope(map, x, z) <= MAX_WALK_SLOPE && isTileUnlocked(plots, x, z) ? 1 : 0;
     }
   }
-  for (const p of placements) eachTile(p, (x, z) => x >= 0 && z >= 0 && x < n && z < n && (grid[z * n + x] = 0));
+  for (const p of placements) {
+    const r = footprintRect(p);
+    const gate = p.kind === 'enclosure' ? gateTile(p) : null;
+    const pool = gate ? poolOf(p) : null;
+    const f = frameOf(p);
+    eachTile(p, (x, z) => {
+      if (x < 0 || z < 0 || x >= n || z >= n) return;
+      if (!gate) return void (grid[z * n + x] = 0);
+      const ring = x === r.x0 || z === r.z0 || x === r.x1 - 1 || z === r.z1 - 1;
+      if (ring && !(x === gate.x && z === gate.z)) grid[z * n + x] = 0;
+      // Inside, the ground is walkable where the land is, but not the pool.
+      if (pool) {
+        const [lx, lz] = f.toLocal(x + 0.5, z + 0.5);
+        if (Math.hypot(lx - pool.lx, lz - pool.lz) < pool.r) grid[z * n + x] = 0;
+      }
+    });
+  }
   return grid;
 }
 

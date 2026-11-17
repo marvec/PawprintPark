@@ -29,11 +29,12 @@ export const repPaws = (reputation) => Array.from({ length: 5 }, (_, i) => pawIc
  * The HUD.
  * @param {import('./widgets.js').Ctx} ctx `ctx.data` holds `zoo` (level, xp, xpNext, coins, stars, reputation, minute,
  *   weather, temperature, speed), `alerts` and `goals.active`.
- * @param {{ parts?: 'full' | 'dock' | 'top', active?: string, disabled?: string[], skipNight?: boolean | null }} [o]
+ * @param {{ parts?: 'full' | 'dock' | 'top', active?: string, disabled?: string[], skipNight?: boolean | null,
+ *   action?: { ring: number, label: string } }} [o]
  *   `disabled` lists dock buttons whose screens don't exist yet; `skipNight` shows the night fast-forward button
- *   (pressed while it runs).
+ *   (pressed while it runs); `action` is the action button's chore ring and icon (touch).
  */
-export function renderHud(ctx, { parts = 'full', active = '', disabled = [], skipNight = null } = {}) {
+export function renderHud(ctx, { parts = 'full', active = '', disabled = [], skipNight = null, action = undefined } = {}) {
   const { zoo, alerts, goals } = ctx.data;
   const xpShare = Math.round((zoo.xp / zoo.xpNext) * 100);
   const { date, time } = clockText(ctx, zoo.minute);
@@ -81,7 +82,7 @@ export function renderHud(ctx, { parts = 'full', active = '', disabled = [], ski
     ${g.map((x) => goalRow(ctx, x, true)).join('')}
   </aside>`
     : '';
-  return `${top}${parts === 'full' ? goalList : ''}${dock}${ctx.touch && (parts === 'full' || parts === 'dock') ? touchControls(ctx) : ''}`;
+  return `${top}${parts === 'full' ? goalList : ''}${dock}${ctx.touch && (parts === 'full' || parts === 'dock') ? touchControls(ctx, action) : ''}`;
 }
 
 /** One goal: its text, progress and (outside the HUD) its reward. */

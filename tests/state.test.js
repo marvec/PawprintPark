@@ -26,11 +26,13 @@ describe('a new zoo', () => {
     const home = enclosures.find((e) => e.id === sheep.enclosure);
     const empty = enclosures.find((e) => e.id !== sheep.enclosure);
     expect(home.care.cleanliness).toBeLessThan(30);
-    expect(home.care.poop).toBeGreaterThan(0);
-    expect(home.care.feeder).toBe(0);
+    expect(home.care.poop.length).toBeGreaterThan(0);
+    expect(home.care.feeder).toEqual({});
     expect(home.care.water).toBe(0);
+    expect(home.equipment).toEqual(['feeder', 'water']);
     expect(sheep.stats.happiness).toBeLessThan(40);
-    expect(sheep.illness).toEqual({ id: 'cold', severity: 'mild' });
+    expect(sheep.illness).toMatchObject({ id: 'cold', severity: 'mild' });
+    expect(empty.care.poop).toEqual([]);
     expect(w.animals.some((a) => a.enclosure === empty.id)).toBe(false);
     expect(w.flags.tutorial).toBe('active');
   });

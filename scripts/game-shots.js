@@ -1,9 +1,11 @@
-// Screenshots of the playable game (milestone 4) for review, into docs/game/m04/: naming a new zoo, walking, the
-// overview, build mode with the ghost, picking an enclosure, buying land, night, and the shop, pause menu and slot
-// picker; at desktop and phone sizes. It also checks that a saved zoo reloads identically.
+// Screenshots of the playable game for review, at desktop and phone sizes. `--set=m04` (the default): naming a new
+// zoo, walking, the overview, build mode with the ghost, picking an enclosure, buying land, night, and the shop, pause
+// menu and slot picker, into docs/game/m04/. `--set=m05`: animals and care (a hungry animal and its alert, a chore
+// under way, poop and a dirty enclosure, a sick animal, a baby, the details panel…) into docs/game/m05/. Both check
+// that a saved zoo reloads identically.
 //
 //   PORT=5428 bun run dev &                      (the dev server for agents and tools)
-//   bun scripts/game-shots.js [base-url] [--only=desktop,phone] [--shots=walk,build]
+//   bun scripts/game-shots.js [base-url] [--set=m05] [--only=desktop,phone] [--shots=walk,build]
 //
 // Each device gets a fresh Chrome profile (empty localStorage), drives the game through the `__pawprint` dev
 // helpers and steps frames by hand with `__step`. Headless Chrome on port 9438 (CDP_PORT overrides); stopped after.
@@ -19,7 +21,8 @@ const PORT = Number(process.env.CDP_PORT ?? 9438);
 const base = process.argv.find((a) => a.startsWith('http')) ?? 'http://localhost:5428';
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(',');
 const shotsOnly = process.argv.find((a) => a.startsWith('--shots='))?.slice(8).split(',');
-const out = process.env.OUT ?? 'docs/game/m04';
+const set = process.argv.find((a) => a.startsWith('--set='))?.slice(6) ?? 'm04';
+const out = process.env.OUT ?? `docs/game/${set}`;
 
 const DEVICES = {
   desktop: { w: 1440, h: 900, dpr: 1 },
@@ -30,7 +33,7 @@ const DEVICES = {
  * The shots, in order (each starts from where the last one left the game). `run` is evaluated in the page and may
  * return a promise; `frames` are stepped after it.
  */
-const SHOTS = [
+const M04 = [
   { name: 'new-zoo', run: `true`, frames: 2 },
   { name: 'walk', run: `__pawprint.newZoo(7, 'Pawprint Park'); __pawprint.walk(-9, -14, { by: true })`, frames: 40 },
   { name: 'overview', run: `__pawprint.game.session.stopWalking(); __pawprint.view('overview')`, frames: 4 },
@@ -46,6 +49,33 @@ const SHOTS = [
   { name: 'pause', run: `__pawprint.time('day'); __pawprint.save(); __pawprint.game.show('pause')`, frames: 2 },
   { name: 'slots', run: `__pawprint.game.show('slots')`, frames: 2 },
 ];
+
+/**
+ * Milestone 5: the neglected sheep's pen on seed 7 (enclosure 3), a ram and the ewe, then illness, a birth and a
+ * death. `S` is the sheep's id in the new zoo.
+ */
+const PEN = 3;
+const S = 5;
+const M05 = [
+  { name: 'hungry', run: `(() => { __pawprint.newZoo(7, 'Pawprint Park'); __pawprint.time('10:00'); __pawprint.game.session.setSpeed(0); __pawprint.enter(${PEN}); __pawprint.game.show('alerts'); return __pawprint.alerts().map((a) => a.key); })()`, frames: 30 },
+  { name: 'dirty', run: `(() => { __pawprint.game.show('hud'); __pawprint.walk(0, -2, { by: true }); return __pawprint.state().placements.find((p) => p.id === ${PEN}).care.poop.length; })()`, frames: 40 },
+  { name: 'enclosure', run: `__pawprint.enclosurePanel(${PEN})`, frames: 4 },
+  { name: 'chore', run: `(() => { __pawprint.game.show('hud'); const g = __pawprint.game; const f = g.session.state.placements.find((p) => p.id === ${PEN}); const st = g.session.state; const c = __pawprint.chore().find((x) => x.kind === 'poop') ?? null; if (c) { st.keeper.x = c.x + 0.6; st.keeper.z = c.z; } return g.session.startChore(); })()`, frames: 34 },
+  { name: 'fed', run: `(() => { const st = __pawprint.state(); const p = st.placements.find((q) => q.id === ${PEN}); __step(40); return __pawprint.game.session.startChore({ kind: 'feed', enclosure: ${PEN}, x: 0, z: 0, ok: true }); })()`, frames: 60 },
+  { name: 'details', run: `(() => { __pawprint.tutorial(false); __pawprint.addAnimal('domestic-sheep', { enclosure: ${PEN}, sex: 'male', years: 4, name: 'Bramble' }); __pawprint.stats(${S}, { happiness: 64 }); __pawprint.panel(${S}, 'overview'); })()`, frames: 30 },
+  { name: 'sick', run: `(() => { __pawprint.ill(${S}, 'parasites', 'serious'); __pawprint.panel(${S}, 'care'); })()`, frames: 4 },
+  { name: 'vet', run: `(() => { __pawprint.game.session.callVet(${S}); __pawprint.hours(5); __pawprint.panel(${S}, 'care'); return __pawprint.state().animals.find((a) => a.id === ${S}).illness; })()`, frames: 4 },
+  { name: 'baby-name', run: `(() => { __pawprint.game.show('hud'); __pawprint.game.session.setSpeed(1); __pawprint.ill(${S}, 'cold', 'mild'); __pawprint.state().animals.find((a) => a.id === ${S}).illness = null; __pawprint.breed(${S}, 0); return __pawprint.hours(1); })()`, frames: 4 },
+  { name: 'baby', run: `(() => { __pawprint.game.actions?.['animal-name-save']; document.querySelector('[data-act="animal-name-save"]')?.click(); __pawprint.game.session.setSpeed(0); __pawprint.time('11:00'); const baby = __pawprint.animals().find((a) => a.stage === 'baby'); const st = __pawprint.state(); const b = __pawprint.game.view.animals.find((x) => x.id === baby.id); if (b) { st.keeper.x = b.x / 2 + 2; st.keeper.z = b.z / 2 + 1; } __pawprint.game.cam.followKeeper(18); return baby && baby.name; })()`, frames: 60 },
+  { name: 'baby-panel', run: `(() => { const baby = __pawprint.animals().find((a) => a.stage === 'baby'); __pawprint.panel(baby.id, 'care'); return baby.id; })()`, frames: 4 },
+  { name: 'travel', run: `(() => { __pawprint.game.show('hud'); __pawprint.game.show('travel'); })()`, frames: 4 },
+  { name: 'shop-food', run: `(() => { __pawprint.game.g.shopSection = 'food'; __pawprint.game.show('shop'); })()`, frames: 2 },
+  { name: 'night', run: `(() => { __pawprint.game.show('hud'); __pawprint.time('night'); __pawprint.view('keeper'); })()`, frames: 30 },
+  { name: 'death', run: `(() => { __pawprint.time('day'); const ram = __pawprint.animals().find((a) => a.name === 'Bramble'); __pawprint.die(ram.id, 'old-age'); })()`, frames: 4 },
+];
+
+const SHOTS = { m04: M04, m05: M05 }[set];
+
 
 mkdirSync(out, { recursive: true });
 
@@ -80,6 +110,11 @@ for (const [device, d] of Object.entries(DEVICES)) {
     await page.until(`!!globalThis.__pawprint?.game?.session && __pawprint.game.slotId !== null`, 30000);
     const after = await page.eval(`__pawprint.loaded()`);
     console.log(`${device}: reload ${before === after ? 'identical' : 'DIFFERENT'} (${before.length} characters)`);
+    if (before !== after) {
+      let i = 0;
+      while (i < before.length && before[i] === after[i]) i++;
+      console.log(`  first difference at ${i}:\n  saved:  …${before.slice(i - 80, i + 80)}\n  loaded: …${after?.slice(i - 80, i + 80)}`);
+    }
     // Checks in the browser: menus pausing the clock, the autosaves, context loss, GPU memory over rebuilds.
     const checks = await page.eval(`(async () => {
       const g = __pawprint.game;
@@ -121,6 +156,8 @@ for (const [device, d] of Object.entries(DEVICES)) {
         g.session.sell(st().placements.at(-1).id);
         __step(2);
       };
+      // The clock stands still, so care (poop, water) doesn't change what the enclosures are made of meanwhile.
+      g.session.setSpeed(0);
       for (let i = 0; i < 4; i++) cycle();
       const mem0 = __pawprint.memory();
       out.geometriesPerCycle = [];
@@ -131,6 +168,18 @@ for (const [device, d] of Object.entries(DEVICES)) {
       const mem1 = __pawprint.memory();
       out.memory = { geometries: [mem0.geometries, mem1.geometries], textures: [mem0.textures, mem1.textures] };
       out.noLeak = mem1.geometries === mem0.geometries && mem1.textures === mem0.textures;
+      // Enclosures rebuilt for their care (poop picked up, dirt) free what they drop.
+      const pen = st().placements.find((p) => p.kind === 'enclosure').id;
+      const careCycle = (i) => {
+        __pawprint.care(pen, { piles: i % 2 ? 6 : 0, cleanliness: i % 2 ? 20 : 100 });
+        __step(2);
+      };
+      for (let i = 0; i < 4; i++) careCycle(i);
+      const c0 = __pawprint.memory();
+      for (let i = 0; i < 6; i++) careCycle(i);
+      const c1 = __pawprint.memory();
+      out.careMemory = { geometries: [c0.geometries, c1.geometries], textures: [c0.textures, c1.textures] };
+      out.careNoLeak = c0.geometries === c1.geometries && c0.textures === c1.textures;
       out.contextLoss = await __pawprint.loseContext();
       return out;
     })()`);

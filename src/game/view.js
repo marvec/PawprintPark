@@ -3,7 +3,12 @@
 // land for sale). Rebuilds what changed when the session's world changes, and frees the GPU memory of what it drops.
 
 import * as THREE from 'three';
+import { lifeStage } from '../core/animals.js';
+import { activityOf } from '../core/behaviour.js';
+import { equipmentLayout, frameOf, isHouse, poolOf, wearOf } from '../core/enclosure.js';
 import { footprintRect } from '../core/paths.js';
+import { hashString } from '../core/rng.js';
+import { CARE, NEEDS } from '../data/animals.js';
 import { plotCoords } from '../core/plots.js';
 import { hourOf } from '../core/time.js';
 import { PLOT_SIZE } from '../data/world.js';
@@ -16,13 +21,34 @@ import { animateKeeper, buildKeeper } from '../scene/world/people.js';
 import { paintSignTexture } from '../scene/world/sign.js';
 import { buildTerrain } from '../scene/world/terrain.js';
 
-/** Placements as the world scene draws them: each enclosure with the animals living in it. */
-export function sceneLooks(state) {
-  return state.placements.map((p) => {
-    if (p.kind !== 'enclosure') return p;
-    const residents = state.animals.filter((a) => a.enclosure === p.id).map((a) => ({ species: a.species, sex: a.sex, age: 'adult', id: a.id, seed: a.seed }));
-    return { ...p, residents };
-  });
+/** The model an animal uses at its life stage: babies have their own; juveniles are smaller adults. */
+export const modelAge = (stage) => (stage === 'baby' ? 'baby' : 'adult');
+export const stageScale = (stage) => (stage === 'juvenile' ? 0.75 : 1);
+
+/**
+ * One enclosure as the world scene draws it: its fence wear, dirt, equipment, level and care, with the animals living
+ * in it.
+ */
+export function sceneLook(state, p) {
+  if (p.kind !== 'enclosure') return p;
+  const minute = state.clock.minute;
+  const residents = state.animals.filter((a) => a.enclosure === p.id).map((a) => ({ species: a.species, sex: a.sex, age: modelAge(lifeStage(a, minute)), id: a.id, seed: a.seed }));
+  return { ...p, residents, wear: wearOf(p.care, CARE.fenceWornBelow), dirty: true, upgrade: p.upgrade ?? 0, equipment: p.equipment };
+}
+
+/** Placements as the world scene draws them. */
+export const sceneLooks = (state) => state.placements.map((p) => sceneLook(state, p));
+
+/**
+ * What of an enclosure's look can change while playing, as text: when it changes, the enclosure is rebuilt. Levels
+ * are rounded so the slow hourly drift doesn't rebuild it every hour.
+ */
+export function lookKey(state, p) {
+  if (p.kind !== 'enclosure') return '';
+  const c = p.care;
+  const fed = Object.values(c.feeder).some((n) => n > 0);
+  const residents = isHouse(p) || p.biome === 'aviary' ? state.animals.filter((a) => a.enclosure === p.id).map((a) => `${a.species}${modelAge(lifeStage(a, state.clock.minute))}`).join(',') : '';
+  return [wearOf(c, CARE.fenceWornBelow), Math.round(c.cleanliness / 10), c.poop.join('.'), fed, Math.round(c.water / 25), Math.round(c.waterQuality / 25), p.equipment.join('.'), p.upgrade, residents].join('|');
 }
 
 const GHOST_OK = 0x4cc76a;
@@ -46,8 +72,19 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
   scene.add(atmosphere.group);
   /** @type {ReturnType<typeof buildWorldScene> | null} */
   let world = null;
-  /** @type {{ group: THREE.Group, rig: any, offset: number, pose: string }[]} */
-  let animals = [];
+  /**
+   * The animals drawn, by id: the model, where it is (metres), where it's heading, and what it's doing.
+   * @type {Map<number, { id: number, group: THREE.Group, rig: any, offset: number, pose: string, stage: string,
+   *   species: string, enclosure: number, x: number, z: number, yaw: number, tx: number, tz: number, slot: number,
+   *   act: import('../core/behaviour.js').Activity | null, walkT: number, height: number, perch: boolean, fixed: { x: number, y: number, z: number, yaw: number } | null }>}
+   */
+  const animals = new Map();
+  const animalGroup = new THREE.Group();
+  animalGroup.name = 'animals';
+  scene.add(animalGroup);
+  /** The look of each enclosure as last built. */
+  const builtLooks = new Map();
+  let builtCare = -1;
   let keeper = buildKeeper(materials);
   scene.add(keeper.group);
   let builtRev = -1;
@@ -79,32 +116,196 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     });
     if (old) {
       scene.remove(old.group);
-      disposeAnimals();
       old.dispose();
     }
     scene.add(world.group);
-    // The animals stand on their enclosures' spots. Geometry is cached per species, so rebuilding is cheap.
-    animals = [];
-    for (const e of world.enclosures) {
-      (e.placement.residents ?? []).forEach((r, i) => {
-        const spot = e.spots[i];
-        if (!spot) return;
-        const a = buildAnimal(r.species, { sex: r.sex, age: r.age, detail: tier.detail, cache: true, seed: r.seed, material: animalMaterial });
-        a.group.position.set(spot.x, spot.y, spot.z);
-        a.group.rotation.y = spot.yaw;
-        world.group.add(a.group);
-        animals.push({ group: a.group, rig: a.rig, offset: (r.id % 7) * 1.3, pose: 'idle' });
-      });
-    }
+    builtLooks.clear();
+    for (const p of state.placements) builtLooks.set(p.id, lookKey(state, p));
+    // Enclosures may have moved: every animal starts again from its enclosure's spots.
+    disposeAnimals();
+    syncAnimals();
     builtRev = session.rev;
+    builtCare = session.careRev;
     builtName = state.name;
     lastHour = -1;
   }
 
+  /** Rebuilds the enclosures whose look changed (a chore, an hour's poop), and keeps the animals in step. */
+  function syncCare() {
+    for (const p of state.placements) {
+      const key = lookKey(state, p);
+      if (builtLooks.get(p.id) === key) continue;
+      builtLooks.set(p.id, key);
+      const e = world.rebuildEnclosure(sceneLook(state, p));
+      // Birds on perches and reptiles in tanks stand where the rebuilt enclosure puts them.
+      if (e && (isHouse(p) || p.biome === 'aviary')) {
+        for (const a of animals.values()) {
+          const i = (e.placement.residents ?? []).findIndex((r) => r.id === a.id);
+          if (a.enclosure === p.id && e.spots[i]) a.fixed = e.spots[i];
+        }
+      }
+    }
+    syncAnimals();
+    builtCare = session.careRev;
+  }
+
   /** Each skinned animal's skeleton holds its own bone texture; the geometry is cached and stays. */
+  function dropAnimal(a) {
+    animalGroup.remove(a.group);
+    a.group.traverse((o) => o.isSkinnedMesh && o.skeleton.dispose());
+    animals.delete(a.id);
+  }
   function disposeAnimals() {
-    for (const a of animals) a.group.traverse((o) => o.isSkinnedMesh && o.skeleton.dispose());
-    animals = [];
+    for (const a of [...animals.values()]) dropAnimal(a);
+  }
+
+  /** Model heights per species and age, for the icons that float over them. */
+  const heights = new Map();
+
+  /** Adds animals that arrived (born, bought), drops those gone, and swaps models that grew up. */
+  function syncAnimals() {
+    const minute = state.clock.minute;
+    const live = new Set();
+    for (const a of state.animals) {
+      live.add(a.id);
+      const stage = lifeStage(a, minute);
+      const cur = animals.get(a.id);
+      if (cur && modelAge(cur.stage) === modelAge(stage) && cur.enclosure === a.enclosure) {
+        if (cur.stage !== stage) {
+          cur.stage = stage;
+          cur.group.scale.setScalar(cur.baseScale * stageScale(stage));
+        }
+        continue;
+      }
+      const at = cur ? { x: cur.x, z: cur.z, yaw: cur.yaw } : null;
+      if (cur) dropAnimal(cur);
+      const built = buildAnimal(a.species, { sex: a.sex, age: modelAge(stage), detail: tier.detail, cache: true, seed: a.seed, material: animalMaterial });
+      // The model carries its species' (and a baby's) size; juveniles are a smaller adult on top of that.
+      const baseScale = built.group.scale.x;
+      const hKey = `${a.species}:${modelAge(stage)}`;
+      if (!heights.has(hKey)) heights.set(hKey, new THREE.Box3().setFromObject(built.group).getSize(new THREE.Vector3()).y || 1);
+      built.group.scale.setScalar(baseScale * stageScale(stage));
+      animalGroup.add(built.group);
+      const entry = {
+        id: a.id, baseScale, group: built.group, rig: built.rig, offset: (a.id % 7) * 1.3, pose: 'idle', stage, species: a.species, enclosure: a.enclosure,
+        x: 0, z: 0, yaw: 0, tx: 0, tz: 0, slot: -1, act: null, walkT: 0, height: heights.get(hKey), perch: false, fixed: null,
+      };
+      const spot = spawnSpot(a, at);
+      Object.assign(entry, spot, { tx: spot.x, tz: spot.z });
+      animals.set(a.id, entry);
+    }
+    for (const a of [...animals.values()]) if (!live.has(a.id)) dropAnimal(a);
+  }
+
+  /** Where an animal appears: where it was, its spot from the enclosure builder, or the enclosure's middle. */
+  function spawnSpot(a, at) {
+    const e = world.enclosures.find((q) => q.placement.id === a.enclosure);
+    if (at && e && !isHouse(e.placement) && e.placement.biome !== 'aviary') return at;
+    const i = (e?.placement.residents ?? []).findIndex((r) => r.id === a.id);
+    const spot = e?.spots[i];
+    if (spot) return { x: spot.x, z: spot.z, yaw: spot.yaw, fixed: isHouse(e.placement) || e.placement.biome === 'aviary' ? spot : null };
+    const p = state.placements.find((q) => q.id === a.enclosure);
+    const f = frameOf(p);
+    return { x: f.cx * TILE, z: f.cz * TILE, yaw: 0, fixed: null };
+  }
+
+  /** A point inside an enclosure (metres) for wandering, from a hash: clear of the fence and the pool. */
+  function wanderPoint(p, seed) {
+    const f = frameOf(p);
+    const pool = poolOf(p);
+    for (let i = 0; i < 6; i++) {
+      const h = hashString(`${seed}:${i}`);
+      const lx = ((h % 1000) / 1000 - 0.5) * (f.w - 2.2);
+      const lz = (((h >>> 10) % 1000) / 1000 - 0.5) * (f.d - 2.2);
+      if (pool && Math.hypot(lx - pool.lx, lz - pool.lz) < pool.r + 0.6) continue;
+      const [x, z] = f.toMap(lx, lz);
+      return { x: x * TILE, z: z * TILE };
+    }
+    return { x: f.cx * TILE, z: f.cz * TILE };
+  }
+
+  /** The map position (metres) of a piece of equipment, beside it rather than on it, a little apart per animal. */
+  function besideEquipment(p, id, k) {
+    const e = equipmentLayout(p).find((q) => q.id === id);
+    if (!e) return null;
+    const f = frameOf(p);
+    const ang = (k % 5) * 1.1 + 0.4;
+    const [x, z] = f.toMap(e.lx + Math.cos(ang) * 0.75, e.lz + Math.abs(Math.sin(ang)) * 0.75 + 0.35);
+    return { x: x * TILE, z: z * TILE };
+  }
+
+  /** Moves every animal a frame toward what it's doing, and poses it. */
+  function stepAnimals(t, dt, visibleNear) {
+    const minute = state.clock.minute;
+    for (const a of animals.values()) {
+      const live = state.animals.find((b) => b.id === a.id);
+      const p = live && state.placements.find((q) => q.id === live.enclosure);
+      if (!live || !p) continue;
+      const slot = Math.floor(minute / 15);
+      const kit = p.equipment ?? [];
+      if (slot !== a.slot || a.careSeen !== session.careRev) {
+        a.careSeen = session.careRev;
+        a.slot = slot;
+        a.act = activityOf(live, minute, { hasToy: kit.includes('toy') });
+        let to = null;
+        if (a.act.at === 'feeder') to = besideEquipment(p, 'feeder', a.id);
+        else if (a.act.at === 'water') to = besideEquipment(p, 'water', a.id);
+        else if (a.act.at === 'toy') to = besideEquipment(p, 'toy', a.id);
+        else if (a.act.at === 'wander') to = wanderPoint(p, `${live.seed}:${slot}`);
+        if (to && !a.fixed) {
+          a.tx = to.x;
+          a.tz = to.z;
+        }
+      }
+      // Playing: little dashes around the toy (or the spot), a new one every few seconds.
+      if (a.act?.pose === 'play' && !a.fixed) {
+        const beat = Math.floor((t + a.offset) / 2.5);
+        if (beat !== a.beat) {
+          a.beat = beat;
+          const h = hashString(`${a.id}:${beat}`);
+          const base = a.act.at === 'toy' ? besideEquipment(p, 'toy', a.id) : { x: a.x, z: a.z };
+          const f = frameOf(p);
+          const [lx, lz] = f.toLocal((base.x + (((h % 100) / 100) - 0.5) * 5) / TILE, (base.z + ((((h >>> 8) % 100) / 100) - 0.5) * 5) / TILE);
+          const cx = Math.max(-f.w / 2 + 1, Math.min(f.w / 2 - 1, lx));
+          const cz = Math.max(-f.d / 2 + 1, Math.min(f.d / 2 - 1, lz));
+          const [mx, mz] = f.toMap(cx, cz);
+          a.tx = mx * TILE;
+          a.tz = mz * TILE;
+        }
+      }
+      const dx = a.tx - a.x;
+      const dz = a.tz - a.z;
+      const d = Math.hypot(dx, dz);
+      const size = NEEDS[a.species].size;
+      // Walk at a pace for the animal's size; far or playful trips are a run.
+      const run = d > 9 || a.act?.pose === 'play';
+      const speed = (0.7 + 0.35 * size) * (run ? 2.2 : 1) * stageScale(a.stage);
+      let pose = a.act?.pose ?? 'idle';
+      if (a.act?.pose === 'sleep' || a.fixed) {
+        // Asleep or in a tank or on a perch: stays put.
+      } else if (d > 0.15) {
+        const step = Math.min(d, speed * dt);
+        a.x += (dx / d) * step;
+        a.z += (dz / d) * step;
+        const want = Math.atan2(dx, dz);
+        let turn = want - a.yaw;
+        turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+        a.yaw += turn * Math.min(1, dt * 6);
+        pose = 'walk';
+        a.walkT += dt * (run ? 2 : 1);
+      } else if (pose === 'walk' || pose === 'play') pose = 'idle';
+      if (pose === 'drink') pose = 'eat';
+      a.pose = pose;
+      const fx = a.fixed;
+      const x = fx ? fx.x : a.x;
+      const z = fx ? fx.z : a.z;
+      a.group.position.set(x, fx ? fx.y : groundY(map, x, z), z);
+      a.group.rotation.y = fx ? fx.yaw : a.yaw;
+      sphere.center.copy(a.group.position);
+      sphere.radius = 1 + size;
+      a.group.visible = visibleNear && frustum.intersectsSphere(sphere);
+      if (a.group.visible) animate(a.rig, pose, pose === 'walk' ? a.walkT : t + a.offset, { reduced });
+    }
   }
 
   function sync() {
@@ -113,6 +314,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       builtPlots = session.plotsRev;
     }
     if (session.rev !== builtRev || state.name !== builtName) buildWorld();
+    else if (session.careRev !== builtCare) syncCare();
   }
 
   // ---- Overlays -------------------------------------------------------------------------------------------------
@@ -233,17 +435,43 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     world.setRoofs(rig.dist > 110);
     // No animal models in the overview (PRD §17.1), and none outside the view (skinned meshes skip three's culling).
     frustum.setFromProjectionMatrix(projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    const near = rig.dist < 260;
-    for (const a of animals) {
-      sphere.center.copy(a.group.position);
-      a.group.visible = near && frustum.intersectsSphere(sphere);
-      if (a.group.visible) animate(a.rig, Math.floor((t + a.offset) / 7) % 3 === 1 ? 'eat' : 'idle', t + a.offset, { reduced });
-    }
+    stepAnimals(t, Math.min(f.dt, 0.1), rig.dist < 260);
   }
 
-  /** Screen anchors for the DOM: the keeper, the ghost, the selection, plots for sale. */
+  /** The animal under a screen ray (the closest one whose body the ray passes near), or null. */
+  function animalAt(ray) {
+    let best = null;
+    const v = new THREE.Vector3();
+    for (const a of animals.values()) {
+      if (!a.group.visible) continue;
+      const r = 0.5 + 0.35 * NEEDS[a.species].size;
+      v.copy(a.group.position).y += a.height * stageScale(a.stage) * 0.5;
+      const d = ray.distanceToPoint(v);
+      const along = v.clone().sub(ray.origin).dot(ray.direction);
+      if (d < r && (!best || along < best.along)) best = { id: a.id, along };
+    }
+    return best?.id ?? null;
+  }
+
+  /**
+   * Screen anchors for the DOM: the keeper, the ghost, the selection, plots for sale, `animal:<id>` (over its head),
+   * `enclosure:<id>` (over its middle) and `poop:<enclosure>:<serial>`.
+   */
   function anchorAt(name) {
     if (name === 'keeper') return keeper.group.position.clone().add(new THREE.Vector3(0, 2.6, 0));
+    if (name.startsWith('animal:')) {
+      const a = animals.get(Number(name.slice(7)));
+      if (!a || !a.group.visible) return null;
+      return a.group.position.clone().add(new THREE.Vector3(0, a.height * stageScale(a.stage) + 0.5, 0));
+    }
+    if (name.startsWith('enclosure:')) {
+      const p = state.placements.find((q) => q.id === Number(name.slice(10)));
+      if (!p) return null;
+      const f = frameOf(p);
+      const x = f.cx * TILE;
+      const z = f.cz * TILE;
+      return new THREE.Vector3(x, groundY(map, x, z) + (isHouse(p) ? 7 : p.biome === 'aviary' ? 11 : 4), z);
+    }
     return anchors[name] ?? null;
   }
 
@@ -256,7 +484,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       world = null;
     }
     terrain.dispose();
-    scene.remove(atmosphere.group, keeper.group);
+    scene.remove(atmosphere.group, keeper.group, animalGroup);
     atmosphere.dispose();
     keeper.group.traverse((o) => o.isMesh && o.geometry.dispose());
     materials.dispose();
@@ -274,8 +502,9 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       return terrain;
     },
     get animals() {
-      return animals;
+      return [...animals.values()];
     },
+    animalAt,
     keeper: () => keeper,
     update,
     setGhost,
@@ -295,6 +524,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       keeper = buildKeeper(materials);
       scene.add(keeper.group);
       scene.add(overlay);
+      scene.add(animalGroup);
       buildWorld();
       builtPlots = session.plotsRev;
     },

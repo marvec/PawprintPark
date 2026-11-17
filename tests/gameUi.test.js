@@ -1,6 +1,6 @@
-// The game's UI (milestone 4): the HUD shell and the screens render from the world state with every string in the
-// table, in English and long text; the view models; the light following the clock; the world view's GPU memory
-// being freed when it is rebuilt.
+// The game's UI (milestones 4 and 5): the HUD shell, the screens and the care screens render from the world state
+// with every string in the table, in English and long text; the view models; the light following the clock; the
+// world view's GPU memory being freed when it is rebuilt.
 
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
@@ -223,4 +223,65 @@ describe('the world view frees what it drops', () => {
     expect([...live].every((r) => r.isBufferGeometry && animalParts.has(r))).toBe(true);
     expect(live.size).toBe(1);
   }, 30000);
+});
+
+describe('care screens (milestone 5)', async () => {
+  const care = await import('../src/ui/care.js');
+  const model = await import('../src/ui/model.js');
+  const { createAnimal } = await import('../src/core/animals.js');
+  const { fallIll } = await import('../src/core/illness.js');
+
+  /** A zoo with the neglected sheep, a ram, a lamb and a death, every care screen rendered. */
+  function renderCare(t, long = false) {
+    const session = createSession(createWorld({ seed: 7 }), { map });
+    const st = session.state;
+    const sheep = st.animals[0];
+    const pen = sheep.enclosure;
+    const ram = createAnimal(st, { species: 'domestic-sheep', sex: 'male', enclosure: pen, bornMinute: st.clock.minute - 4 * 84 * 1440, name: 'Bramble' });
+    const lamb = createAnimal(st, { species: 'domestic-sheep', sex: 'female', enclosure: pen, bornMinute: st.clock.minute, parents: [sheep.id, ram.id], origin: 'born', name: 'Pip' });
+    sheep.pregnancy = { father: ram.id, due: st.clock.minute + 3 * 1440, litter: 1 };
+    sheep.history.push({ illness: 'parasites', severity: 'serious', minute: st.clock.minute - 3000, outcome: 'vet' });
+    fallIll(ram, 'injury', st.clock.minute, 'serious');
+    ram.illness.nextCheck = st.clock.minute + 600;
+    session.refreshAlerts();
+    const ctx = { t, long, layout: 'desktop', touch: false, data: null };
+    const out = [care.alertsScreen(ctx, model.alertRows(ctx, session)), care.alertsScreen(ctx, [])];
+    for (const id of [sheep.id, ram.id, lamb.id]) for (const tab of ['overview', 'care', 'about']) out.push(care.animalScreen(ctx, model.animalModel(ctx, session, id), tab));
+    out.push(care.enclosureScreen(ctx, model.enclosureModel(ctx, session, pen)));
+    out.push(care.travelScreen(ctx, model.travelRows(session)), care.travelBanner(ctx, { place: { biome: 'farmyard', n: 1 }, seconds: 3 }));
+    out.push(care.chorePrompt(ctx, { ok: true, label: 'x', reason: '', icon: 'food' }), care.choreRing(ctx, { progress: 0.5, chore: { icon: 'food' } }));
+    out.push(care.animalNameScreen(ctx, { variant: 'baby', value: 'Pip', max: 20, species: 'domestic-sheep', mother: 'Daisy' }));
+    out.push(care.animalNameScreen(ctx, { variant: 'baby', value: 'Pip', max: 20, species: 'domestic-sheep', mother: '' }));
+    out.push(care.animalNameScreen(ctx, { variant: 'animal', value: 'Pip', max: 20, species: 'domestic-sheep' }));
+    for (const cause of ['old-age', 'illness', 'fight', 'neglect']) out.push(care.deathDialog(ctx, { name: 'Bramble', species: 'domestic-sheep', cause, ageYears: 4 }));
+    out.push(care.rememberedScreen(ctx, [{ name: 'Bramble', species: 'domestic-sheep', cause: 'old-age', daysAgo: 2 }]), care.rememberedScreen(ctx, []));
+    for (const section of ['food', 'medicine', 'equipment']) {
+      out.push(care.careShopSection(ctx, section, model.careShopModel(st, pen)));
+      out.push(care.careShopSection(ctx, section, model.careShopModel(st, null)));
+    }
+    return out.join('\n');
+  }
+
+  test('every care screen renders with every string in the table and no empty placeholders', () => {
+    for (const long of [false, true]) {
+      const { t, missing } = strict(long);
+      const html = renderCare(t, long);
+      expect([...missing]).toEqual([]);
+      expect(html).not.toMatch(/\{[a-z]+\}/i);
+      expect(html).not.toContain('undefined');
+      expect(html).not.toContain('NaN');
+    }
+  });
+
+  test('the details panel shows the name, species, age, stage, the four stats and what drives happiness', () => {
+    const session = createSession(createWorld({ seed: 7 }), { map });
+    const { t } = strict();
+    const ctx = { t, long: false, layout: 'desktop', touch: false, data: null };
+    const m = model.animalModel(ctx, session, session.state.animals[0].id);
+    expect(m).toMatchObject({ species: 'domestic-sheep', sex: 'female', ageYears: 3, stage: 'adult' });
+    expect(Object.keys(m.stats).sort()).toEqual(['food', 'happiness', 'health', 'water']);
+    expect(m.drivers.map((d) => d.id)).toEqual(expect.arrayContaining(['space', 'biome', 'social', 'enrichment', 'cleanliness', 'temperature', 'visitors', 'personality', 'treat']));
+    const html = care.animalScreen(ctx, m, 'overview');
+    for (const s of ['Happiness', 'Health', 'Hunger', 'Thirst', 'Domestic sheep', 'Adult', 'Rename']) expect(html).toContain(s);
+  });
 });

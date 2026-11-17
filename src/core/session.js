@@ -4,12 +4,25 @@
 //
 // Time only moves when step() is called: the page calls it from the render loop, which stops in the background,
 // so nothing happens while the game is closed or hidden (PRD §2).
+//
+// Each in-game hour runs the care simulation (care.js), each day its daily part; chores fill their ring in real time
+// while the keeper stands still.
 
 import { addStars, buyPlot, checkMove, checkPlace, movePlacement, placeItem, sellInfo, sellPlacement } from './build.js';
 import { findRoute, fits, followRoute, KEEPER_SPEED, nearestWalkable, stepKeeper, walkGrid } from './keeper.js';
 import { generateMap } from './map.js';
 import { buildPathNetwork } from './paths.js';
-import { advanceClock, setSpeed, skipNight } from './time.js';
+import { alertsOf } from './alerts.js';
+import { callVet } from './illness.js';
+import { tickDay, tickHour } from './care.js';
+import { bestChore, CHORES, choresNear, doChore } from './chores.js';
+import { enclosureAt, frameOf, gateTile } from './enclosure.js';
+import { footprintRect, doorTile } from './paths.js';
+import { addEquipment, buyFood, buyMedicine, upgradeEnclosure } from './shop.js';
+import { advanceClock, HOURS_PER_DAY, setSpeed, skipNight } from './time.js';
+
+/** Quick-travel walks this many times faster than walking (PRD §4: "a fast walk"). */
+export const TRAVEL_SPEED = 2.5;
 
 /**
  * @typedef {{ move?: { x: number, z: number }, paused?: boolean }} StepInput
@@ -29,7 +42,43 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
   /** Counts world changes (placements, plots), so the scene knows when to rebuild. */
   let rev = 0;
   let plotsRev = 0;
+  /** Counts care changes (hourly ticks, chores, purchases), so the scene redraws enclosures and animals. */
+  let careRev = 0;
+  /** The chore under way: its ring fills in real seconds. */
+  /** @type {null | { chore: import('./chores.js').Chore, t: number, seconds: number }} */
+  let chore = null;
+  /** Where a quick-travel is heading (null when walking normally). */
+  /** @type {null | { enclosure: number | null, animal?: number, x: number, z: number }} */
+  let travel = null;
+  /** @type {import('./alerts.js').Alert[]} */
+  let alerts = alertsOf(state, state.clock.minute);
+  /** When each alert was first raised (in-game minutes), for "5 min ago"; not saved. */
+  const firstSeen = new Map();
   const n = map.size;
+
+  function refreshAlerts() {
+    alerts = alertsOf(state, state.clock.minute);
+    const live = new Set(alerts.map((a) => a.id));
+    for (const id of firstSeen.keys()) if (!live.has(id)) firstSeen.delete(id);
+    for (const a of alerts) if (!firstSeen.has(a.id)) firstSeen.set(a.id, state.clock.minute);
+  }
+  refreshAlerts();
+
+  /** Where to walk to reach an enclosure: just inside its keeper gate (or before a building's door). */
+  function approach(p) {
+    if (p.kind !== 'enclosure') {
+      const d = doorTile(p);
+      return { x: d.x + 0.5, z: d.z + 0.5 };
+    }
+    const g = gateTile(p);
+    const f = frameOf(p);
+    // One more tile in from the gate, toward the middle.
+    const [ix, iz] = f.toMap(0, f.d / 2 - 1.5);
+    const r = footprintRect(p);
+    const inX = Math.min(r.x1 - 1.5, Math.max(r.x0 + 1.5, ix));
+    const inZ = Math.min(r.z1 - 1.5, Math.max(r.z0 + 1.5, iz));
+    return fits(grid, n, inX, inZ) ? { x: inX, z: inZ } : { x: g.x + 0.5, z: g.z + 0.5 };
+  }
 
   /** After the world changes: new paths and walk grid, and a keeper who isn't stuck inside something. */
   function changed({ plots = false } = {}) {
@@ -38,7 +87,10 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
     rev++;
     if (plots) plotsRev++;
     route = [];
+    chore = null;
+    careRev++;
     unstick();
+    refreshAlerts();
   }
 
   function unstick() {
@@ -76,21 +128,51 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
      */
     step(dt, input = {}) {
       const events = input.paused ? advanceClock(state.clock, 0) : advanceClock(state.clock, dt);
+      /** Things that happened this frame: births, deaths, illnesses, finished chores… */
+      const happened = [];
+      for (const h of events.hours) {
+        happened.push(...tickHour(state, h));
+        if (h % HOURS_PER_DAY === 0) happened.push(...tickDay(state, h / HOURS_PER_DAY));
+      }
+      if (events.hours.length) {
+        careRev++;
+        refreshAlerts();
+      }
       const k = state.keeper;
       let moved = 0;
       const mx = input.move?.x ?? 0;
       const mz = input.move?.z ?? 0;
       const push = Math.min(1, Math.hypot(mx, mz));
       if (push > 0.05) {
-        // Walking by hand cancels a route.
+        // Walking by hand cancels a route, a quick-travel and a chore.
         route = [];
+        travel = null;
+        chore = null;
         moved = stepKeeper(k, grid, n, mx, mz, KEEPER_SPEED * push * dt);
       } else if (route.length) {
         const before = { x: k.x, z: k.z };
-        route = followRoute(k, grid, n, route, KEEPER_SPEED * dt);
+        route = followRoute(k, grid, n, route, KEEPER_SPEED * (travel ? TRAVEL_SPEED : 1) * dt);
         moved = Math.hypot(k.x - before.x, k.z - before.z);
+        if (!route.length && travel) {
+          happened.push({ type: 'arrived', enclosure: travel.enclosure, animal: travel.animal });
+          travel = null;
+        }
       }
-      return { ...events, moved, walking: moved > 1e-4 };
+      // The chore ring fills while the keeper stands still (and stops while a menu pauses the game).
+      if (chore && !input.paused) {
+        chore.t += dt;
+        if (chore.t >= chore.seconds) {
+          const done = chore.chore;
+          chore = null;
+          const r = doChore(state, done, state.clock.minute);
+          careRev++;
+          refreshAlerts();
+          happened.push({ type: 'chore', chore: done, result: r });
+          if (r.event) happened.push(r.event);
+        }
+      }
+      if (happened.some((e) => e.type === 'born' || e.type === 'died')) rev++;
+      return { ...events, moved, walking: moved > 1e-4, happened };
     },
 
     /** Walks the keeper to a spot (tiles). Returns false when there's no way there. */
@@ -98,10 +180,119 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
       const r = findRoute(grid, n, state.keeper.x, state.keeper.z, x, z);
       if (!r) return false;
       route = r;
+      travel = null;
+      chore = null;
       return true;
     },
     stopWalking() {
       route = [];
+      travel = null;
+    },
+
+    /**
+     * Quick-travel (PRD §4): a fast walk to an enclosure (inside its gate), an animal's enclosure, or the storehouse.
+     * Returns the route's length in tiles, or -1 when there's no way there.
+     */
+    travelTo({ enclosure = null, animal } = {}) {
+      const a = animal != null ? state.animals.find((b) => b.id === animal) : null;
+      const id = a ? a.enclosure : enclosure;
+      const p = state.placements.find((q) => q.id === id);
+      if (!p) return -1;
+      const to = approach(p);
+      const r = findRoute(grid, n, state.keeper.x, state.keeper.z, to.x, to.z);
+      if (!r) return -1;
+      route = r;
+      chore = null;
+      travel = { enclosure: p.id, animal: a?.id, x: to.x, z: to.z };
+      let len = 0;
+      let at = state.keeper;
+      for (const w of r) {
+        len += Math.hypot(w.x - at.x, w.z - at.z);
+        at = w;
+      }
+      return len;
+    },
+    get travel() {
+      return travel;
+    },
+    /** Real seconds a quick-travel of `tiles` takes. */
+    travelSeconds: (tiles) => tiles / (KEEPER_SPEED * TRAVEL_SPEED),
+
+    // ---- Care -------------------------------------------------------------------------------------------------
+
+    get careRev() {
+      return careRev;
+    },
+    get alerts() {
+      return alerts;
+    },
+    /** In-game minute an alert was first raised. */
+    alertSince: (id) => firstSeen.get(id) ?? state.clock.minute,
+    get chore() {
+      return chore;
+    },
+    /** The chores in reach of the keeper, most urgent first. */
+    chores: () => choresNear(state, state.keeper, state.clock.minute),
+    bestChore: () => bestChore(state, state.keeper, state.clock.minute),
+    /** The enclosure the keeper stands in, or null. */
+    here: () => enclosureAt(state, state.keeper.x, state.keeper.z),
+    /** Starts a chore (the action button). Refused when it can't be done; the keeper stops walking. */
+    startChore(c = bestChore(state, state.keeper, state.clock.minute)) {
+      if (!c) return { ok: false, reason: 'nothing' };
+      if (!c.ok) return { ok: false, reason: c.reason, chore: c };
+      route = [];
+      travel = null;
+      chore = { chore: c, t: 0, seconds: CHORES[c.kind].seconds };
+      return { ok: true, chore: c };
+    },
+    cancelChore() {
+      chore = null;
+    },
+    callVet(id) {
+      const a = state.animals.find((b) => b.id === id);
+      if (!a) return { ok: false, reason: 'gone' };
+      const r = callVet(state, a, state.clock.minute);
+      if (r.ok) refreshAlerts();
+      return r;
+    },
+    buyFood(food, count) {
+      return buyFood(state, food, count);
+    },
+    buyMedicine(id, count) {
+      return buyMedicine(state, id, count);
+    },
+    addEquipment(enclosure, id) {
+      const p = state.placements.find((q) => q.id === enclosure);
+      const r = addEquipment(state, p, id);
+      if (r.ok) changed();
+      return r;
+    },
+    upgrade(enclosure) {
+      const p = state.placements.find((q) => q.id === enclosure);
+      if (!p) return { ok: false, reason: 'unknown' };
+      const r = upgradeEnclosure(state, p);
+      if (r.ok) changed();
+      return r;
+    },
+    /** Lets an animal breed or not (PRD §6.6). */
+    setBreeding(id, on) {
+      const a = state.animals.find((b) => b.id === id);
+      if (a) a.breeding = !!on;
+      return !!a;
+    },
+    rename(id, name) {
+      const a = state.animals.find((b) => b.id === id);
+      const clean = String(name ?? '').trim().slice(0, 20);
+      if (!a || !clean) return false;
+      a.name = clean;
+      refreshAlerts();
+      return true;
+    },
+    refreshAlerts,
+    /** Something changed the care state from outside (dev helpers): redraw and re-check the alerts. */
+    touch() {
+      careRev++;
+      refreshAlerts();
     },
 
     setSpeed: (s) => setSpeed(state.clock, s),

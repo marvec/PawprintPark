@@ -114,6 +114,22 @@ export function buildWorldScene({ map, plots, placements, network, name, materia
     lamps,
     enclosures,
     gateSign,
+    /**
+     * Rebuilds one enclosure (its care, equipment or level changed) without touching the rest of the world. Frees
+     * the old meshes' geometry; returns the new entry.
+     * @param {WorldThing} p
+     */
+    rebuildEnclosure(p) {
+      const i = enclosures.findIndex((e) => e.placement.id === p.id);
+      if (i < 0 || p.kind !== 'enclosure') return null;
+      const old = enclosures[i];
+      things.remove(old.group);
+      old.group.traverse((o) => o.isMesh && !o.isSkinnedMesh && o.geometry.dispose());
+      const e = buildEnclosure(/** @type {any} */ (p), p, { ground, materials });
+      things.add(e.group);
+      enclosures[i] = { placement: p, group: e.group, spots: e.spots, labels: e.labels, centre: old.centre };
+      return enclosures[i];
+    },
     /** Shows or hides the roofs of buildings (to look inside the Reptile House). */
     setRoofs(visible) {
       group.traverse((o) => o.name === 'roof' && (o.visible = visible));

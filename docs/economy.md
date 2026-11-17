@@ -194,10 +194,16 @@ landPlotStars  = 15 × (1 + 0.25 × plotsOwned)
 |---|---|
 | Water point | 80 |
 | Feeder | 100 |
-| Enrichment toys | 150–800 |
+| Enrichment toy | 150 |
+| Feeding chute | 300 |
 | Shelter | 400 |
+| Climbing frame | 500 |
 | Heater | 600 |
+| Pool | 700 |
 | Cooler | 800 |
+
+The enrichment band (150–800) is split into a toy (150), a climbing frame (500) and a pool (700) in milestone 5; the
+feeding chute (300) is new. A new zoo's storehouse starts with 20 hay, 10 vegetables, 10 pellets and one cold remedy.
 
 ### 3.8 Late-game coin uses
 

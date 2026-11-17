@@ -3,6 +3,7 @@
 // building: each enclosure merges into a few meshes (solid, rounded, water, glass, plus a roof or a net).
 
 import * as THREE from 'three';
+import { equipmentLayout, poopSpot } from '../../core/enclosure.js';
 import { createRng, hashString } from '../../core/rng.js';
 import { doorTile, footprintRect } from '../../core/paths.js';
 import { TILE, addBeam, createKit, mixHex, placementFrame, shadeHex, withinAll } from './kit.js';
@@ -46,7 +47,10 @@ export function buildEnclosure(p, look, ctx) {
   const rng = createRng(hashString(`enclosure:${p.id}:${p.biome}`));
   const level = look.upgrade ?? 0;
   const wear = look.wear ?? 'new';
-  const care = look.care ?? { cleanliness: 100, poop: 0, feeder: 1, water: 100, waterQuality: 100 };
+  const care = look.care ?? { cleanliness: 100, poop: [], feeder: 1, water: 100, waterQuality: 100 };
+  // Poop piles by serial (the game); the mockups give a count.
+  const piles = typeof care.poop === 'number' ? Array.from({ length: care.poop }, (_, i) => i + 1) : care.poop ?? [];
+  const fed = typeof care.feeder === 'number' ? care.feeder > 0 : Object.values(care.feeder ?? {}).some((n) => n > 0);
   const kits = { solid: createKit(), smooth: createKit(), water: createKit(), glass: createKit() };
   const roofKit = createKit();
   /** Ground height in local coordinates. */
@@ -100,7 +104,7 @@ export function buildEnclosure(p, look, ctx) {
     }
     // Equipment.
     const equipment = look.equipment ?? ['feeder', 'water'];
-    placeEquipment(kits, equipment, { W, D, gy, care, take, labels, pool });
+    placeEquipment(kits, { ...p, equipment }, { gy, care, fed, take, labels, pool });
     // Habitat dressing.
     dressHabitat(kits, p.biome, level, rng, { W, D, gy, free, take, pool });
     // Fence (or net), with viewing areas from level 2.
@@ -109,13 +113,12 @@ export function buildEnclosure(p, look, ctx) {
     if (level >= 2 && !aviary) {
       kits.solid.within(at(doorLx - 3.2, D / 2 - 0.15), () => P.addInfoBoard(kits));
     }
-    // Poop.
-    const poopRng = createRng(hashString(`poop:${p.id}`));
-    for (let i = 0; i < care.poop; i++) {
-      const lx = poopRng.range(-W / 2 + 1.2, W / 2 - 1.2);
-      const lz = poopRng.range(-D / 2 + 1.2, D / 2 - 1.2);
-      if (pool && Math.hypot(lx - pool.lx, lz - pool.lz) < pool.r + 0.5) continue;
-      kits.solid.within(at(lx, lz), () => P.addPoop(kits, poopRng));
+    // Poop: each pile where the simulation put it (core/enclosure.js), so the keeper picks up the one drawn.
+    for (const serial of piles) {
+      const spot = poopSpot(p, serial);
+      const lx = spot.lx * TILE;
+      const lz = spot.lz * TILE;
+      kits.solid.within(at(lx, lz), () => P.addPoop(kits, createRng(hashString(`poop:${p.id}:${serial}:look`))));
     }
     // Spots for the residents: on free ground, facing anywhere; birds in the aviary get perches.
     const residents = look.residents ?? [];
@@ -227,49 +230,29 @@ function groundPatch(kit, f, gy, biome, level, cleanliness, rng) {
   });
 }
 
-/** Where equipment goes in local coordinates, by item, for a W×D enclosure. */
-function equipmentSpots(equipment, W, D) {
-  if (equipment.length > 2) {
-    // The equipment showcase: a 3×3 grid, the chute on the back fence.
-    const cols = [-W * 0.3, 0, W * 0.3];
-    const rows = [-D * 0.28, D * 0.02, D * 0.3];
-    const out = {};
-    let i = 0;
-    for (const e of equipment) {
-      if (e === 'chute') {
-        out[e] = [W * 0.32, -D / 2 + 0.15, 0];
-        continue;
-      }
-      const c = cols[i % 3];
-      const r = rows[Math.floor(i / 3)];
-      out[e] = [c, r, 0];
-      i++;
-    }
-    return out;
-  }
-  return { feeder: [-W / 2 + 2.0, -D / 2 + 1.5, 0], water: [W / 2 - 2.0, -D / 2 + 1.5, 0] };
-}
-
-/** Puts the equipment in place, with label anchors (equipment.<id>). */
-function placeEquipment(kits, equipment, { W, D, gy, care, take, labels, pool }) {
-  const where = equipmentSpots(equipment, W, D);
-  for (const e of equipment) {
-    let [lx, lz, yaw] = where[e] ?? [0, 0, 0];
-    if (e === 'pool' && pool) continue;
+/**
+ * Puts the equipment in place, with label anchors (equipment.<id>). Positions come from the core
+ * (`equipmentLayout`, in tiles), so chores happen where things are drawn.
+ */
+function placeEquipment(kits, p, { gy, care, fed, take, labels, pool }) {
+  for (const e of equipmentLayout(p)) {
+    if (e.id === 'pool' && pool) continue;
+    const lx = e.lx * TILE;
+    const lz = e.lz * TILE;
     const y = gy(lx, lz);
-    withinAll(kits, { x: lx, y, z: lz, ry: yaw }, () => {
-      if (e === 'feeder') P.addFeeder(kits, { full: care.feeder > 0 });
-      else if (e === 'water') P.addWaterTrough(kits, { level: care.water / 100, quality: care.waterQuality / 100 });
-      else if (e === 'shelter') P.addShelter(kits);
-      else if (e === 'heater') P.addHeater(kits);
-      else if (e === 'cooler') P.addCooler(kits);
-      else if (e === 'pool') P.addPool(kits, { r: 1.6 });
-      else if (e === 'climbing-frame') P.addClimbingFrame(kits);
-      else if (e === 'toy') P.addToy(kits);
-      else if (e === 'chute') P.addChute(kits);
+    withinAll(kits, { x: lx, y, z: lz, ry: 0 }, () => {
+      if (e.id === 'feeder') P.addFeeder(kits, { full: fed });
+      else if (e.id === 'water') P.addWaterTrough(kits, { level: care.water / 100, quality: care.waterQuality / 100 });
+      else if (e.id === 'shelter') P.addShelter(kits);
+      else if (e.id === 'heater') P.addHeater(kits);
+      else if (e.id === 'cooler') P.addCooler(kits);
+      else if (e.id === 'pool') P.addPool(kits, { r: 1.6 });
+      else if (e.id === 'climbing-frame') P.addClimbingFrame(kits);
+      else if (e.id === 'toy') P.addToy(kits);
+      else if (e.id === 'chute') P.addChute(kits);
     });
-    take(lx, lz, e === 'chute' ? 1 : 2);
-    labels.push({ key: `equipment.${e}`, x: lx, y: y + (e === 'feeder' || e === 'water' ? 1.6 : 3.4), z: lz });
+    take(lx, lz, e.id === 'chute' ? 1 : 2);
+    labels.push({ key: `equipment.${e.id}`, x: lx, y: y + (e.id === 'feeder' || e.id === 'water' ? 1.6 : 3.4), z: lz });
   }
 }
 

@@ -117,7 +117,7 @@ export const FIXTURE = {
   /** The alert feed (PRD §15.2): warnings before things become critical. Newest first. */
   alerts: [
     { kind: 'hunger', level: 'warn', key: 'alert.hungrySoon', params: { name: 'Leo', days: 1 }, place: { biome: 'african-savanna', n: 2 }, ago: 4 },
-    { kind: 'hunger', level: 'critical', key: 'alert.feederEmpty', params: { species: 'gentoo-penguin' }, place: { biome: 'polar', n: 1 }, ago: 12 },
+    { kind: 'hunger', level: 'critical', key: 'alert.feederEmpty', params: { food: 'fish' }, place: { biome: 'polar', n: 1 }, ago: 12 },
     { kind: 'fence', level: 'warn', key: 'alert.fenceWearing', params: {}, place: { biome: 'african-savanna', n: 2 }, ago: 26 },
     { kind: 'health', level: 'warn', key: 'alert.ill', params: { name: 'Bramble', illness: 'cold', severity: 'mild' }, place: { biome: 'farmyard', n: 1 }, ago: 40 },
     { kind: 'thirst', level: 'warn', key: 'alert.waterDirty', params: {}, place: { biome: 'farmyard', n: 2 }, ago: 55 },

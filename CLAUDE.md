@@ -40,7 +40,7 @@ bun scripts/species-from-md.js            # regenerate src/data/species.js after
 bun scripts/screenshot.js <url> <out.png> # headless-Chrome screenshot (port 9438, CDP_PORT overrides); WIDTH, HEIGHT, WAIT env vars; .jpg saves JPEG
 bun scripts/world-mockup-shots.js [--only=a,b]   # world mockup screenshots, High and Low → docs/mockups/world/ (dev server on 5428)
 bun scripts/ui-mockup-shots.js [--only=phone,desktop] [--screens=hud,shop]   # UI mockup screenshots → docs/mockups/ui/
-bun scripts/game-shots.js [--only=desktop,phone] [--shots=walk,build]   # game screenshots → docs/game/m04/, and a save-reload check
+bun scripts/game-shots.js [--set=m05] [--only=desktop,phone] [--shots=walk,build]   # game screenshots → docs/game/<set>/ (m04 world and build mode, m05 animals and care), and a save-reload check
 ```
 
 Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analytics.
@@ -50,10 +50,11 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
 - `/` (`src/index.html`, `src/main.js`, `src/game/`): the game. It continues the zoo played last; without one it asks
   for a name over a preview of the new zoo. URL params: `seed=<n>` (name a new zoo on that seed instead),
   `quality=low|medium|high`, `touch=0|1` (default: touch devices and phone or tablet layouts), `long=1`
-  (pseudo-Czech text). Keys: WASD/arrows walk (pan in the overview and build mode), Q/R turn, +/−/wheel zoom, V
-  overview, 0–3 speed, F skip the night, B shop, Esc/P menu; in build mode R rotates, Enter places, M moves, X sells
-  and Q/E turn. Mouse and touch: click or tap to walk, drag to pan, pinch to zoom, the joystick; in the overview tap
-  an enclosure to pick it.
+  (pseudo-Czech text). Keys: WASD/arrows walk (pan in the overview and build mode), E/Space do the chore in reach,
+  N alerts, T quick-travel, Q/R turn, +/−/wheel zoom, V overview, 0–3 speed, F skip the night, B shop, Esc/P menu; in
+  build mode R rotates, Enter places, M moves, X sells, I opens the enclosure's panel and Q/E turn. Mouse and touch:
+  click or tap an animal for its panel, anywhere else to walk; drag to pan, pinch to zoom, the joystick and the action
+  button; in the overview tap an enclosure to pick it. Tapping an alert or a place in the "Go to" list quick-travels.
 - `/mockups/body-plans/` (`src/mockups/`): **art-direction mockup** of the 12 v1 body plans and 30 species (male,
   female, baby). URL params for screenshots: `?pose=walk&focus=cat&species=plains-zebra&quality=low&scale=uniform&flat=1&babies=0&ui=0`
   Close-ups: `species=<id>` (in-game angle), `view=side|front`, `only=<id>` (hide the others), `sex=male|female`
@@ -87,7 +88,7 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
 - `src/core/rng.js`: `createRng(seed)`, `hashString(str)`.
 - `src/core/time.js`: clock and calendar. `createClock()`, `advanceClock(clock, realSeconds)` returns the hour,
   day, month and year boundaries crossed (each once). `setSpeed` (0–3), `skipNight` (12× until 6:00),
-  `calendarOf(minute)`, `phaseOf`, `daylight`, `isZooOpen`. Time is in-game minutes since 1 January, year 1; a
+  `calendarOf(minute)`, `phaseOf`, `daylight`, `isZooOpen`, `temperatureAt` (monthly means and a daily swing). Time is in-game minutes since 1 January, year 1; a
   new zoo starts on 1 March at 7:00.
 - `src/core/map.js`: `generateMap(seed)`, 240×240 tiles with corner `heights`, `water` tiles, `waterBody`
   (river or lake), `trees`, `rocks` and the flat `start` area. Each feature uses its own hashed RNG stream, and
@@ -100,12 +101,21 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   12-tile avenue, then the cheapest route from each door. `canPlace(...)` returns `{ ok, route }` or a `reason`
   (`off-map`, `locked`, `water`, `steep`, `overlap`, `path`, `no-path`). Paths are derived, never saved.
 - `src/core/layout.js`: the starting layout: gate, storehouse, two Farmyard S enclosures.
-- `src/core/state.js`: the world state.
+- `src/core/state.js`: the world state (`SAVE_VERSION` 2).
   - `createWorld({ seed, name })` builds a new zoo, including the neglected sheep.
-  - `serialize` / `deserialize` handle saves. Loading merges the save over defaults (and `clock` and `flags` one
-    level down) and refuses saves from newer versions.
+  - `serialize` / `deserialize` handle saves. Loading merges the save over defaults (and `clock`, `flags`, `keeper`
+    and `store` one level down), brings version-1 enclosures and animals up to the current model, and refuses saves
+    from newer versions.
   - State keys: `version`, `seed`, `name`, `clock`, `coins`, `stars`, `plots`, `placements` (enclosures carry
-    `biome`, `name` and `care`), `animals`, `keeper` (`x`, `z` in tiles, `facing`), `flags`, `nextId`.
+    `biome`, `name`, `care`, `equipment` and `upgrade`), `animals`, `remembered` (animals that died), `store`
+    (`food` portions and `medicine` doses in the storehouse), `vetCalls` (`animal`, `arrive`), `keeper` (`x`, `z` in
+    tiles, `facing`), `flags` (`tutorial: 'active'` keeps animals from dying), `nextId`.
+  - An animal: `id`, `species`, `sex`, `name`, `seed`, `enclosure`, `bornMinute`, `stats` (`happiness`, `health`,
+    `food`, `water`, 0–100 with 100 good), `illness` (`id`, `severity`, `visits`/`needed`, `nextCheck`), `history`,
+    `traits`, `breeding`, `pregnancy` (`father`, `due`, `litter`), `parents`, `origin`, `care` (last pet, brush,
+    treat), `ate`, `overfed`, `lastAte`, `lastDrank`, `restUntil`, `inbred`, `mate`.
+  - An enclosure's `care`: `cleanliness`, `poop` (pile serials), `feeder` (portions by food), `fedAt`, `water`,
+    `waterQuality`, `fence`, `broken`, `nextPile`.
 - `src/core/slots.js`: `createSlotStore(storage)` works on any localStorage-like store, under the `pawprint.`
   prefix (index `pawprint.slots`, saves under `pawprint.slot.<id>`, thumbnails under `pawprint.thumb.<id>`).
   - Slots: `list`, `save`, `load`, `thumbnail`, `remove`.
@@ -113,17 +123,44 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   - `exportSlot` and `importSlot` move a slot in and out as a file.
   - Storage errors come back as `{ ok: false }`, never thrown.
   - Slot metadata: `name`, `savedAt`, `day` (of play, from 1), `level`, `bytes`, `hasThumbnail`.
-- `src/core/keeper.js`: the keeper, in tiles. `walkGrid(map, plots, placements)` (dry, not too steep, unlocked,
-  outside footprints), `stepKeeper` (walks with wall sliding), `findRoute` (A* plus straightening, for tap to walk),
+- `src/core/keeper.js`: the keeper, in tiles. `walkGrid(map, plots, placements)` (dry, not too steep, unlocked;
+  buildings block, enclosures are walled by their outer ring of tiles except the keeper gate, and pools block),
+  `stepKeeper` (walks with wall sliding), `findRoute` (A* plus straightening, for tap to walk),
   `followRoute`, `startKeeper` (on the avenue). Walks at `KEEPER_SPEED` in real time, whatever the game speed.
 - `src/core/build.js`: build mode's rules. `enclosureCost`, `plotCost`, `shortOf`, `checkPlace` / `placeItem`,
   `checkMove` / `movePlacement` (a moved thing goes last in the replay order), `sellInfo` / `sellPlacement` (empty
   enclosures only, `sellRefund` of the coins), `buyPlot`, `addStars`, `enclosureNumber`. Refusals come back as a
   `reason` (`build.reason.*` in the strings).
 - `src/core/session.js`: `createSession(state, { map })`: one loaded zoo with its map, path network and walk grid;
-  `step(dt, { move, paused })` is the main loop (clock, then keeper) and returns the clock's boundaries (`days` drives
-  the autosave). Also `walkTo`, `place`, `move`, `sell`, `buyPlot`, `setSpeed`, `skipNight`; `rev` and `plotsRev`
-  count world changes for the scene.
+  `step(dt, { move, paused })` is the main loop (clock, the hourly and daily care ticks, keeper, chore ring) and
+  returns the clock's boundaries (`days` drives the autosave) and `happened` (births, deaths, illness, finished
+  chores…). Also `walkTo`, `travelTo` (quick-travel, 2.5× faster), `place`, `move`, `sell`, `buyPlot`, `setSpeed`,
+  `skipNight`, `chores`/`bestChore`/`startChore`, `callVet`, `buyFood`, `buyMedicine`, `addEquipment`, `upgrade`,
+  `setBreeding`, `rename`, `alerts`; `rev`, `plotsRev` and `careRev` count changes for the scene.
+- Animals and care (PRD §5, §6), all pure and seeded per animal and hour:
+  - `src/core/animals.js`: `createAnimal`, `lifeStage` (baby, juvenile, adult, elderly), `ageYears`, `rollTraits`,
+    `suggestName`, `related`, `familyOf`, `compatibility` (same species good; predators never with others; same biome
+    good, else neutral), `normalizeAnimal`.
+  - `src/core/needs.js`: `drivers` (space, biome, social, enrichment, cleanliness, temperature, water for swimmers,
+    visitors, personality, treat; each 0–100 with a note saying what's missing), `happinessTarget`,
+    `feltTemperature` (biome climate, heaters, coolers, shelters, pools).
+  - `src/core/care.js`: `tickHour` (hunger, thirst, eating and drinking, poop, dirt, water quality, illness, health,
+    happiness, births, deaths, fights) and `tickDay` (fence wear and breaks, overfeeding, healing, old age, mating);
+    `dailyNeed`, `feederStatus` ("3/4"), `freshness` (fresh, stale, rotten), `die` (to the Remembered list),
+    `tutorialGentle`.
+  - `src/core/illness.js`: `fallIll`, `worsenHourly`, `canMedicate`/`medicate` (mild only, a dose from the store),
+    `callVet`/`vetVisit` (cost and delay from the economy, several visits, `nextCheck`), `fatal`.
+  - `src/core/breeding.js`: `canBreed`, `tryMating`, `birthIfDue`, `gestationDays`, `relativesNearby`.
+  - `src/core/chores.js`: `CHORES` (seconds, XP, icon), `choresNear(state, keeper, minute)` (what's in reach: the
+    feeder, a water point, the nearest pile, cleaning inside, fence repairs from either side, medicine and
+    pet/brush/treat for the animals there, treats through a chute for dangerous ones), `doChore`, `careBy`.
+  - `src/core/enclosure.js`: an enclosure's layout in tiles, shared with the scene: `frameOf`, `equipmentLayout`,
+    `poopSpot`, `gateTile` (the keeper's gate), `poolOf`, `enclosureAt`, `wearOf`, `newCare`, `normalizeCare`.
+  - `src/core/shop.js`: `buyFood`, `buyMedicine`, `checkEquipment`/`addEquipment`, `upgradeCost`/`upgradeEnclosure`.
+  - `src/core/alerts.js`: `alertsOf` (warnings before things become critical, each pointing at an enclosure and an
+    animal) and `warningsOf` (the icons over animals and enclosures).
+  - `src/core/behaviour.js`: `activityOf` (sleep, eat, drink, walk, idle, play) and `asleepAt` (nocturnal species by
+    day).
 - `src/core/strings.js` + `src/data/strings.js`: the strings table (all UI text). `createStrings(lang).t(key,
   params)` fills `{placeholders}` and plural forms (`count`), and falls back to English and then to the key.
   `createStrings(lang, table, { long: true })` stretches every string with `stretchText` (pseudo-Czech, to test
@@ -132,17 +169,29 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
 - `src/ui/`: the game's DOM UI, shared with the UI mockup. `ui.css` (the approved look; layouts on
   `#stage[data-layout]`), `icons.js`, `widgets.js` (`btn`, `sheet`, `coins`, `stars`, `placeName`, `esc`), `hud.js`
   (`renderHud` with `data-hud` hooks for in-place updates, `HOTKEYS`, `touchControls`), `screens.js` (the game's
-  shop, "Get stars", build bar, sell and land dialogs, naming, slots, pause, controls) and `model.js` (view models
-  from the state: `hudModel`, `shopModel`, `plotsModel`, `slotRows`, `dayOfPlay`). All pure, tested in
+  shop, "Get stars", build bar, sell and land dialogs, naming, slots, pause, controls), `care.js` (the alert feed,
+  the animal details panel, the enclosure panel, the chore prompt and ring, floating warnings and hearts,
+  quick-travel, naming an animal, the death notice, the Remembered list, the shop's Food, Medicine and Equipment) and
+  `model.js` (view models from the state: `hudModel`, `shopModel`, `plotsModel`, `slotRows`, `dayOfPlay`,
+  `alertRows`, `animalModel`, `enclosureModel`, `travelRows`, `careShopModel`). All pure, tested in
   `tests/gameUi.test.js`.
 - `src/game/`: the game in the browser. `game.js` (`createGame`: modes play / place / move / select / plots,
   screens, input, saving), `view.js` (`createWorldView`: the world scene from the state, rebuilt when the session's
-  `rev` changes, keeping the terrain; animals, keeper, ghost and land overlays; frees what it drops), `camera.js`
+  `rev` changes, keeping the terrain; one enclosure is rebuilt when its look changes (`lookKey`); animals walk to
+  the feeder, the water and the toy, wander, play and sleep as `activityOf` says, babies use the baby model and
+  juveniles a smaller adult; keeper, ghost and land overlays; frees what it drops), `portraits.js` (species pictures
+  for the panels from the game's renderer), `camera.js`
   (the 3/4 follow camera: `NEAR_DIST`, `OVERVIEW_DIST`, 90° turns, pan), `saves.js` (slots on localStorage, the
   last slot played, thumbnails). Autosave runs every in-game day, on going to the background and on `pagehide`.
 - `src/data/world.js`: map, plot and start-area sizes, `ENCLOSURE_SIZES`, `BIOMES` (16, the first 8 in v1; ids
   match `species.js`), `FOOTPRINTS`. `src/data/economy.js`: `ECONOMY`, every economy number (enclosure and plot
-  costs, the sell refund, the free star packs so far; fills up in milestone 6).
+  costs, the sell refund, the free star packs, food, medicine, the vet, equipment, habitat upgrades and the starting
+  storehouse so far; fills up in milestone 6).
+- `src/data/animals.js`: the animal model's data. `NEEDS` per v1 species (space per animal, group size, comfort
+  temperature, drink or swim, food and portions per day, enrichment, lifespan, maturity, gestation in real days,
+  litter, nocturnal, contact tame/wild/dangerous, predator, size), `FOODS`, `EQUIPMENT` and its slots and warming or
+  cooling, `BIOME_CLIMATE`, `WATER_BIOMES`, the 12 `ILLNESSES`, `MEDICINES`, `TRAITS`, `ANIMAL_NAMES` and `CARE` (every
+  rate and threshold of the care simulation).
 - `docs/milestones.md` (the v1 plan and the rules for each milestone) and `docs/v1-checklist.md` (every v1
   requirement with its proof, mockup review status, decisions to review).
 - `src/data/species.js`: the 233-species catalogue, **generated** from `docs/species.md` (a test checks they match).
@@ -200,6 +249,12 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   needs), `.place()`, `.land()` (buying land), `.view('overview' | 'keeper' | 'left' | 'right')`, `.walk(x, z, { by })`,
   `.stars(n)`, `.coins(n)`, `.save()`, `.snapshot()` (the save text), `.loaded()` (the state right after loading), `.loseContext()` (loses and restores WebGL),
   `.memory()` (GPU memory and draw calls), `.state()`, `.game` (the controller).
+- Animals and care: `__pawprint.animals()`, `.addAnimal(species, { enclosure, sex, years, name })`, `.stats(id, { food })`,
+  `.ill(id, illness, severity)`, `.care(enclosure, { cleanliness, piles, fence, … })`, `.store(food, medicine)`,
+  `.chore(start)` (the chores in reach; `true` starts the best), `.alerts()`, `.travel(enclosure | { animal })`,
+  `.enter(enclosure)` (the keeper inside its gate at once), `.panel(id, tab)`, `.enclosurePanel(id)`,
+  `.breed(female, days)`, `.hours(n)` (runs the simulation n in-game hours), `.tutorial(on)` (the tutorial keeps
+  animals alive), `.die(id, cause)`.
 - `__pawprint.worldMockup(query)`: open the world mockup with URL parameters. `__pawprint.uiMockup(query)`: the same
   for the UI mockup.
 - `__ui.{ state, screens, variants(id), show(screen, variant), setDevice(d), setLong(on), setCvd(c), setTouch(on),

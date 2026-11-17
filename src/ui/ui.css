@@ -3351,3 +3351,68 @@ ul.plain li {
   opacity: 0.45;
   cursor: default;
 }
+
+/* Game: animals and care (milestone 5) */
+.key-prompt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.key-prompt kbd {
+  background: var(--paper);
+  color: var(--ink);
+}
+.key-prompt.off {
+  opacity: 0.72;
+}
+#stage[data-touch='1'] .key-prompt {
+  bottom: 190px;
+}
+.hearts-pop {
+  color: #e2516e;
+  pointer-events: none;
+  animation: hearts-up 1.6s ease-out forwards;
+}
+@keyframes hearts-up {
+  from {
+    translate: -50% -100%;
+    opacity: 1;
+  }
+  to {
+    translate: -50% -260%;
+    opacity: 0;
+  }
+}
+.layer .hearts-pop {
+  pointer-events: none;
+}
+.care-actions {
+  flex-wrap: wrap;
+}
+.btn.link,
+button.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+.chip.feed.low {
+  color: var(--bad);
+}
+.sheet.enclosure .chips {
+  align-items: center;
+}
+.dialog.death .art {
+  color: var(--good, #4c9a5a);
+}
+.tree .person small {
+  display: block;
+  opacity: 0.7;
+}

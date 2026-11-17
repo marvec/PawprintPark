@@ -4,19 +4,26 @@
 // render under bun test. Buttons carry `data-go` (open a screen) or `data-act` (an action for src/game/ui.js).
 
 import { ENCLOSURE_SIZES } from '../data/world.js';
+import { careShopSection } from './care.js';
 import { icon, starIcon } from './icons.js';
 import { ago, btn, coins, esc, num, placeName, sheet, stars } from './widgets.js';
 
 /** Why a build or sale is refused, for the ghost tag and the bar. */
 export const reasonText = (ctx, reason) => ctx.t(`build.reason.${reason}`);
 
+/** The shop's sections so far, in the mockup's order; "Get stars" opens its own dialog. */
+export const SHOP_SECTIONS = ['food', 'medicine', 'enclosures', 'equipment'];
+const SECTION_ICONS = { food: 'food', medicine: 'pill', enclosures: 'grid', equipment: 'wrench' };
+
 /**
- * The shop, open at its Enclosures section: pick a biome, then a size, which starts build mode; or buy land. The
- * other sections arrive with their systems.
+ * The shop: Food and Medicine for the storehouse, Enclosures (pick a biome, then a size, which starts build mode; or
+ * buy land), Equipment for an enclosure, and "Get stars". The other sections arrive with their systems.
  * @param {{ biome: string, biomes: string[], sizes: { size: string, stars: number, coins: number, short: string | null }[],
  *   plot: { stars: number, buyable: number, short: string | null }, coins: number, stars: number }} m
+ * @param {string} [section]
+ * @param {ReturnType<typeof import('./model.js').careShopModel>} [care]
  */
-export function shopScreen(ctx, m) {
+export function shopScreen(ctx, m, section = 'enclosures', care = null) {
   const biomes = m.biomes
     .map((id) => `<button type="button" class="biome-chip" data-act="biome" data-arg="${id}" aria-pressed="${id === m.biome}"><span class="swatch b-${id}"></span>${ctx.t(`biome.${id}`)}</button>`)
     .join('');
@@ -46,17 +53,23 @@ export function shopScreen(ctx, m) {
     arg: '',
     short: m.plot.short,
   });
-  const tab = `<nav class="shop-tabs" role="tablist"><button type="button" role="tab" class="tab" aria-selected="true">${icon('grid', { size: 18 })}<span>${ctx.t('shop.section.enclosures')}</span></button>
+  const sections = care ? SHOP_SECTIONS : ['enclosures'];
+  const tab = `<nav class="shop-tabs" role="tablist">${sections
+    .map((id) => `<button type="button" role="tab" class="tab" data-act="shop-section" data-arg="${id}" aria-selected="${id === section}">${icon(SECTION_ICONS[id], { size: 18 })}<span>${ctx.t(`shop.section.${id}`)}</span></button>`)
+    .join('')}
     <button type="button" role="tab" class="tab" data-go="stars" aria-selected="false">${icon('sparkle', { size: 18 })}<span>${ctx.t('shop.section.stars')}</span></button></nav>`;
+  const body =
+    section === 'enclosures' || !care
+      ? `<h4>${ctx.t('shop.enclosures.biome')}</h4><div class="biomes">${biomes}</div>
+      <h4>${ctx.t('shop.enclosures.size')}</h4><ul class="items grid sizes">${sizes}</ul>
+      <p class="hint">${icon('grid', { size: 14 })}${ctx.t('shop.enclosures.joining')}</p>
+      <h4>${ctx.t('shop.land')}</h4><ul class="items">${plot}</ul>`
+      : careShopSection(ctx, section, care);
   return sheet(ctx, {
     title: ctx.t('hud.shop'),
     cls: 'full shop',
     icon: icon('shop'),
-    body: `${tab}<div class="shop-body"><div class="balance">${coins(ctx, m.coins)} ${stars(ctx, m.stars)}</div>
-      <h4>${ctx.t('shop.enclosures.biome')}</h4><div class="biomes">${biomes}</div>
-      <h4>${ctx.t('shop.enclosures.size')}</h4><ul class="items grid sizes">${sizes}</ul>
-      <p class="hint">${icon('grid', { size: 14 })}${ctx.t('shop.enclosures.joining')}</p>
-      <h4>${ctx.t('shop.land')}</h4><ul class="items">${plot}</ul></div>`,
+    body: `${tab}<div class="shop-body"><div class="balance">${coins(ctx, m.coins)} ${stars(ctx, m.stars)}</div>${body}</div>`,
   });
 }
 
@@ -82,6 +95,7 @@ export function buildScreen(ctx, m) {
   if (m.mode === 'select') {
     const bar = `<div class="build-bar" role="toolbar">
       <div class="build-item"><b>${placeName(ctx, m.place)}</b><small>${ctx.t('build.selected')}</small></div>
+      ${m.canSell ? btn(ctx.t('enclosure.details'), { icon: 'info', key: 'i', act: 'details' }) : ''}
       ${btn(ctx.t('build.rotate'), { icon: 'rotate', key: 'r', act: 'rotate', disabled: !m.canMove })}
       ${btn(ctx.t('build.move'), { icon: 'move', key: 'm', act: 'move', disabled: !m.canMove })}
       ${btn(ctx.t('build.sell'), { icon: 'sell', key: 'x', act: 'sell', cls: 'bad', disabled: !m.canSell })}
@@ -169,6 +183,7 @@ export function pauseScreen(ctx, { name, autosavedAgo }) {
     ['slots', 'storage', { go: 'slots' }],
     ['settings', 'gear', { disabled: true, title: ctx.t('hud.comingSoon') }],
     ['controls', 'keyboard', { go: 'controls' }],
+    ['remembered', 'leaf', { act: 'remembered' }],
   ];
   return `<div class="modal-back dark"></div><section class="pause" role="dialog" aria-label="${ctx.t('pause.title')}">
     <span class="paused-tag">${icon('pause', { size: 16 })}${ctx.t('pause.paused')}</span>

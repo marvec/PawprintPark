@@ -5,25 +5,26 @@
 // loading (handbook §8).
 
 import { ECONOMY } from '../data/economy.js';
+import { createAnimal, normalizeAnimal } from './animals.js';
+import { newCare, normalizeCare, STARTING_EQUIPMENT } from './enclosure.js';
 import { startKeeper } from './keeper.js';
 import { startingLayout } from './layout.js';
 import { startingPlots } from './plots.js';
-import { hashString } from './rng.js';
 import { DAYS_PER_YEAR, MINUTES_PER_DAY, createClock } from './time.js';
 
-export const SAVE_VERSION = 1;
+/** Version 2 (milestone 5) adds the animal model, enclosure care and equipment, the storehouse and the vet. */
+export const SAVE_VERSION = 2;
 export const DEFAULT_ZOO_NAME = 'Pawprint Park';
 
 /**
- * @typedef {{ happiness: number, health: number, food: number, water: number }} AnimalStats
- *   Bars from 0 to 100; 100 is full and good (well fed, fully watered).
- * @typedef {{
- *   id: number, species: string, sex: 'male' | 'female', name: string | null, seed: number, enclosure: number,
- *   bornMinute: number, stats: AnimalStats, illness: null | { id: string, severity: 'mild' | 'serious' | 'critical' },
- * }} Animal
- * @typedef {{ cleanliness: number, poop: number, feeder: number, water: number, waterQuality: number }} EnclosureCare
- *   Cleanliness and water quality 0–100; `poop` counts piles; `feeder` holds portions; `water` 0–100 full.
- * @typedef {import('./paths.js').Placement & { biome?: string, name?: string | null, care?: EnclosureCare }} PlacedThing
+ * @typedef {import('./animals.js').Animal} Animal
+ * @typedef {import('./animals.js').Remembered} Remembered
+ * @typedef {import('./enclosure.js').EnclosureCare} EnclosureCare
+ * @typedef {import('./paths.js').Placement & { biome?: string, name?: string | null, care?: EnclosureCare,
+ *   equipment?: string[], upgrade?: number }} PlacedThing
+ *   Enclosures carry their biome, name, care, equipment (ids, in the order bought) and habitat level 0–3.
+ * @typedef {{ food: Record<string, number>, medicine: Record<string, number> }} Store
+ *   The storehouse: food portions and medicine doses.
  * @typedef {{
  *   version: number, seed: number, name: string,
  *   clock: import('./time.js').Clock,
@@ -31,6 +32,9 @@ export const DEFAULT_ZOO_NAME = 'Pawprint Park';
  *   plots: number[],
  *   placements: PlacedThing[],
  *   animals: Animal[],
+ *   remembered: Remembered[],
+ *   store: Store,
+ *   vetCalls: { animal: number, arrive: number }[],
  *   keeper: import('./keeper.js').Keeper,
  *   flags: Record<string, string | number | boolean>,
  *   nextId: number,
@@ -48,30 +52,15 @@ export function createWorld({ seed, name = DEFAULT_ZOO_NAME }) {
   const clock = createClock();
   for (const p of placements) {
     if (p.kind !== 'enclosure') continue;
-    const sheep = p.id === sheepEnclosure;
-    Object.assign(p, {
-      name: null,
-      care: sheep
-        ? { cleanliness: 12, poop: 7, feeder: 0, water: 0, waterQuality: 30 }
-        : { cleanliness: 100, poop: 0, feeder: 0, water: 0, waterQuality: 100 },
-    });
+    const care = newCare();
+    if (p.id === sheepEnclosure) {
+      // Neglected: dirty, seven piles, empty feeder and water, murky water, a worn fence.
+      Object.assign(care, { cleanliness: 12, poop: [1, 2, 3, 4, 5, 6, 7], nextPile: 8, water: 0, waterQuality: 30, fence: 45 });
+    }
+    Object.assign(p, { name: null, care, equipment: [...STARTING_EQUIPMENT], upgrade: 0 });
   }
-  let id = nextId;
-  const sheepId = id++;
-  /** @type {Animal} */
-  const sheep = {
-    id: sheepId,
-    species: 'domestic-sheep',
-    sex: 'female',
-    name: null,
-    seed: hashString(`${seed >>> 0}:animal:${sheepId}`),
-    enclosure: sheepEnclosure,
-    // A three-year-old ewe.
-    bornMinute: clock.minute - 3 * DAYS_PER_YEAR * MINUTES_PER_DAY,
-    stats: { happiness: 22, health: 64, food: 8, water: 5 },
-    illness: { id: 'cold', severity: 'mild' },
-  };
-  return {
+  /** @type {WorldState} */
+  const state = {
     version: SAVE_VERSION,
     seed: seed >>> 0,
     name,
@@ -80,11 +69,25 @@ export function createWorld({ seed, name = DEFAULT_ZOO_NAME }) {
     stars: ECONOMY.startingStars,
     plots: startingPlots(),
     placements,
-    animals: [sheep],
+    animals: [],
+    remembered: [],
+    store: { food: { ...ECONOMY.startingFood }, medicine: { ...ECONOMY.startingMedicine } },
+    vetCalls: [],
     keeper: startKeeper(placements),
     flags: { tutorial: 'active' },
-    nextId: id,
+    nextId,
   };
+  // A three-year-old ewe with a mild cold, hungry, thirsty and unhappy.
+  const sheep = createAnimal(state, {
+    species: 'domestic-sheep',
+    sex: 'female',
+    enclosure: sheepEnclosure,
+    bornMinute: clock.minute - 3 * DAYS_PER_YEAR * MINUTES_PER_DAY,
+    origin: 'founder',
+  });
+  Object.assign(sheep.stats, { happiness: 22, health: 64, food: 8, water: 5 });
+  sheep.illness = { id: 'cold', severity: 'mild', since: clock.minute, stageSince: clock.minute, visits: 0, needed: 0, nextCheck: null };
+  return state;
 }
 
 /** Hands out the next id. */
@@ -97,7 +100,7 @@ export const serialize = (state) => JSON.stringify(state);
 
 /**
  * Loads a save. Fields missing from older saves get their defaults; objects one level down (`clock`, `flags`,
- * `keeper`) are merged too. Throws on text that isn't a Pawprint Park save, or a save from a newer version of the
+ * `keeper`, `store`) are merged too, and enclosures and animals from version 1 are brought up to date. Throws on text that isn't a Pawprint Park save, or a save from a newer version of the
  * game.
  * @param {string} text
  * @returns {WorldState}
@@ -119,6 +122,10 @@ export function deserialize(text) {
   state.clock = { ...base.clock, ...data.clock };
   state.flags = { ...base.flags, ...data.flags };
   state.keeper = { ...base.keeper, ...data.keeper };
+  state.store = { food: { ...(data.store?.food ?? base.store.food) }, medicine: { ...(data.store?.medicine ?? base.store.medicine) } };
+  // Saves from before milestone 5 (version 1): bring enclosures and animals up to the current model.
+  for (const p of state.placements) if (p.kind === 'enclosure') normalizeCare(p);
+  for (const a of state.animals) normalizeAnimal(a);
   state.version = SAVE_VERSION;
   return state;
 }

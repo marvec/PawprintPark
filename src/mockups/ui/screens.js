@@ -60,6 +60,7 @@ function alertsScreen(ctx) {
       if (params.illness) params.illness = ctx.t(`illness.${params.illness}`);
       if (params.severity) params.severity = ctx.t(`severity.${params.severity}`);
       if (params.role) params.role = ctx.t(`role.${params.role}.plural`);
+      if (params.food) params.food = ctx.t(`food.${params.food}`);
       if (params.days !== undefined) params.count = params.days;
       return `<li><button type="button" class="alert ${a.level}" data-go="travel" data-variant="moving">
         ${warningIcon(a.kind, a.level, { size: 30, label: ctx.t(`warning.${a.kind}`) })}

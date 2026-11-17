@@ -1,0 +1,130 @@
+// Species needs and soft scoring (PRD §6.1, §6.2): each need scores 0–100 and feeds happiness. A mismatch makes an
+// animal unhappy but never blocks anything; the details panel shows what's missing from each driver's note.
+
+import { BIOME_CLIMATE, CARE, EQUIPMENT_TEMP, NEEDS } from '../data/animals.js';
+import { SPECIES_BY_ID } from '../data/species.js';
+import { areaOf, hasPool } from './enclosure.js';
+import { temperatureAt } from './time.js';
+
+const clamp = (v, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, v));
+
+/** The enclosure a placement id names. */
+export const placementOf = (state, id) => state.placements.find((p) => p.id === id) ?? null;
+/** The animals living in an enclosure. */
+export const residentsOf = (state, id) => state.animals.filter((a) => a.enclosure === id);
+
+/**
+ * The temperature an animal feels in an enclosure: the weather outside shifted by the biome (or a house's fixed
+ * warmth), then moved toward the species' comfort range by heaters, coolers, shelters and pools.
+ * @returns {{ outside: number, felt: number, off: number }} `off`: degrees above (+) or below (−) comfort
+ */
+export function feltTemperature(p, species, minute) {
+  const climate = BIOME_CLIMATE[p.biome] ?? {};
+  const outside = climate.fixed ?? temperatureAt(minute) + (climate.offset ?? 0);
+  const [lo, hi] = NEEDS[species].temp;
+  const kit = p.equipment ?? [];
+  let felt = outside;
+  if (felt < lo) {
+    const warm = kit.reduce((s, e) => s + (EQUIPMENT_TEMP[e]?.warm ?? 0), 0);
+    felt = Math.min(lo, felt + warm);
+  } else if (felt > hi) {
+    const cool = kit.reduce((s, e) => s + (EQUIPMENT_TEMP[e]?.cool ?? 0), 0) + (hasPool(p) && !kit.includes('pool') ? EQUIPMENT_TEMP.pool.cool : 0);
+    felt = Math.max(hi, felt - cool);
+  }
+  const off = felt < lo ? felt - lo : felt > hi ? felt - hi : 0;
+  return { outside, felt, off: Math.round(off * 10) / 10 };
+}
+
+/**
+ * The happiness drivers of one animal, each 0–100 with a note (a strings key and its params) when something is
+ * missing.
+ * @returns {{ id: string, score: number, note?: string, params?: Record<string, string | number> }[]}
+ */
+export function drivers(state, a, minute) {
+  const p = placementOf(state, a.enclosure);
+  const n = NEEDS[a.species];
+  const out = [];
+  if (!p) return out;
+  const residents = residentsOf(state, p.id);
+  const traits = a.traits ?? [];
+  const kit = p.equipment ?? [];
+
+  // Space: everyone's needs against the ground there is, so overcrowding hurts the whole enclosure (PRD §6.6).
+  const area = areaOf(p);
+  const needed = residents.reduce((s, r) => s + NEEDS[r.species].space, 0);
+  const space = needed <= area ? 100 : Math.round(100 * (area / needed) ** 1.5);
+  out.push(space < 100 ? { id: 'space', score: space, note: 'driver.space.short', params: { tiles: Math.ceil(needed - area) } } : { id: 'space', score: 100 });
+
+  // Habitat: the right biome.
+  const home = SPECIES_BY_ID[a.species].biome;
+  out.push(home === p.biome ? { id: 'biome', score: 100 } : { id: 'biome', score: 35, note: 'driver.biome.wrong', params: { biome: home } });
+
+  // Group: enough of its own kind, but not too many.
+  const kin = residents.filter((r) => r.species === a.species).length;
+  const [min, max] = n.group;
+  const k = traits.includes('social') ? 1.5 : traits.includes('shy') ? 0.5 : 1;
+  if (kin < min) out.push({ id: 'social', score: Math.round(clamp(100 - (60 * k * (min - kin)) / min)), note: 'driver.social.few', params: { count: min } });
+  else if (kin > max) out.push({ id: 'social', score: Math.round(clamp(100 - 12 * (kin - max))), note: 'driver.social.many', params: { count: max } });
+  else out.push({ id: 'social', score: 100 });
+
+  // Enrichment: the equipment it enjoys, plus a little per habitat level.
+  const missing = n.enrichment.filter((e) => !(kit.includes(e) || (e === 'pool' && hasPool(p))));
+  const base = traits.includes('playful') || traits.includes('curious') ? 35 : traits.includes('lazy') ? 55 : 45;
+  const have = n.enrichment.length - missing.length;
+  const enrich = Math.round(clamp(base + ((100 - base) * have) / n.enrichment.length + 5 * (p.upgrade ?? 0)));
+  out.push(missing.length ? { id: 'enrichment', score: enrich, note: 'driver.enrichment.missing', params: { item: missing[0] } } : { id: 'enrichment', score: enrich });
+
+  // Cleanliness.
+  const clean = Math.round(p.care.cleanliness);
+  out.push(clean < 70 ? { id: 'cleanliness', score: clean, note: 'driver.cleanliness.dirty', params: { piles: p.care.poop.length } } : { id: 'cleanliness', score: clean });
+
+  // Temperature.
+  const t = feltTemperature(p, a.species, minute);
+  const temp = Math.round(clamp(100 - 9 * Math.abs(t.off)));
+  out.push(t.off === 0 ? { id: 'temperature', score: 100 } : { id: 'temperature', score: temp, note: t.off > 0 ? 'driver.temperature.hot' : 'driver.temperature.cold', params: { degrees: Math.ceil(Math.abs(t.off)) } });
+
+  // Swimmers need a pool, and its water clean.
+  if (n.water === 'swim') {
+    if (!hasPool(p)) out.push({ id: 'water', score: 20, note: 'driver.water.pool' });
+    else {
+      const q = Math.round(clamp(40 + p.care.waterQuality * 0.6));
+      out.push(q < 70 ? { id: 'water', score: q, note: 'driver.water.dirty' } : { id: 'water', score: q });
+    }
+  }
+
+  // Visitors: no visitors are simulated yet (milestone 8), so this is calm; shy animals still mind the path.
+  out.push(traits.includes('shy') ? { id: 'visitors', score: 75, note: 'driver.visitors.shy' } : { id: 'visitors', score: 90 });
+
+  // Personality.
+  let pers = 85;
+  if (traits.includes('grumpy')) pers -= 20;
+  if (traits.includes('playful') && kit.includes('toy')) pers += 10;
+  if (traits.includes('lazy') && kit.includes('shelter')) pers += 10;
+  out.push({ id: 'personality', score: clamp(pers) });
+
+  // Petting, brushing and treats in the last day.
+  const last = Math.max(a.care?.pet ?? -Infinity, a.care?.brush ?? -Infinity, a.care?.treat ?? -Infinity);
+  out.push(minute - last < CARE.careDriverHours * 60 ? { id: 'treat', score: 100, note: 'driver.treat.recent' } : { id: 'treat', score: 60 });
+  return out;
+}
+
+/**
+ * Where happiness is heading: the weighted drivers, minus hunger, thirst, poor health and illness.
+ */
+export function happinessTarget(state, a, minute, list = drivers(state, a, minute)) {
+  let sum = 0;
+  let weight = 0;
+  for (const d of list) {
+    const w = CARE.weights[d.id] ?? 1;
+    sum += d.score * w;
+    weight += w;
+  }
+  let target = weight ? sum / weight : 50;
+  const s = a.stats;
+  if (s.food < 40) target -= (40 - s.food) * 0.6;
+  if (s.water < 40) target -= (40 - s.water) * 0.6;
+  if (s.health < 60) target -= (60 - s.health) * 0.4;
+  if (a.illness?.severity === 'serious') target -= 10;
+  if (a.illness?.severity === 'critical') target -= 20;
+  return clamp(target);
+}

@@ -36,7 +36,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | The game runs only while open; nothing happens while closed or in the background | 4 | `session.test.js › the clock in the loop › only moves when the loop steps, and not while a menu pauses it`; `bun scripts/game-shots.js` checks `stillWhileHidden` (the renderer stops in the background) |
 | [x] | Speed controls in the HUD, by keyboard, mouse and touch | 4 | `gameUi.test.js › game screens › the HUD shows the new zoo…`; keys 0–3 and F; `docs/game/m04/walk-desktop.jpg`, `night-phone.jpg` (skip to morning) |
 | [x] | The game pauses automatically while a full-screen menu is open on a phone | 4 | `bun scripts/game-shots.js` checks `shopPauses` (phone: true, desktop: false) and `menuPauses`; `docs/game/m04/shop-phone.jpg` |
-| [ ] | Visitors leave in the evening; animals sleep at night and nocturnal species are active | 5 | |
+| [x] | Visitors leave in the evening; animals sleep at night and nocturnal species are active | 5 | `care.test.js › behaviour (PRD §6.9) › animals sleep at night; nocturnal ones are active at night and sleep by day`; `docs/game/m05/night-desktop.jpg`. Visitors come in M8 |
 | [ ] | Only staff with staff quarters work night shifts | 8 | |
 | [ ] | Wages and loan interest are charged monthly | 6 | |
 
@@ -62,10 +62,10 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 |---|---|---|---|
 | [x] | A 3/4 camera follows the keeper; zooming out gives the overview; rotation in 90° steps | 4 | `src/game/camera.js`; `docs/game/m04/walk-desktop.jpg`, `overview-desktop.jpg`; `__pawprint.view('overview' | 'left' | 'right')` |
 | [x] | Movement by WASD/arrows, an on-screen joystick, and tap/click to walk | 4 | `session.test.js › the keeper › …` (walls, sliding, routes, walking to a spot); `docs/game/m04/walk-phone.jpg` (joystick); `__pawprint.walk(x, z)` |
-| [ ] | Quick-travel to alerts, listed animals and enclosures | 5 | |
+| [x] | Quick-travel to alerts, listed animals and enclosures | 5 | `session.travelTo` (2.5× walk); alert feed, "Go to" list (T) and "Go there" in the panels; `docs/game/m05/hungry-desktop.jpg`, `travel-desktop.jpg`; `__pawprint.travel(id)` |
 | [ ] | An unlockable golf cart makes the keeper faster | 6 | |
-| [ ] | Chores: walk up and press E, Space, click or tap; a 1–2 s progress ring | 5 | |
-| [ ] | Chores: fill feeder, fill water, pick up poop, clean, give medicine, pet/brush/treat, repair fence | 5 | |
+| [x] | Chores: walk up and press E, Space, click or tap; a 1–2 s progress ring | 5 | `care.test.js › chores and the keeper (PRD §4) › every chore takes one to two seconds`; `docs/game/m05/chore-desktop.jpg`, `chore-phone.jpg` (ring on the action button); `__pawprint.chore(true)` |
+| [x] | Chores: fill feeder, fill water, pick up poop, clean, give medicine, pet/brush/treat, repair fence | 5 | `care.test.js › chores and the keeper › the feeder and the water point are filled from beside them…`; `› enclosures… › animals leave poop piles…`, `› fences wear down…`, `› personality and interaction › petting gives a boost…`, `› illness and the vet › mild: the keeper gives medicine…` |
 | [x] | Build mode from the overview: pick a shop item, ghost preview shows valid spots | 4 | `build.test.js › placing › …`; `docs/game/m04/shop-desktop.jpg`, `build-desktop.jpg`, `build-invalid-desktop.jpg`, `placed-desktop.jpg`; `__pawprint.build(size, biome)` |
 | [x] | Items can be rotated, moved and sold back; the keeper doesn't need to walk there | 4 | `build.test.js › moving, turning and selling › …`; `docs/game/m04/select-desktop.jpg`, `select-phone.jpg` |
 | [x] | Everything works by keyboard, mouse and touch | 4 | Keys, mouse and touch for every M4 action in `src/game/game.js` and the controls sheet (`gameUi.test.js`); camera buttons for touch (`docs/game/m04/*-phone.jpg`). Full audit in M11 |
@@ -76,52 +76,52 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 |---|---|---|---|
 | [x] | Enclosure sizes S (6×6), M (10×10), L (14×14), XL (20×20) | 1 | `src/data/world.js` `ENCLOSURE_SIZES`; `paths.test.js › automatic paths › a new enclosure gets a route…` (M footprint) |
 | [ ] | Enclosures are bought with stars as biome + size, then placed and rotated | 6 | |
-| [ ] | Adjacent enclosures of the same biome can be joined into one (and split again) | 5 | |
+| [ ] | Adjacent enclosures of the same biome can be joined into one (and split again) | 5 | Not done in M5: see Problems (proposed for M6) |
 | [x] | The 8 v1 biomes, each drawn distinctly | 2 | `docs/mockups/world/biome-*-{high,low}.jpg`; `worldScene.test.js › enclosures › every v1 biome builds, with a spot for each resident` |
-| [ ] | The Reptile & Amphibian House is a building with indoor tanks | 5 | |
-| [ ] | Every enclosure has a feeder and a water point; more can be installed | 5 | |
-| [ ] | Equipment: shelters, heaters, coolers, pools, climbing frames, enrichment toys, feeding chutes | 5 | |
-| [ ] | Habitat upgrades: 3 levels for coins, each more attractive to visitors | 5 | |
-| [ ] | Fences wear down and can break; janitors or the keeper repair them | 5 | |
-| [ ] | Animals leave poop piles, seen and cleaned one at a time | 5 | |
-| [ ] | Cleanliness % (and water quality % with water); low cleanliness raises disease risk | 5 | |
+| [x] | The Reptile & Amphibian House is a building with indoor tanks | 5 | Built in M2 (`worldScene.test.js › enclosures › every v1 biome builds…`); its fixed 28 °C indoors: `care.test.js › needs… › temperature…`; no extra equipment (`care.reason.house`) |
+| [x] | Every enclosure has a feeder and a water point; more can be installed | 5 | `care.test.js › enclosures… › every enclosure has a feeder and a water point; more equipment fits up to its slots`; `docs/game/m05/enclosure-desktop.jpg` |
+| [x] | Equipment: shelters, heaters, coolers, pools, climbing frames, enrichment toys, feeding chutes | 5 | `src/data/animals.js` `EQUIPMENT`; shop Equipment section; `care.test.js › needs… › enrichment…`, `› temperature…`, `› water…` |
+| [x] | Habitat upgrades: 3 levels for coins, each more attractive to visitors | 5 | `care.test.js › enclosures… › habitat upgrades: three levels at 1×, 2× and 4× the enclosure price`; enclosure panel; appeal to visitors counts in M6/M8 |
+| [x] | Fences wear down and can break; janitors or the keeper repair them | 5 | `care.test.js › enclosures… › fences wear down, look worn, can break, and a repair makes them new`. Janitors in M8 |
+| [x] | Animals leave poop piles, seen and cleaned one at a time | 5 | `care.test.js › enclosures… › animals leave poop piles; each one is picked up on its own…`; `docs/game/m05/dirty-desktop.jpg` |
+| [x] | Cleanliness % (and water quality % with water); low cleanliness raises disease risk | 5 | `care.test.js › enclosures… › low cleanliness raises the risk of parasites and infections`; `docs/game/m05/enclosure-desktop.jpg` |
 
 ## §6 Animals
 
 | ✓ | Requirement | M | Proof |
 |---|---|---|---|
-| [ ] | Species data: biome, space per animal, group size, temperature range, water need, diet, enrichment | 5 | |
-| [ ] | Each need scores 0–100% into happiness; mismatches never block placing | 5 | |
-| [ ] | The details panel says exactly what's missing ("Too small: needs 40 more tiles") | 5 | |
-| [ ] | Four stats: happiness, health, hunger, thirst | 5 | |
-| [ ] | Happiness breakdown: space, biome, group, enrichment, cleanliness, temperature, visitors, personality, petting | 5 | |
-| [ ] | Warning icons float above animals and differ in shape, not only colour | 5 | |
-| [ ] | Details panel: name (editable), species, sex, age and life stage | 5 | |
-| [ ] | Details panel: personality, illness history, breeding status, parents (family tree) | 5 | |
-| [ ] | Details panel: compatibility (good with, neutral, never with) | 5 | |
+| [x] | Species data: biome, space per animal, group size, temperature range, water need, diet, enrichment | 5 | `src/data/animals.js` `NEEDS`; `care.test.js › species data (PRD §6.1) › every v1 species has…` |
+| [x] | Each need scores 0–100% into happiness; mismatches never block placing | 5 | `care.test.js › needs and soft scoring (PRD §6.1, §6.2) › …` (one test per need) |
+| [x] | The details panel says exactly what's missing ("Too small: needs 40 more tiles") | 5 | `care.test.js › needs… › space: too many animals for the ground says how many tiles are missing…`; `docs/game/m05/details-desktop.jpg` |
+| [x] | Four stats: happiness, health, hunger, thirst | 5 | `care.test.js › the four stats, feeding and water (PRD §6.2, §6.4) › …`; `docs/game/m05/details-desktop.jpg` |
+| [x] | Happiness breakdown: space, biome, group, enrichment, cleanliness, temperature, visitors, personality, petting | 5 | `core/needs.js` `drivers`; `docs/game/m05/details-desktop.jpg`. Visitors are a calm placeholder until M8 |
+| [x] | Warning icons float above animals and differ in shape, not only colour | 5 | `care.test.js › alerts and warnings › alerts warn before…` (`warningsOf`); the approved M3 icons; `docs/game/m05/hungry-desktop.jpg` |
+| [x] | Details panel: name (editable), species, sex, age and life stage | 5 | `gameUi.test.js › care screens › …`; `docs/game/m05/details-desktop.jpg` |
+| [x] | Details panel: personality, illness history, breeding status, parents (family tree) | 5 | `docs/game/m05/sick-desktop.jpg`, `baby-panel-desktop.jpg`; `__pawprint.panel(id, 'care')` |
+| [x] | Details panel: compatibility (good with, neutral, never with) | 5 | `care.test.js › fights and death › species that must never share fight…` (`compatibility`); the About tab |
 | [ ] | Details panel: fact card and link to the Zoopedia | 11 | |
 | [ ] | Details panel actions: rename, toggle breeding, move, sell, transfer | 6 | |
-| [ ] | N portions per day of the species' diet type; feeder shows portions vs need (3/4) | 5 | |
-| [ ] | Overfeeding for several days raises illness risk | 5 | |
-| [ ] | Uneaten food goes stale, then rots after about 2 days; rotten food causes food poisoning | 5 | |
-| [ ] | Water points drain and get dirty; dirty water causes illness | 5 | |
+| [x] | N portions per day of the species' diet type; feeder shows portions vs need (3/4) | 5 | `care.test.js › the four stats… › animals eat their portions from the feeder; the feeder shows portions against today's need (3/4)` |
+| [x] | Overfeeding for several days raises illness risk | 5 | `care.test.js › the four stats… › eating well above the need for several days brings overfeeding` |
+| [x] | Uneaten food goes stale, then rots after about 2 days; rotten food causes food poisoning | 5 | `care.test.js › the four stats… › food goes stale after a day and rots after two…` |
+| [x] | Water points drain and get dirty; dirty water causes illness | 5 | `care.test.js › the four stats… › water points drain and get dirty; dirty water makes animals ill` |
 | [ ] | Food is bought and kept in the storehouse, which has an upgradable capacity; stored food expires slowly | 6 | |
-| [ ] | The keeper and caretakers take food from the storehouse | 5 | |
-| [ ] | About 12 named illnesses, each mild, serious or critical | 5 | |
-| [ ] | Illness causes: dirt, rotten food, overfeeding, visitor feeding, fights, temperature, old age, chance | 5 | |
-| [ ] | Mild: the keeper treats with shop medicine; serious: a vet on staff or a delayed, costly call-out | 5 | |
-| [ ] | Serious illnesses take several visits; "next check due" | 5 | |
-| [ ] | Critical for too long leads to death | 5 | |
-| [ ] | Lifespan, gestation, litter size and maturity follow real biology scaled to the calendar | 5 | |
-| [ ] | Mating needs adult male and female, same enclosure, happy, breeding allowed; hearts show | 5 | |
-| [ ] | Breeding toggle per animal; overcrowding lowers everyone's happiness | 5 | |
-| [ ] | Lineage recorded; inbreeding has a health penalty and a UI warning; market animals bring new bloodlines | 5 | |
-| [ ] | Newborns get a name prompt with a suggested name; male, female and baby versions | 5 | |
-| [ ] | Deaths from old age, critical illness, or fights; a respectful notice; the Remembered list | 5 | |
+| [x] | The keeper and caretakers take food from the storehouse | 5 | `care.test.js › the four stats… › filling the feeder takes food from the storehouse…`; shop Food and Medicine (`docs/game/m05/shop-food-desktop.jpg`). Caretakers in M8 |
+| [x] | About 12 named illnesses, each mild, serious or critical | 5 | `care.test.js › illness and the vet (PRD §6.5) › there are 12 illnesses…` |
+| [x] | Illness causes: dirt, rotten food, overfeeding, visitor feeding, fights, temperature, old age, chance | 5 | `care.test.js › illness and the vet › heat and cold, old age, fights and plain bad luck…` and the dirt, rot, water and overfeeding tests. Visitor feeding (`bad-snack`) is defined; visitors cause it from M8 |
+| [x] | Mild: the keeper treats with shop medicine; serious: a vet on staff or a delayed, costly call-out | 5 | `care.test.js › illness and the vet › mild: the keeper gives medicine…`; `› the vet call-out costs coins, arrives later…`; `docs/game/m05/sick-desktop.jpg`, `vet-desktop.jpg`. Vets on staff in M8 |
+| [x] | Serious illnesses take several visits; "next check due" | 5 | `care.test.js › illness and the vet › the vet call-out … needs several visits for serious cases and books the next check`; `docs/game/m05/vet-desktop.jpg` |
+| [x] | Critical for too long leads to death | 5 | `care.test.js › illness and the vet › untreated illness gets worse, and critical for too long is fatal` |
+| [x] | Lifespan, gestation, litter size and maturity follow real biology scaled to the calendar | 5 | `care.test.js › species data › biology is scaled to the calendar…`; `› breeding… › life stages follow maturity and lifespan` |
+| [x] | Mating needs adult male and female, same enclosure, happy, breeding allowed; hearts show | 5 | `care.test.js › breeding… › mating needs an adult male and female, happy, allowed, in the same enclosure`; hearts on `mated` and petting events |
+| [x] | Breeding toggle per animal; overcrowding lowers everyone's happiness | 5 | `care.test.js › breeding… › mating needs…` (toggle); `› needs… › space: … for everyone there`; `docs/game/m05/sick-desktop.jpg` (the toggle) |
+| [x] | Lineage recorded; inbreeding has a health penalty and a UI warning; market animals bring new bloodlines | 5 | `care.test.js › breeding… › breeding close relatives harms the babies' health, and the UI can warn about it` |
+| [x] | Newborns get a name prompt with a suggested name; male, female and baby versions | 5 | `care.test.js › breeding… › a pregnancy lasts the species' gestation; the litter is born with parents, names and baby looks`; `docs/game/m05/baby-name-desktop.jpg`, `baby-desktop.jpg` |
+| [x] | Deaths from old age, critical illness, or fights; a respectful notice; the Remembered list | 5 | `care.test.js › fights and death (PRD §6.7) › …`; `docs/game/m05/death-desktop.jpg`; Remembered in the pause menu |
 | [ ] | Reputation drops for preventable deaths, not for old age | 6 | |
-| [ ] | 1–2 traits per animal changing behaviour, needs and visitor appeal | 5 | |
-| [ ] | Pet, brush or treat tame species (boost with cooldown, hearts); dangerous ones only via a feeding chute | 5 | |
-| [ ] | Animations for every body plan: idle, walk, run, eat, drink, sleep, play, mating hearts | 5 | |
+| [x] | 1–2 traits per animal changing behaviour, needs and visitor appeal | 5 | `care.test.js › personality and interaction (PRD §6.8) › one or two traits…`; greedy: `› the four stats… › hunger and thirst drain…`; shy, social, lazy, playful, grumpy, curious in `drivers` and `activityOf`. Visitor appeal in M8 |
+| [x] | Pet, brush or treat tame species (boost with cooldown, hearts); dangerous ones only via a feeding chute | 5 | `care.test.js › personality and interaction › tame animals are petted and brushed…`; `› petting gives a boost and hearts, then a cooldown` |
+| [x] | Animations for every body plan: idle, walk, run, eat, drink, sleep, play, mating hearts | 5 | `care.test.js › behaviour (PRD §6.9) › …`; the four built poses driven by `activityOf` (run = a faster walk, drink = eat at the water point, play = dashes around the toy); `docs/game/m05/baby-desktop.jpg`, `night-desktop.jpg`. See Decisions |
 
 ## §9 Staff
 
@@ -210,7 +210,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [ ] | Tutorial reward 1,000 Z, also when skipped; the tutorial can be skipped | 6 | |
 | [ ] | One-off tips when later features unlock | 6 | |
 | [x] | HUD: coins, stars, level and XP, date and time, speed, reputation, buttons for alerts, shop, stats, Zoopedia, menu | 4 | `gameUi.test.js › game screens › the HUD shows the new zoo…`; `docs/game/m04/walk-desktop.jpg`, `walk-phone.jpg` (level, XP and reputation are placeholders until M6) |
-| [ ] | The alert feed warns before things become critical; tapping an alert quick-travels there | 5 | |
+| [x] | The alert feed warns before things become critical; tapping an alert quick-travels there | 5 | `care.test.js › alerts and warnings (PRD §6.2, §15.2) › alerts warn before things become critical, and point at the place`; `docs/game/m05/hungry-desktop.jpg` |
 
 ## §16 Audio
 
@@ -428,6 +428,70 @@ The milestone 4 decisions below are open for review.
   instead of an upright earth wall. From the game's 300 m overview the walls showed as a speckled dark seam (seen
   almost edge-on). Where the edge dips below (a river leaving the map) the wall stays.
 
+
+The milestone 5 decisions below are open for review.
+
+- **Species numbers** (M5): `src/data/animals.js` holds each v1 species' space, group size, comfort temperature,
+  drink or swim, food and portions, enrichment, lifespan, maturity, gestation, litter and contact, written from
+  general zoo knowledge; check them with the species texts in M11. Time scales one real month to one in-game month
+  (a lion carries 3.6 months, about 50 minutes of play; an elephant 21 months). Big litters are capped (pigs 4–8,
+  iguanas 4–8, chickens 3–6 eggs).
+- **Compatibility** (M5, PRD §21): the same species always gets along; a predator (lion, tiger, polar bear, Komodo
+  dragon, arctic fox) never shares with another species; other species from the same biome are "good with", from
+  different biomes "neutral". In a "never" pair a fight can break out each hour (4%): the weaker animal (size, then
+  predator, then health) is injured, or dies if already weak.
+- **The care simulation** (M5): it runs once per in-game hour (every 5 seconds at 1×), with a daily part at
+  midnight. Every rate is in `CARE`. Animals eat when their food bar is below 60% (below 85% when the feeder holds
+  more than 1.5 days' food, which is how they get overfed); food is fresh for a day, stale until two, then rotten. A
+  starving, thirsty, ill animal dies in about four days (8 minutes at 1×).
+- **The tutorial keeps animals alive** (M5): while `flags.tutorial` is `active`, illnesses don't get worse and health
+  stays above 15%, so a new player can't lose the neglected sheep while learning. M6 ends the tutorial.
+- **Feeding** (M5): "Fill the feeder" tops each food up to today's need. Pressing it again on a full feeder adds
+  another day's worth (up to three days), shown as "Add more food" and offered last. Food comes straight from the
+  storehouse; the keeper doesn't carry it. A new zoo's storehouse holds 20 hay, 10 vegetables, 10 pellets and one cold
+  remedy. The shop's Food and Medicine sections are in now (bulk +10 and +50); storehouse capacity and expiry come in
+  M6.
+- **Medicine** (M5): six over-the-counter medicines (the mockup's five plus a first-aid kit for injuries,
+  infections, heatstroke, frostbite and stiff joints), 30 Z a dose. Only mild cases take them.
+- **The vet** (M5): a call-out costs 250 + 50 × tier and arrives 4 in-game hours later. Each visit counts toward the
+  visits the illness needs (1–2, one more if it was critical); a critical case drops to serious at the first visit.
+  Between visits the next check is due a day later, and the illness doesn't worsen while it is less than a day
+  overdue. Every visit is a new call-out until vets on staff arrive (M8).
+- **Death** (M5): from health reaching zero, from three days critical without a vet, from old age (past the lifespan,
+  8% a day), or in a fight. The notice names the cause; the Remembered list is in the pause menu until the zoo records
+  arrive (M6).
+- **The keeper inside enclosures** (M5): enclosures open to the keeper through their keeper gate; the fence ring of
+  tiles and the pool block. Chores need the keeper within 1.7 tiles of the feeder, water point or pile, inside the
+  enclosure for cleaning, medicine and petting, and within reach of the fence (inside or out) for repairs. In the
+  Reptile House the bowls are anywhere inside. The keeper also enters the enclosures of dangerous animals; they only
+  take treats through a chute.
+- **Chore controls** (M5): one press of E, Space or the action button starts the most urgent chore in reach; the ring
+  fills over 1–2 seconds and walking cancels it. The mockup's "Hold E" prompt became "E Fill the feeder" (or why it
+  can't be done), because holding a key for every chore was tiring. Pet, brush, treat and medicine are also buttons
+  in the animal's panel.
+- **Equipment** (M5): bought in the shop's Equipment section for one enclosure (the one picked with "Add equipment"
+  in its panel) and placed automatically: the first feeder and water point in the back corners, a chute on the back
+  fence, everything else on a grid of free spots. Slots: S 4, M 6, L 8, XL 9. A pool costs 700 Z, a climbing frame
+  500 and a chute 300 (economy.md had no price). Water biomes already have a pool; the Reptile House takes no
+  equipment. Equipment can't be sold yet.
+- **Temperature** (M5): the outdoor temperature follows monthly means (1 °C in January to 24 °C in July) with a daily
+  swing of ±4 °C; the HUD shows it. Polar enclosures feel 8 °C colder, coast 2 °C; the Reptile House is 28 °C.
+  Heaters warm by 12 °C, coolers cool by 10, shelters 4 either way, pools cool by 3. Weather adds to it in M9.
+- **The enclosure panel** (M5): there was no enclosure panel in the mockup. It is a side sheet built from the
+  approved parts (stat bars, chips, the place list): animals, care, the feeder, equipment and the habitat level, with
+  Go there, Add equipment and Upgrade. It opens from an animal's panel, the "Details" button (I) in the overview, and
+  the "Go to" list.
+- **Behaviour** (M5): the four built poses are driven by `activityOf`. Running is the walk played twice as fast,
+  drinking is the eat pose at the water point, and playing is short dashes around the toy. Diurnal animals sleep
+  21:00–5:00, nocturnal ones (Malayan tapir, red panda) 7:00–17:00; babies nap.
+- **Life stages** (M5): babies for the first 35% of the time to maturity (the baby model), juveniles until mature
+  (the adult model at 75% size), elderly in the last fifth of the lifespan.
+- **Alerts** (M5): derived every in-game hour; critical ones first. The feed lists up to 40. Visitors' happiness
+  driver is a calm placeholder (90%, 75% for shy animals) until visitors arrive in M8.
+- **Breeding** (M5): eligible pairs (both adult, happiness 60% or more, allowed, not seriously ill) mate with a 20%
+  chance a day; the mother rests a week after a birth. The player names the first baby of a litter; the others keep
+  their suggested names.
+
 ## Problems
 
 - **Trees are never culled** (M2): each tree part is one instanced mesh over the whole map, so every tree is
@@ -436,3 +500,9 @@ The milestone 4 decisions below are open for review.
 - **Skinned animals skip frustum culling** (M2): the animal builder sets `frustumCulled = false`. The world
   mockup checks each animal against the camera's frustum itself, which cut the keeper close-up from 1.47M to
   0.37M triangles on High. Proposed change: M10's draw selection does the same check.
+- **Joining enclosures isn't built** (M5): the checklist line "adjacent enclosures of the same biome can be joined
+  into one (and split again)" sits in milestone 5, but the M5 prompt didn't ask for it and it needs the path rules,
+  the fence builder and the animal model to treat two placements as one. Proposed change: build it in M6 with the
+  shop's enclosures (it is about buying and growing enclosures).
+- **Escapes through broken fences** (M5): fences break now, but escapes are PRD §13.2. Proposed: M9 (events) lets
+  animals out through a broken fence.

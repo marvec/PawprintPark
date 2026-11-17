@@ -2,6 +2,7 @@
 // each action checks the rules, then changes the world state or says why not. The path network is derived from the
 // placements, so every action that changes them ends with the network still connecting everything.
 
+import { newCare, STARTING_EQUIPMENT } from './enclosure.js';
 import { ECONOMY } from '../data/economy.js';
 import { BIOMES, ENCLOSURE_SIZES } from '../data/world.js';
 import { buildPathNetwork, canPlace } from './paths.js';
@@ -73,8 +74,7 @@ export function placeItem(state, map, item, spot, network) {
   state.coins -= check.cost.coins;
   const placement = {
     ...candidateFor(item, spot, newId(state)),
-    name: null,
-    care: { cleanliness: 100, poop: 0, feeder: 0, water: 0, waterQuality: 100 },
+    ...(item.kind === 'enclosure' ? { name: null, care: newCare(), equipment: [...STARTING_EQUIPMENT], upgrade: 0 } : {}),
   };
   state.placements.push(placement);
   return { ok: true, placement };

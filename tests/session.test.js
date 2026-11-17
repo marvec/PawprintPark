@@ -5,7 +5,8 @@ import { describe, expect, test } from 'bun:test';
 import { SIZES, V1_BIOMES } from '../src/core/build.js';
 import { findRoute, fits, stepKeeper, walkGrid } from '../src/core/keeper.js';
 import { generateMap } from '../src/core/map.js';
-import { buildPathNetwork, eachTile } from '../src/core/paths.js';
+import { gateTile } from '../src/core/enclosure.js';
+import { buildPathNetwork, eachTile, footprintRect } from '../src/core/paths.js';
 import { buyablePlots, isTileUnlocked } from '../src/core/plots.js';
 import { createRng } from '../src/core/rng.js';
 import { createSession } from '../src/core/session.js';
@@ -24,10 +25,19 @@ describe('the keeper', () => {
     expect(s.network.path[Math.floor(k.z) * map.size + Math.floor(k.x)]).toBe(1);
   });
 
-  test('cannot walk into a footprint, onto locked land or into water', () => {
+  test('cannot walk into a building, over a fence, onto locked land or into water', () => {
     const s = fresh();
     const grid = walkGrid(map, s.state.plots, s.state.placements);
-    for (const p of s.state.placements) eachTile(p, (x, z) => expect(grid[z * map.size + x]).toBe(0));
+    for (const p of s.state.placements) {
+      const r = footprintRect(p);
+      const gate = p.kind === 'enclosure' ? gateTile(p) : null;
+      eachTile(p, (x, z) => {
+        const ring = x === r.x0 || z === r.z0 || x === r.x1 - 1 || z === r.z1 - 1;
+        // Buildings are solid; an enclosure's fence ring is too, except for its keeper gate.
+        if (!gate || (ring && !(x === gate.x && z === gate.z))) expect(grid[z * map.size + x]).toBe(0);
+        else expect(grid[z * map.size + x]).toBe(1);
+      });
+    }
     expect(grid[0]).toBe(0);
     // Walk north for a long time: the keeper stops at the edge of the zoo's land.
     const k = { ...s.state.keeper };

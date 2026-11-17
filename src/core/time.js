@@ -154,3 +154,20 @@ export function advanceClock(clock, realSeconds) {
   out.minutes = delta;
   return out;
 }
+
+/** The mean outdoor temperature (°C) of each month, January first: a mild central-European year. */
+export const MONTH_TEMPS = [1, 3, 8, 12, 17, 21, 24, 23, 18, 12, 6, 2];
+
+/**
+ * The outdoor temperature at a minute (°C): the monthly means joined smoothly between the middles of the months,
+ * plus a daily swing (warmest at 15:00, coldest at 3:00). Weather (milestone 9) adds to it.
+ */
+export function temperatureAt(minute) {
+  const day = (minute / MINUTES_PER_DAY) % DAYS_PER_YEAR;
+  const p = day / DAYS_PER_MONTH - 0.5 + MONTHS_PER_YEAR;
+  const i = Math.floor(p);
+  const f = p - i;
+  const base = MONTH_TEMPS[i % 12] + (MONTH_TEMPS[(i + 1) % 12] - MONTH_TEMPS[i % 12]) * f;
+  const swing = 4 * Math.cos(((hourOf(minute) - 15) / HOURS_PER_DAY) * 2 * Math.PI);
+  return Math.round((base + swing) * 10) / 10;
+}

@@ -6,6 +6,9 @@ import { createSlotStore } from './core/slots.js';
 import { createWorld, serialize } from './core/state.js';
 import { calendarOf, HOURS, MINUTES_PER_DAY, MINUTES_PER_HOUR } from './core/time.js';
 import { dayOfPlay } from './ui/model.js';
+import { createAnimal, lifeStage } from './core/animals.js';
+import { die } from './core/care.js';
+import { fallIll } from './core/illness.js';
 
 const DEV_MARKER = 'pawprint-dev-helpers';
 
@@ -56,6 +59,11 @@ const TIME_NAMES = { dawn: HOURS.dawn + 0.5, morning: 9, day: 13, noon: 12, dusk
  * @param {{ game: ReturnType<typeof import('./game/game.js').createGame>, renderer: ReturnType<typeof import('./engine/renderer.js').createRenderer> }} o
  */
 export function attach({ game, renderer }) {
+  /** After changing the state by hand: the scene, the alerts and the HUD catch up. */
+  const bump = () => {
+    game.session.touch();
+    game.render();
+  };
   Object.assign(globalThis.__pawprint, {
     game,
     /** The world state being played. */
@@ -144,10 +152,126 @@ export function attach({ game, renderer }) {
       renderer.step(2);
       return { lost: renderer.lost, calls: renderer.renderer.info.render.calls };
     },
+    // ---- Animals and care (milestone 5) ----
+    /** The animals: id, name, species, enclosure, stage, stats and illness. */
+    animals: () => {
+      const st = game.session.state;
+      return st.animals.map((a) => ({ id: a.id, name: a.name, species: a.species, sex: a.sex, enclosure: a.enclosure, stage: lifeStage(a, st.clock.minute), stats: { ...a.stats }, illness: a.illness, pregnancy: a.pregnancy }));
+    },
+    /**
+     * Adds an animal (as if bought): `enclosure` defaults to the first enclosure, `years` to an adult. Returns its id.
+     */
+    addAnimal(species = 'domestic-sheep', { enclosure, sex = 'female', years = 3, name = null } = {}) {
+      const st = game.session.state;
+      const p = enclosure != null ? st.placements.find((q) => q.id === enclosure) : st.placements.find((q) => q.kind === 'enclosure');
+      const a = createAnimal(st, { species, sex, enclosure: p.id, bornMinute: st.clock.minute - years * 84 * 1440, name, origin: 'market' });
+      bump();
+      return a.id;
+    },
+    /** Sets an animal's stats, e.g. `stats(id, { food: 10 })`. */
+    stats(id, values) {
+      const a = game.session.state.animals.find((b) => b.id === id);
+      Object.assign(a.stats, values);
+      bump();
+      return { ...a.stats };
+    },
+    /** Makes an animal ill: an illness id and a severity (mild, serious, critical). */
+    ill(id, illness = 'cold', severity = 'mild') {
+      const a = game.session.state.animals.find((b) => b.id === id);
+      a.illness = null;
+      fallIll(a, illness, game.session.state.clock.minute, severity);
+      bump();
+      return a.illness;
+    },
+    /** Sets an enclosure's care, e.g. `care(id, { cleanliness: 10, piles: 8, fence: 20 })` (`piles` makes poop). */
+    care(id, { piles, ...values } = {}) {
+      const p = game.session.state.placements.find((q) => q.id === id);
+      Object.assign(p.care, values);
+      if (piles != null) {
+        p.care.poop = [];
+        for (let i = 0; i < piles; i++) p.care.poop.push(p.care.nextPile++);
+      }
+      bump();
+      return { ...p.care };
+    },
+    /** Food and medicine in the storehouse, e.g. `store({ hay: 0 })` or `store({}, { cold: 3 })`. */
+    store(food = {}, medicine = {}) {
+      const s = game.session.state.store;
+      Object.assign(s.food, food);
+      Object.assign(s.medicine, medicine);
+      bump();
+      return s;
+    },
+    /** The chores in the keeper's reach, and starts the best one with `chore(true)`. */
+    chore(start = false) {
+      if (start) return game.session.startChore();
+      return game.session.chores();
+    },
+    alerts: () => game.session.alerts,
+    /** Quick-travel to an enclosure (or `{ animal: id }`). */
+    travel: (to) => game.travel(typeof to === 'number' ? { enclosure: to } : to),
+    /** Puts the keeper just inside an enclosure's gate at once (screenshots). */
+    enter(id) {
+      const s = game.session;
+      s.travelTo({ enclosure: id });
+      const t = s.travel;
+      s.stopWalking();
+      Object.assign(s.state.keeper, { x: t.x, z: t.z });
+      game.snapCamera();
+      bump();
+      return { ...s.state.keeper };
+    },
+    /** Opens an animal's details panel at a tab (overview, care, about). */
+    panel(id, tab = 'overview') {
+      game.openAnimal(id);
+      game.g.animalTab = tab;
+      game.render();
+    },
+    /** Opens an enclosure's panel. */
+    enclosurePanel(id) {
+      game.g.enclosure = id;
+      game.show('enclosure');
+    },
+    /** Makes a female pregnant by a male in her enclosure, due in `days` (0: born at the next hour). */
+    breed(femaleId, days = 0) {
+      const st = game.session.state;
+      const f = st.animals.find((a) => a.id === femaleId);
+      const m = st.animals.find((a) => a.species === f.species && a.sex === 'male' && a.enclosure === f.enclosure);
+      f.pregnancy = { father: m?.id ?? -1, due: st.clock.minute + Math.round(days * 1440), litter: 1 };
+      f.mate = m?.id ?? null;
+      bump();
+      return f.pregnancy;
+    },
+    /** Runs the simulation `n` in-game hours at once (no rendering in between). */
+    hours(n = 24) {
+      const out = [];
+      const clock = game.session.state.clock;
+      const speed = clock.speed;
+      clock.speed = 1;
+      for (let i = 0; i < n; i++) out.push(...game.session.step(5, { paused: false }).happened);
+      clock.speed = speed;
+      game.events(out);
+      game.render();
+      return out.map((e) => e.type);
+    },
+    /** Ends the tutorial's protection (animals can then die), or turns it back on. */
+    tutorial(on = false) {
+      game.session.state.flags.tutorial = on ? 'active' : 'done';
+      return game.session.state.flags.tutorial;
+    },
+    /** Lets an animal die now, with a cause (old-age, illness, fight, neglect). */
+    die(id, cause = 'old-age') {
+      const st = game.session.state;
+      const a = st.animals.find((b) => b.id === id);
+      const e = die(st, a, cause, st.clock.minute);
+      game.session.touch();
+      game.events([e]);
+      return e;
+    },
     /** GPU memory and draw calls, to check that rebuilding the world doesn't leak. */
     memory: () => ({ ...renderer.renderer.info.memory, calls: renderer.renderer.info.render.calls, triangles: renderer.renderer.info.render.triangles }),
   });
-  console.info('Pawprint Park game helpers: __pawprint.{ newZoo(seed, name), time(when), build(size, biome), place(), land(), view(what), walk(x, z), stars(n), coins(n), save(), snapshot(), loaded(), loseContext(), memory(), state(), game }');
+  console.info('Pawprint Park game helpers: __pawprint.{ newZoo(seed, name), time(when), build(size, biome), place(), land(), view(what), walk(x, z), stars(n), coins(n), save(), snapshot(), loaded(), loseContext(), memory(), state(), game, animals(), addAnimal(species, o), stats(id, v), ill(id, illness, severity), care(id, v), store(food, medicine), chore(start), alerts(), travel(to), enter(id), panel(id, tab), enclosurePanel(id), breed(id, days), hours(n), tutorial(on), die(id, cause) }');
 }
 
 console.info('Pawprint Park dev helpers: __pawprint.{ mockup(), worldMockup(query), uiMockup(query), world(seed), map(seed), slots(), saveNew(seed) }, __step(frames)');

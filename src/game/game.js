@@ -1,10 +1,12 @@
 // The game controller: one session (src/core/session.js) with its 3D view, camera, input and DOM UI. It owns the
 // modes (playing, placing, moving, selecting, buying land), the screens (shop, "Get stars", pause, slots, naming,
-// controls), saving and loading, and the main loop's frame.
+// controls, alerts, an animal's or an enclosure's panel, quick-travel, naming an animal, a death notice, the
+// Remembered list), saving and loading, chores, and the main loop's frame.
 //
-// Input: keys (WASD/arrows walk or pan, Q/R turn, +/−/V zoom, 0–3 speed, F skip night, B shop, Esc/P menu, Enter
-// confirms, R/M/X in build mode), the mouse (click to walk, drag to pan, wheel to zoom, hover moves the ghost) and
-// touch (tap to walk, drag to pan, pinch to zoom, the joystick, tap to place the ghost).
+// Input: keys (WASD/arrows walk or pan, Q/R turn, +/−/V zoom, 0–3 speed, F skip night, E/Space do the chore, N alerts,
+// T quick-travel, B shop, Esc/P menu, Enter confirms, R/M/X in build mode), the mouse (click an animal for its panel,
+// click to walk, drag to pan, wheel to zoom, hover moves the ghost) and touch (the same taps, drag to pan, pinch to
+// zoom, the joystick and the action button, tap to place the ghost).
 
 import * as THREE from 'three';
 import { candidateFor, canMove, enclosureCost, isBuildItem } from '../core/build.js';
@@ -19,11 +21,24 @@ import { ECONOMY } from '../data/economy.js';
 import { ENCLOSURE_SIZES } from '../data/world.js';
 import { groundY, TILE } from '../scene/world/index.js';
 import { clockText, renderHud } from '../ui/hud.js';
-import { hudModel, plotsModel, shopModel, slotRows } from '../ui/model.js';
+import { warningsOf } from '../core/alerts.js';
+import { ageYears, suggestName } from '../core/animals.js';
+import { dailyNeed } from '../core/care.js';
+import { CHORES } from '../core/chores.js';
+import {
+  alertRows, animalModel, animalName, careShopModel, enclosureModel, hudModel, placeOf, plotsModel, shopModel, slotRows,
+  travelRows,
+} from '../ui/model.js';
+import {
+  alertsScreen, animalNameScreen, animalScreen, choreRing, chorePrompt, deathDialog, enclosureScreen, floatingWarnings,
+  hearts, rememberedScreen, travelBanner, travelScreen,
+} from '../ui/care.js';
 import {
   buildScreen, cameraButtons, controlsScreen, nameScreen, overviewHint, pauseScreen, plotDialog, plotTags, sellDialog,
   shopScreen, slotsScreen, starsScreen, toast,
 } from '../ui/screens.js';
+import { speciesName } from '../ui/widgets.js';
+import { createPortraits } from './portraits.js';
 import { num, placeName } from '../ui/widgets.js';
 import { BUILD_DIST, createCameraRig, NEAR_DIST, OVERVIEW_VIEW } from './camera.js';
 import { createSaves, download, pickFile } from './saves.js';
@@ -31,8 +46,9 @@ import { createWorldView } from './view.js';
 
 const NAME_MAX = 28;
 const NAME_IDEAS = 8;
+const ANIMAL_NAME_MAX = 20;
 /** Screens that stop the clock everywhere; the shop and "Get stars" stop it on phones, where they fill the screen. */
-const PAUSING = ['pause', 'slots', 'name', 'controls'];
+const PAUSING = ['pause', 'slots', 'name', 'controls', 'animal-name', 'death', 'remembered'];
 const FULL_ON_PHONE = ['shop', 'stars'];
 
 /** A fresh seed for a new zoo (input, not logic: the seed is then stored and everything follows from it). */
@@ -88,7 +104,28 @@ export function createGame(env) {
     overview: false,
     skipShown: null,
     t: 0,
+    /** The animal or enclosure whose panel is open, and the animal panel's tab. */
+    animal: null,
+    animalTab: 'overview',
+    enclosure: null,
+    shopSection: 'enclosures',
+    /** The enclosure the shop's Equipment section installs into. */
+    equipFor: null,
+    /** Naming an animal: which, how (rename or a newborn) and the text so far. */
+    naming: null,
+    /** Newborns waiting for a name, and deaths waiting for their notice. */
+    nameQueue: [],
+    deathQueue: [],
+    death: null,
+    /** Hearts popping over animals: anchor and when they go. */
+    hearts: [],
+    /** What the HUD shows last render, to know when to render again. */
+    promptKey: '',
+    choreKey: '',
+    careKey: '',
+    travelKey: '',
   };
+  const portraits = createPortraits();
 
   const ctx = () => ({ t: strings.t, long: !!env.long, layout: g.layout, touch: g.touch, data: null });
 
@@ -187,6 +224,9 @@ export function createGame(env) {
   /** Closes the open screen, back to where it came from. */
   function close() {
     if (g.screen === 'sell' || g.screen === 'plot') return show('hud');
+    if (g.screen === 'animal-name') return g.naming?.variant === 'baby' ? saveAnimalName() : show(g.animal != null ? 'animal' : 'hud');
+    if (g.screen === 'death') return actions['death-ok']();
+    if (g.screen === 'remembered') return show('pause');
     if (g.screen === 'controls' || g.screen === 'slots') return show('pause');
     if (g.screen === 'name') return g.firstZoo ? null : show('slots');
     show('hud');
@@ -451,6 +491,101 @@ export function createGame(env) {
       g.slotConfirm = null;
       render();
     },
+    // ---- Animals and care ----
+    action: () => doAction(),
+    'go-alert': (id) => {
+      const al = session.alerts.find((a) => a.id === id);
+      if (al && al.enclosure != null) travel({ enclosure: al.enclosure, animal: al.animal });
+    },
+    'go-enclosure': (id) => travel({ enclosure: Number(id) }),
+    'go-animal': (id) => travel({ animal: Number(id) }),
+    'travel-stop': () => {
+      session.stopWalking();
+      render();
+    },
+    'open-animal': (id) => openAnimal(Number(id)),
+    'animal-tab': (tab) => {
+      g.animalTab = tab;
+      render();
+    },
+    'open-enclosure': (id) => {
+      g.enclosure = Number(id);
+      show('enclosure');
+    },
+    details: () => {
+      g.enclosure = g.selected;
+      setMode('play');
+      show('enclosure');
+    },
+    care: (arg) => {
+      const [kind, id] = arg.split(':');
+      const c = session.chores().find((x) => x.kind === kind && x.animal === Number(id));
+      if (!c) return travel({ animal: Number(id) });
+      startChore(c);
+    },
+    'call-vet': (id) => {
+      const r = session.callVet(Number(id));
+      const a = session.state.animals.find((b) => b.id === Number(id));
+      if (r.ok) flash(strings.t('vet.called', { count: Math.ceil((r.arrive - session.state.clock.minute) / 60) }), 'cross');
+      else flash(strings.t(`vet.reason.${r.reason}`), 'info');
+      if (a) render();
+    },
+    breeding: (id) => {
+      const box = /** @type {HTMLInputElement | null} */ (ui.querySelector(`input[data-act="breeding"][data-arg="${id}"]`));
+      session.setBreeding(Number(id), !!box?.checked);
+      render();
+    },
+    rename: (id) => {
+      const a = session.state.animals.find((b) => b.id === Number(id));
+      if (!a) return;
+      g.naming = { id: a.id, variant: 'animal', value: a.name ?? suggestName(session.state, `rename:${a.id}`) };
+      show('animal-name');
+    },
+    'animal-name-idea': () => {
+      const input = /** @type {HTMLInputElement} */ (ui.querySelector('#animal-name'));
+      // Another suggestion each time, picked from the clock (input, not game logic).
+      input.value = suggestName(session.state, `idea:${hashString(String(performance.now()))}`);
+      g.naming.value = input.value;
+    },
+    'animal-name-save': () => saveAnimalName(),
+    'death-ok': () => {
+      g.death = null;
+      show('hud');
+    },
+    remembered: () => show('remembered'),
+    'shop-section': (id) => {
+      g.shopSection = id;
+      render();
+    },
+    'shop-equipment': (id) => {
+      g.equipFor = Number(id);
+      g.shopSection = 'equipment';
+      show('shop');
+    },
+    'buy-food': (arg) => {
+      const [food, n] = arg.split(':');
+      const r = session.buyFood(food, Number(n));
+      if (r.ok) flash(strings.t('shop.bought', { count: Number(n), item: strings.t(`food.${food}`) }), 'food');
+      render();
+    },
+    'buy-medicine': (id) => {
+      const r = session.buyMedicine(id, 1);
+      if (r.ok) flash(strings.t('shop.bought', { count: 1, item: strings.t(`medicine.${id}`) }), 'pill');
+      render();
+    },
+    'buy-equipment': (id) => {
+      if (g.equipFor == null) return;
+      const r = session.addEquipment(g.equipFor, id);
+      if (r.ok) flash(strings.t('shop.installed', { item: strings.t(`equipment.${id}`), place: placeText(g.equipFor) }), 'wrench');
+      else flash(strings.t(`care.reason.${r.reason}`), 'info');
+      render();
+    },
+    upgrade: (id) => {
+      const r = session.upgrade(Number(id));
+      if (r.ok) flash(strings.t('shop.upgraded', { place: placeText(Number(id)), level: r.level }), 'sparkle');
+      else flash(strings.t(`care.reason.${r.reason}`), 'info');
+      render();
+    },
     import: async () => {
       const text = await pickFile();
       if (text === null) return;
@@ -460,6 +595,120 @@ export function createGame(env) {
       render();
     },
   };
+
+  const placeText = (id) => placeName(ctx(), placeOf(session.state, id));
+
+  function openAnimal(id) {
+    if (!session.state.animals.some((a) => a.id === id)) return;
+    g.animal = id;
+    g.animalTab = 'overview';
+    show('animal');
+  }
+
+  /** Quick-travel (PRD §4): a fast walk there with the camera following. */
+  function travel(to) {
+    const len = session.travelTo(to);
+    if (len < 0) return flash(strings.t('chore.reason.gone'), 'info');
+    g.screen = 'hud';
+    if (g.mode !== 'play') setMode('play');
+    cam.followKeeper(NEAR_DIST);
+    render();
+  }
+
+  function startChore(c) {
+    const r = session.startChore(c);
+    if (!r.ok) flash(choreReason(r.chore ?? null, r.reason), 'info');
+    g.screen = 'hud';
+    render();
+  }
+
+  /** The action button, E or Space: the chore in reach. */
+  function doAction() {
+    if (g.mode !== 'play' || g.screen !== 'hud') return;
+    if (session.chore) return;
+    const c = session.bestChore();
+    if (!c) return flash(strings.t('chore.none'), 'hand');
+    startChore(c);
+  }
+
+  /** A chore's label for the prompt: "Fill the feeder", "Pet Daisy". */
+  function choreLabel(c) {
+    const a = c.animal != null ? session.state.animals.find((b) => b.id === c.animal) : null;
+    return strings.t(c.kind === 'feed' && c.extra ? 'chore.feed.extra' : `chore.${c.kind}`, { name: animalName(ctx(), a) });
+  }
+  function choreReason(c, reason) {
+    if (reason === 'no-food' && c) {
+      const p = session.state.placements.find((q) => q.id === c.enclosure);
+      const food = p ? Object.keys(dailyNeed(session.state, p)).find((f) => !(session.state.store.food[f] > 0)) : null;
+      return strings.t('chore.reason.no-food', { food: food ? strings.t(`food.${food}`) : '' });
+    }
+    return strings.t(`chore.reason.${reason ?? 'nothing'}`);
+  }
+
+  function saveAnimalName() {
+    const input = /** @type {HTMLInputElement | null} */ (ui.querySelector('#animal-name'));
+    const n = g.naming;
+    if (n) session.rename(n.id, input?.value ?? n.value);
+    const baby = n?.variant === 'baby';
+    g.naming = null;
+    if (baby || g.animal == null) show('hud');
+    else show('animal');
+  }
+
+  /** What happened in the simulation this frame, turned into toasts, hearts, prompts and notices. */
+  function onEvents(list) {
+    const st = session.state;
+    const name = (id) => animalName(ctx(), st.animals.find((a) => a.id === id) ?? st.remembered.find((r) => r.id === id));
+    for (const e of list) {
+      if (e.type === 'chore') {
+        const c = e.chore;
+        if (e.result.ok) {
+          const short = e.result.short?.length ? ` · ${strings.t('chore.short', { food: strings.t(`food.${e.result.short[0]}`) })}` : '';
+          flash(strings.t(`chore.done.${c.kind}`, { name: name(c.animal) }) + short, CHORES[c.kind].icon);
+        } else flash(choreReason(c, e.result.reason), 'info');
+      } else if (e.type === 'hearts') pop(`animal:${e.animal}`);
+      else if (e.type === 'mated') {
+        pop(`animal:${e.animal}`);
+        pop(`animal:${e.mate}`);
+        flash(strings.t('event.mated', { name: name(e.animal), mate: name(e.mate) }), 'hearts');
+      } else if (e.type === 'born') {
+        const mother = st.animals.find((a) => a.id === e.mother);
+        flash(strings.t('event.born', { count: e.babies.length, species: speciesName(ctx(), mother?.species ?? '').toLowerCase() }), 'baby');
+        g.nameQueue.push({ id: e.babies[0], mother: mother?.name ?? '' });
+      } else if (e.type === 'died') {
+        const r = st.remembered.find((x) => x.id === e.animal);
+        g.deathQueue.push({ name: name(e.animal), species: e.species, cause: e.cause, ageYears: r ? Math.floor(ageYears(r, r.died)) : 0 });
+        if (g.animal === e.animal) g.animal = null;
+      } else if (e.type === 'ill') flash(strings.t('event.ill', { name: name(e.animal), illness: strings.t(`illness.${e.illness}`) }), 'cross');
+      else if (e.type === 'worse') flash(strings.t('event.worse', { name: name(e.animal), illness: strings.t(`illness.${e.illness}`), severity: strings.t(`severity.${e.severity}`) }), 'cross');
+      else if (e.type === 'recovered') flash(strings.t('event.recovered', { name: name(e.animal) }), 'check');
+      else if (e.type === 'vet') flash(strings.t(e.cured ? 'vet.cured' : 'vet.visit', { name: name(e.animal) }), 'cross');
+      else if (e.type === 'fence-broke') flash(strings.t('event.fenceBroke', { place: placeText(e.enclosure) }), 'fence');
+      else if (e.type === 'fight') flash(strings.t('event.fight', { name: name(e.animal) }), 'cross');
+      else if (e.type === 'arrived' && e.animal != null && st.animals.some((a) => a.id === e.animal)) openAnimal(e.animal);
+    }
+  }
+
+  function pop(anchor) {
+    g.hearts.push({ anchor, until: performance.now() + 1600 });
+    render();
+  }
+
+  /** Newborns to name and deaths to note, one at a time, when nothing else is open. */
+  function nextNotice() {
+    if (g.screen !== 'hud' || g.mode !== 'play') return;
+    if (g.deathQueue.length) {
+      g.death = g.deathQueue.shift();
+      return show('death');
+    }
+    while (g.nameQueue.length) {
+      const b = g.nameQueue.shift();
+      const a = session.state.animals.find((x) => x.id === b.id);
+      if (!a) continue;
+      g.naming = { id: a.id, variant: 'baby', value: a.name ?? '', species: a.species, mother: b.mother };
+      return show('animal-name');
+    }
+  }
 
   ui.addEventListener('click', (e) => {
     const el = /** @type {HTMLElement} */ (e.target).closest('[data-act], [data-go]');
@@ -472,6 +721,7 @@ export function createGame(env) {
     }
   });
   ui.addEventListener('input', (e) => {
+    if (/** @type {HTMLElement} */ (e.target).id === 'animal-name' && g.naming) g.naming.value = /** @type {HTMLInputElement} */ (e.target).value;
     if (/** @type {HTMLElement} */ (e.target).id === 'zoo-name') {
       g.name = /** @type {HTMLInputElement} */ (e.target).value;
       updateCount();
@@ -500,8 +750,41 @@ export function createGame(env) {
     stage.dataset.touch = g.touch ? '1' : '0';
   }
 
-  const hudData = () => ({ zoo: hudModel(session.state), alerts: [], goals: { active: [] } });
-  const DISABLED = ['alerts', 'stats', 'zoopedia'];
+  const hudData = () => ({ zoo: hudModel(session.state), alerts: session.alerts, goals: { active: [] } });
+  const DISABLED = ['stats', 'zoopedia'];
+
+  /** The world-anchored bits of play: warning icons, hearts, the chore ring and prompt, the quick-travel banner. */
+  function playLayer(c) {
+    const st = session.state;
+    let out = '';
+    const w = warningsOf(st, st.clock.minute, session.alerts);
+    const list = [];
+    if (!cam.overview) for (const [id, x] of w.animals) list.push({ anchor: `animal:${id}`, ...x });
+    for (const [id, xs] of w.enclosures) list.push({ anchor: `enclosure:${id}`, ...xs.sort((a, b) => Number(b.level === 'critical') - Number(a.level === 'critical'))[0] });
+    out += floatingWarnings(c, list);
+    const now = performance.now();
+    g.hearts = g.hearts.filter((h) => h.until > now);
+    out += hearts(g.hearts);
+    const ch = session.chore;
+    if (ch) out += choreRing(c, { progress: ch.t / ch.seconds, chore: CHORES[ch.chore.kind] });
+    else if (g.mode === 'play' && !cam.overview && g.screen === 'hud') {
+      const best = session.bestChore();
+      if (best) out += chorePrompt(c, { ok: best.ok, label: choreLabel(best), reason: best.ok ? '' : choreReason(best, best.reason), icon: CHORES[best.kind].icon });
+    }
+    const tr = session.travel;
+    if (tr) out += travelBanner(c, { place: placeOf(st, tr.enclosure), seconds: session.travelSeconds(routeLength()) });
+    return out;
+  }
+
+  const routeLength = () => {
+    let len = 0;
+    let at = session.state.keeper;
+    for (const w of session.route) {
+      len += Math.hypot(w.x - at.x, w.z - at.z);
+      at = w;
+    }
+    return len;
+  };
 
   function render() {
     if (!session) return;
@@ -530,8 +813,9 @@ export function createGame(env) {
         layer = buildScreen(c, m);
         if (g.mode === 'plots') layer += plotTags(c, plotsModel(st));
       } else {
-        hud = renderHud(c, { parts: g.screen === 'hud' ? 'full' : 'top', ...hudOpts }) + (g.screen === 'hud' ? cams : '');
+        hud = renderHud(c, { parts: g.screen === 'hud' ? 'full' : 'top', ...hudOpts, action: actionFace() }) + (g.screen === 'hud' ? cams : '');
         if (g.overview && g.screen === 'hud') layer = overviewHint(c);
+        layer += playLayer(c);
       }
       if (g.screen === 'sell') {
         const info = session.sellInfo(g.selected);
@@ -540,7 +824,27 @@ export function createGame(env) {
         const m = plotsModel(st).find((p) => p.index === g.plot);
         layer += plotDialog(c, { cost: m?.stars ?? 0, short: m?.short ?? 'not-buyable' });
       } else if (g.screen === 'stars') layer += starsScreen(c, { packs: ECONOMY.starPacks });
-    } else if (g.screen === 'shop') layer = shopScreen(c, shopModel(st, g.biome));
+    } else if (g.screen === 'shop') layer = shopScreen(c, shopModel(st, g.biome), g.shopSection, careShopModel(st, g.equipFor));
+    else if (['alerts', 'animal', 'enclosure', 'travel'].includes(g.screen)) {
+      // Side panels keep the world and its HUD in view (bottom sheets on phones).
+      hud = renderHud(c, { parts: 'full', active: g.screen === 'alerts' ? 'alerts' : '', ...hudOpts, action: actionFace() });
+      layer = playLayer(c);
+      if (g.screen === 'alerts') layer += alertsScreen(c, alertRows(c, session));
+      else if (g.screen === 'travel') layer += travelScreen(c, travelRows(session));
+      else if (g.screen === 'enclosure') {
+        const m = enclosureModel(c, session, g.enclosure);
+        layer += m ? enclosureScreen(c, m) : '';
+      } else {
+        const m = animalModel(c, session, g.animal);
+        layer += m ? animalScreen(c, m, g.animalTab) : '';
+      }
+    } else if (g.screen === 'animal-name') {
+      const a = st.animals.find((x) => x.id === g.naming?.id);
+      layer = a ? animalNameScreen(c, { variant: g.naming.variant, value: g.naming.value, max: ANIMAL_NAME_MAX, species: a.species, mother: g.naming.mother ?? '' }) : '';
+    } else if (g.screen === 'death' && g.death) layer = deathDialog(c, g.death);
+    else if (g.screen === 'remembered') {
+      layer = rememberedScreen(c, [...st.remembered].reverse().map((r) => ({ name: animalName(c, r), species: r.species, cause: r.cause, daysAgo: Math.floor((st.clock.minute - r.died) / 1440) })));
+    }
     else if (g.screen === 'pause') layer = pauseScreen(c, { name: st.name, autosavedAgo: lastSaveMinute === null ? null : Math.round(st.clock.minute - lastSaveMinute) });
     else if (g.screen === 'slots') {
       const rows = slotRows(saves.store.list(), { now: Date.now(), current: slotId, thumb: (id) => saves.store.thumbnail(id) });
@@ -553,8 +857,30 @@ export function createGame(env) {
     const hudCls = hud ? (building ? 'top' : g.screen === 'hud' ? 'full' : 'top') : 'none';
     ui.innerHTML = `<div class="hud ${hudCls}">${hud}</div><div class="layer screen-${g.screen} mode-${g.mode}">${layer}</div>`;
     for (const el of [stage, ui]) el.scrollTop = el.scrollLeft = 0;
+    portraits.fill(renderer, ui);
+    g.promptKey = promptKey();
+    g.careKey = careKey();
+    g.choreKey = session.chore ? 'on' : '';
+    g.travelKey = travelKey();
     placeAnchors();
   }
+
+  /** The action button's face and ring on touch screens. */
+  function actionFace() {
+    const ch = session.chore;
+    if (ch) return { ring: ch.t / ch.seconds, label: CHORES[ch.chore.kind].icon };
+    const best = g.mode === 'play' && !cam.overview ? session.bestChore() : null;
+    return { ring: -1, label: best?.ok ? CHORES[best.kind].icon : '' };
+  }
+
+  /** What the chore prompt would say now; a change re-renders the HUD. */
+  function promptKey() {
+    if (session.chore || g.mode !== 'play' || cam.overview) return '';
+    const b = session.bestChore();
+    return b ? `${b.kind}|${b.ok}|${b.reason}|${b.animal}|${b.extra}` : '';
+  }
+  const careKey = () => `${session.careRev}|${session.rev}|${session.alerts.length}`;
+  const travelKey = () => (session.travel ? `${session.travel.enclosure}|${Math.ceil(session.travelSeconds(routeLength()))}` : '');
 
   /** Keeps the HUD's clock, money and speed current without rebuilding it. */
   function updateHud() {
@@ -564,6 +890,18 @@ export function createGame(env) {
     if (g.toast && performance.now() > g.toastUntil) {
       g.toast = null;
       return render();
+    }
+    if (g.hearts.length && g.hearts[0].until < performance.now()) return render();
+    const panel = ['hud', 'alerts', 'animal', 'enclosure', 'travel'].includes(g.screen);
+    if (panel && (careKey() !== g.careKey || (session.chore ? 'on' : '') !== g.choreKey || promptKey() !== g.promptKey || travelKey() !== g.travelKey)) return render();
+    // The chore ring fills in place.
+    const ch = session.chore;
+    if (ch) {
+      const k = Math.min(1, ch.t / ch.seconds);
+      ui.querySelectorAll('.ring-fill').forEach((el) => {
+        const len = Number(el.getAttribute('stroke-dasharray'));
+        el.setAttribute('stroke-dashoffset', (len * (1 - k)).toFixed(1));
+      });
     }
     const c = ctx();
     const { date, time } = clockText(c, st.clock.minute);
@@ -606,7 +944,7 @@ export function createGame(env) {
     if (!session || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (typing(e)) {
-      if (k === 'enter') actions['new-zoo']();
+      if (k === 'enter') actions[g.screen === 'animal-name' ? 'animal-name-save' : 'new-zoo']();
       else if (k === 'escape') close();
       return;
     }
@@ -636,6 +974,11 @@ export function createGame(env) {
         const hit = placementAt(cam.rig.goal.target.x / TILE, cam.rig.goal.target.z / TILE);
         if (hit) select(hit.id);
       } else return;
+    } else if (k === 'n' && (g.screen === 'hud' || g.screen === 'alerts')) show(g.screen === 'alerts' ? 'hud' : 'alerts');
+    else if (k === 't' && (g.screen === 'hud' || g.screen === 'travel')) show(g.screen === 'travel' ? 'hud' : 'travel');
+    else if ((k === ' ' || (k === 'e' && g.mode === 'play')) && ['hud', 'animal', 'enclosure', 'alerts', 'travel'].includes(g.screen) && g.mode === 'play') {
+      if (g.screen !== 'hud') show('hud');
+      doAction();
     } else if (dialog) return;
     else if (k >= '0' && k <= '3') actions.speed(k);
     else if (k === 'f') {
@@ -647,6 +990,7 @@ export function createGame(env) {
       else cam.turn(1);
     } else if (k === 'e' && g.mode !== 'play') cam.turn(1);
     else if (k === 'm' && g.mode === 'select') startMoving();
+    else if (k === 'i' && g.mode === 'select' && selectedPlacement()?.kind === 'enclosure') actions.details();
     else if (k === 'x' && g.mode === 'select') show('sell');
     else if (k === 'v') toggleOverview();
     else if (k === '+' || k === '=') cam.zoomBy(0.8);
@@ -763,6 +1107,7 @@ export function createGame(env) {
   }, { passive: false });
 
   function onTap(x, y, type) {
+    if (['alerts', 'animal', 'enclosure', 'travel'].includes(g.screen)) g.screen = 'hud';
     if (g.screen !== 'hud') return;
     const p = groundAt(x, y);
     if (!p) return;
@@ -780,7 +1125,15 @@ export function createGame(env) {
       const hit = placementAt(tx, tz);
       if (hit) select(hit.id);
       else if (g.mode === 'select') setMode('play');
-    } else if (session.walkTo(tx, tz)) cam.followKeeper();
+    } else {
+      // An animal under the pointer opens its panel; anywhere else, the keeper walks there.
+      const r = canvas.getBoundingClientRect();
+      ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      const id = view.animalAt(raycaster.ray);
+      if (id != null) return openAnimal(id);
+      if (session.walkTo(tx, tz)) cam.followKeeper();
+    }
   }
 
   // ---- The frame --------------------------------------------------------------------------------------------------
@@ -814,7 +1167,8 @@ export function createGame(env) {
       ix /= len;
       iy /= len;
     }
-    const walkMode = g.mode === 'play' && !cam.overview && g.screen === 'hud';
+    // Side panels (alerts, an animal, an enclosure, "Go to") leave the keeper free to walk.
+    const walkMode = g.mode === 'play' && !cam.overview && ['hud', 'alerts', 'animal', 'enclosure', 'travel'].includes(g.screen);
     const ax = cam.axes();
     let move;
     if (len > 0.05 && walkMode) {
@@ -826,6 +1180,8 @@ export function createGame(env) {
     }
     const out = session.step(dt, { move, paused: paused() });
     if (out.walking && g.mode === 'play' && !cam.overview) cam.rig.follow = true;
+    if (out.happened.length) onEvents(out.happened);
+    nextNotice();
     if (out.days.length) save();
     cam.update(dt, keeperPos());
     if ((g.mode === 'place' || g.mode === 'move') && g.ghostFrom === 'centre') ghostTo(cam.rig.goal.target.x, cam.rig.goal.target.z);
@@ -853,6 +1209,11 @@ export function createGame(env) {
     setMode,
     commitGhost,
     toggleOverview,
+    openAnimal,
+    travel,
+    doAction,
+    /** Handles simulation events as the frame does (dev helpers that change the state by hand). */
+    events: (list) => onEvents(list),
     /** Puts the camera where it is heading straight away (screenshots, loading). */
     snapCamera: () => cam.snap(keeperPos()),
     attach(r) {
