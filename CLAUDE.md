@@ -181,7 +181,7 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   - `props.js` (equipment, plants, gate, storehouse, lamps), `people.js` (`buildKeeper` at `KEEPER_HEIGHT` 1.8 m, `animateKeeper` with
     `walk`/`idle`/`sit`, `buildCart`), `atmosphere.js` (`createAtmosphere`: `TIMES`, `WEATHERS`, sky, sun, fog,
     stars, rain and snow on the GPU; `set({ hour })` and `lookAtHour` blend the four looks so the light follows the
-    clock), `sign.js` (the gate's name board; browser only).
+    clock; `lightDirection(hour)` moves the sun along one arc and dims the light at the sun–moon `HANDOVER`), `sign.js` (the gate's name board; browser only).
 - `src/scene/backdrop.js`: sky dome, warm sun + hemisphere light, seeded meadow with trees and rocks.
 - `src/engine/renderer.js`: WebGL renderer with quality tiers, clamped dt, context-loss rebuild, background pause,
   and `step(frames)` for driving it by hand. `onRebuild(fn)` hands over the new WebGLRenderer after a context loss or

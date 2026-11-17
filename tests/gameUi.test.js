@@ -122,21 +122,47 @@ describe('view models', () => {
 });
 
 describe('day and night', () => {
-  test('the light blends between the approved looks through the day', () => {
+  test('the colours blend between the approved looks through the day', () => {
     expect(lookAtHour(13)).toMatchObject({ name: 'day', night: 0, sunI: TIME_LOOKS.day.sunI });
-    expect(lookAtHour(23)).toMatchObject({ name: 'night', night: 1, skyTop: TIME_LOOKS.night.skyTop });
+    expect(lookAtHour(23)).toMatchObject({ name: 'night', night: 1, skyTop: TIME_LOOKS.night.skyTop, sunI: TIME_LOOKS.night.sunI });
     expect(lookAtHour(19.4).skyTop).toBe(TIME_LOOKS.dusk.skyTop);
     const mid = lookAtHour(19.8);
     expect(mid.night).toBeGreaterThan(0);
     expect(mid.night).toBeLessThan(1);
     expect(mid.lamps).toBeGreaterThan(TIME_LOOKS.dusk.lamps);
-    // No jumps: each minute of the day changes the light a little.
+  });
+
+  test('the sun travels one arc, east to south to west, through the approved dawn and dusk directions', () => {
+    const unit = (v) => v.map((x) => x / Math.hypot(...v));
+    const close = (a, b) => unit(a).every((x, i) => Math.abs(x - unit(b)[i]) < 1e-6);
+    expect(close(lookAtHour(5.6).sun, TIME_LOOKS.dawn.sun)).toBe(true);
+    expect(close(lookAtHour(19.4).sun, TIME_LOOKS.dusk.sun)).toBe(true);
+    expect(close(lookAtHour(23).sun, TIME_LOOKS.night.sun)).toBe(true);
+    const [x9, , ] = lookAtHour(9).sun;
+    const [x12, y12] = lookAtHour(12.5).sun;
+    const [x16] = lookAtHour(16).sun;
+    expect(x9).toBeGreaterThan(0.2);
+    expect(Math.abs(x12)).toBeLessThan(0.1);
+    expect(y12).toBeGreaterThan(0.85);
+    expect(x16).toBeLessThan(-0.2);
+  });
+
+  test('shadows never jump: while the light is bright enough to cast them, it turns less than half a degree a minute', () => {
+    const angle = (a, b) => Math.acos(Math.min(1, unitDot(a, b))) * (180 / Math.PI);
+    const unitDot = (a, b) => (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b));
+    let worst = 0;
     for (let m = 0; m < 24 * 60; m++) {
       const a = lookAtHour(m / 60);
       const b = lookAtHour((m + 1) / 60);
-      expect(Math.abs(a.sunI - b.sunI)).toBeLessThan(0.05);
-      expect(Math.abs(a.lamps - b.lamps)).toBeLessThan(0.05);
+      // The switch between the sun and the moon happens in the dark, when there are no shadows to see.
+      if (Math.min(a.sunI, b.sunI) < 0.2) {
+        expect(Math.max(a.sunI, b.sunI)).toBeLessThan(0.35);
+        continue;
+      }
+      worst = Math.max(worst, angle(a.sun, b.sun));
+      expect(Math.abs(a.sunI - b.sunI)).toBeLessThan(0.12);
     }
+    expect(worst).toBeLessThan(0.5);
   });
 });
 

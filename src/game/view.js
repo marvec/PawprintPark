@@ -221,7 +221,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     animateKeeper(keeper.rig, f.walking ? 'walk' : 'idle', f.walking ? walkT : t);
     // The light follows the clock.
     const hour = hourOf(state.clock.minute);
-    if (Math.abs(hour - lastHour) > 0.02) {
+    if (Math.abs(hour - lastHour) > 0.01) {
       const s = atmosphere.set({ hour, weather: 'sun' });
       world.lamps.setLevel(s.lamps);
       scene.environmentIntensity = s.env;

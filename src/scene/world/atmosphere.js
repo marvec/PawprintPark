@@ -30,16 +30,52 @@ export const WEATHER_LOOKS = {
 
 /**
  * The looks through a day, as keyframes by hour (PRD §2: night from 20:00 to 5:00, dawn 5–6, dusk 19–20). Between
- * two keyframes the look blends, so the light follows the clock without jumps.
+ * two keyframes the colours and intensities blend, so the light follows the clock without jumps.
  */
 const DAY_KEYS = [[0, 'night'], [4.8, 'night'], [5.6, 'dawn'], [6.8, 'day'], [18.6, 'day'], [19.4, 'dusk'], [20.2, 'night'], [24, 'night']];
 
 const HEX_KEYS = ['sunColor', 'hemiSky', 'hemiGround', 'skyTop', 'skyHorizon', 'fog'];
 const mixHex = (a, b, k) => new THREE.Color(a).lerp(new THREE.Color(b), k).getHex();
 
+/** Azimuth (radians from south towards east) and elevation of a light direction. */
+const angles = ([x, y, z]) => ({ az: Math.atan2(x, z), el: Math.atan2(y, Math.hypot(x, z)) });
+const DAWN = angles(TIME_LOOKS.dawn.sun);
+const DUSK = angles(TIME_LOOKS.dusk.sun);
+/** The hours when the sun stands where the dawn and dusk looks put it, and its highest elevation at midday. */
+const SUN_FROM = 5.6;
+const SUN_TO = 19.4;
+const SUN_PEAK = (66 * Math.PI) / 180;
+/** The sun hands the light over to the moon (and back) at these hours, when the light has dimmed almost to nothing. */
+export const HANDOVER = { morning: 5.2, evening: 19.8 };
+/** How long (hours) the light takes to dim before a handover and come back after it, and how dim it gets. */
+const DIP = 0.45;
+const DIP_FLOOR = 0.06;
+
 /**
- * The time-of-day look for an hour (0–24), blended between the four approved looks. `name` is the nearest look,
- * `night` how much of it is night (0–1).
+ * Where the light comes from at an hour. By day the sun travels one arc: it rises in the east, passes high in the
+ * south and sets in the west, through the dawn and dusk looks' directions. By night the moon stays where the night
+ * look puts it.
+ */
+export function lightDirection(hour) {
+  const h = ((hour % 24) + 24) % 24;
+  if (h < HANDOVER.morning || h >= HANDOVER.evening) return [...TIME_LOOKS.night.sun];
+  const t = (h - SUN_FROM) / (SUN_TO - SUN_FROM);
+  const az = DAWN.az + (DUSK.az - DAWN.az) * t;
+  const base = DAWN.el + (DUSK.el - DAWN.el) * t;
+  const el = Math.max((3 * Math.PI) / 180, base + (SUN_PEAK - base) * Math.sin(Math.PI * Math.min(1, Math.max(0, t))));
+  return [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
+}
+
+/** How much of the light is left near a handover (1 away from them), so the switch between sun and moon can't be seen. */
+function handoverDim(h) {
+  const d = Math.min(Math.abs(h - HANDOVER.morning), Math.abs(h - HANDOVER.evening));
+  const k = Math.min(1, d / DIP);
+  return DIP_FLOOR + (1 - DIP_FLOOR) * k * k * (3 - 2 * k);
+}
+
+/**
+ * The time-of-day look for an hour (0–24), blended between the four approved looks, with the light coming from
+ * `lightDirection`. `name` is the nearest look, `night` how much of it is night (0–1).
  */
 export function lookAtHour(hour) {
   const h = ((hour % 24) + 24) % 24;
@@ -52,10 +88,12 @@ export function lookAtHour(hour) {
   const B = TIME_LOOKS[b];
   const out = { name: k < 0.5 ? a : b, night: (a === 'night' ? 1 - k : 0) + (b === 'night' ? k : 0) };
   for (const key of Object.keys(A)) {
-    if (key === 'sun') out.sun = A.sun.map((v, j) => v + (B.sun[j] - v) * k);
-    else if (HEX_KEYS.includes(key)) out[key] = mixHex(A[key], B[key], k);
+    if (key === 'sun') continue;
+    if (HEX_KEYS.includes(key)) out[key] = mixHex(A[key], B[key], k);
     else out[key] = A[key] + (B[key] - A[key]) * k;
   }
+  out.sun = lightDirection(h);
+  out.sunI *= handoverDim(h);
   return out;
 }
 

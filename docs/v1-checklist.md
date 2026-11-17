@@ -412,9 +412,13 @@ The milestone 4 decisions below are open for review.
   is Settings in the pause menu.
 - **HUD placeholders** (M4): level 1 with 0 of 30 XP, reputation 50, sunny weather and a temperature by season (spring
   14 °C) until milestones 6 and 9.
-- **Day and night** (M4): the light blends between the approved dawn, day, dusk and night looks by the hour (night
-  until 4:48, dawn at 5:36, day 6:48–18:36, dusk at 19:24, night from 20:12). "Skip to morning" (F, or the moon button
-  next to the speeds) shows only at night.
+- **Day and night** (M4): the colours blend between the approved dawn, day, dusk and night looks by the hour (night
+  until 4:48, dawn at 5:36, day 6:48–18:36, dusk at 19:24, night from 20:12). The sun travels one arc through the
+  day: it rises in the east, passes 66° high in the south around 12:30 and sets in the west. The arc passes through
+  the dawn and dusk looks' directions and close to the approved afternoon one (around 17:00). The moon keeps the
+  night look's direction. The light dims almost to nothing at 5:12 and 19:48 while it passes from the moon to the
+  sun and back, so shadows never jump (review: before this, they swung across in a few seconds at dawn and dusk).
+  "Skip to morning" (F, or the moon button next to the speeds) shows only at night.
 - **Pausing** (M4): the pause menu, slots, naming and controls stop the clock everywhere; the shop and "Get stars" stop
   it on phones, where they fill the screen.
 - **Autosave** (M4): every in-game day, when the app goes to the background, and when the page closes. Each save keeps a
