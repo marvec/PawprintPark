@@ -4,7 +4,7 @@
 
 import { EQUIPMENT, FOODS, MEDICINES } from '../data/animals.js';
 import { ECONOMY } from '../data/economy.js';
-import { biomePool, equipmentSlots, isHouse } from './enclosure.js';
+import { equipmentSlots, headOf, isHouse, kitOf, partsOf, poolIn, slotsOf } from './enclosure.js';
 
 /** Food in a portion pack: `count` portions of one food. */
 export function buyFood(state, food, count) {
@@ -26,7 +26,7 @@ export function buyMedicine(state, id, count = 1) {
 }
 
 /**
- * Whether a piece of equipment can go into an enclosure.
+ * Whether a piece of equipment can go into an enclosure. A joined enclosure's places add up.
  * @returns {{ ok: true, cost: number } | { ok: false, reason: 'unknown' | 'house' | 'full' | 'has-pool' | 'coins', cost: number }}
  */
 export function checkEquipment(state, p, id) {
@@ -34,29 +34,37 @@ export function checkEquipment(state, p, id) {
   if (!p || p.kind !== 'enclosure' || !EQUIPMENT.includes(id)) return { ok: false, reason: 'unknown', cost };
   // The Reptile House has its tanks; equipment goes into enclosures and the aviary.
   if (isHouse(p)) return { ok: false, reason: 'house', cost };
-  if (p.equipment.length >= equipmentSlots(p)) return { ok: false, reason: 'full', cost };
-  if (id === 'pool' && (biomePool(p) || p.equipment.includes('pool'))) return { ok: false, reason: 'has-pool', cost };
+  if (kitOf(state, p).length >= slotsOf(state, p)) return { ok: false, reason: 'full', cost };
+  if (id === 'pool' && poolIn(state, p)) return { ok: false, reason: 'has-pool', cost };
   if (state.coins < cost) return { ok: false, reason: 'coins', cost };
   return { ok: true, cost };
 }
 
+/** Buys a piece of equipment; in a joined enclosure it goes into the first part with a free place. */
 export function addEquipment(state, p, id) {
   const check = checkEquipment(state, p, id);
   if (!check.ok) return check;
   state.coins -= check.cost;
-  p.equipment.push(id);
+  const part = partsOf(state, p).find((q) => q.equipment.length < equipmentSlots(q)) ?? p;
+  part.equipment.push(id);
   return check;
 }
 
-/** The next habitat upgrade's price, or null at level 3 (economy.md §3.8: 1×, 2×, 4× the enclosure's price). */
-export function upgradeCost(p) {
-  const level = p.upgrade ?? 0;
+/**
+ * The next habitat upgrade's price, or null at level 3 (economy.md §3.8: 1×, 2×, 4× the enclosure's price; a
+ * joined enclosure's price is its parts' prices added up).
+ */
+export function upgradeCost(state, p) {
+  const head = headOf(state, p);
+  const level = head.upgrade ?? 0;
   if (level >= ECONOMY.upgradeFactors.length) return null;
-  return ECONOMY.enclosureCoins[p.size] * ECONOMY.upgradeFactors[level];
+  const price = partsOf(state, head).reduce((s, q) => s + ECONOMY.enclosureCoins[q.size], 0);
+  return price * ECONOMY.upgradeFactors[level];
 }
 
-export function upgradeEnclosure(state, p) {
-  const cost = upgradeCost(p);
+export function upgradeEnclosure(state, part) {
+  const p = headOf(state, part);
+  const cost = upgradeCost(state, p);
   if (cost == null) return { ok: false, reason: 'max' };
   if (state.coins < cost) return { ok: false, reason: 'coins', cost };
   state.coins -= cost;

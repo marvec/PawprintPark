@@ -210,7 +210,8 @@ feeding chute (300) is new. A new zoo's storehouse starts with 20 hay, 10 vegeta
 Without these, the simulation piled up 1.8M coins by 80 hours with nothing to buy.
 
 - **Habitat upgrades** (PRD §5): each enclosure can be upgraded 3 times (better terrain, plants, viewing areas).
-  - Cost: 1×, 2× and then 4× the enclosure's coin price.
+  - Cost: 1×, 2× and then 4× the enclosure's coin price. A joined enclosure (PRD §5) pays on its parts' prices
+    added up; joining and splitting are free.
   - Each level adds 15% to the species' appeal.
   - This gives existing enclosures something to aim for, and gives the endgame a "perfect zoo" goal.
 - **Landmarks** (PRD §11.9): about 15–20 one-of-a-kind showpieces priced 50,000–500,000 Z, unlocked with levels.

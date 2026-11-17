@@ -20,6 +20,7 @@ Every view below is at High (`-high.jpg`) and Low (`-low.jpg`), 1280×800. Regen
 | `fence-wear` | New, worn and broken fences, and a dirty enclosure with poop, murky water and an empty feeder | `focus=wear` |
 | `upgrades` | Habitat levels 0–3 side by side (Asian Jungle) | `focus=upgrades` |
 | `equipment` | Feeder, water point, shelter, heater, cooler, pool, climbing frame, enrichment toy, feeding chute | `focus=equipment` |
+| `joined` | A joined enclosure (milestone 5b, PRD §5): an African Savanna M and S side by side with the fence between them down; the outer fences meet at the seam | `focus=joined` |
 | `keeper` | The keeper walking the avenue, and the golf cart with a second keeper in it | `focus=keeper` |
 | `dawn`, `dusk`, `night`, `night-start` | Times of day (day is every other shot) | `time=…` |
 | `rain`, `snow`, `heat` | Weather looks | `weather=…` |

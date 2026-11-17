@@ -21,8 +21,10 @@ export const DEFAULT_ZOO_NAME = 'Pawprint Park';
  * @typedef {import('./animals.js').Remembered} Remembered
  * @typedef {import('./enclosure.js').EnclosureCare} EnclosureCare
  * @typedef {import('./paths.js').Placement & { biome?: string, name?: string | null, care?: EnclosureCare,
- *   equipment?: string[], upgrade?: number }} PlacedThing
- *   Enclosures carry their biome, name, care, equipment (ids, in the order bought) and habitat level 0–3.
+ *   equipment?: string[], upgrade?: number, joined?: number }} PlacedThing
+ *   Enclosures carry their biome, name, care, equipment (ids, in the order bought) and habitat level 0–3. A part of
+ *   a joined enclosure (PRD §5) carries `joined`, its head's id, and only its equipment: the head holds the shared
+ *   care, name and level.
  * @typedef {{ food: Record<string, number>, medicine: Record<string, number> }} Store
  *   The storehouse: food portions and medicine doses.
  * @typedef {{
@@ -124,6 +126,12 @@ export function deserialize(text) {
   state.keeper = { ...base.keeper, ...data.keeper };
   state.store = { food: { ...(data.store?.food ?? base.store.food) }, medicine: { ...(data.store?.medicine ?? base.store.medicine) } };
   // Saves from before milestone 5 (version 1): bring enclosures and animals up to the current model.
+  // A joined part whose head is gone (or isn't a head) stands on its own again.
+  for (const p of state.placements) {
+    if (p.joined == null) continue;
+    const head = state.placements.find((q) => q.id === p.joined);
+    if (!head || head.kind !== 'enclosure' || head.joined != null || head.biome !== p.biome) delete p.joined;
+  }
   for (const p of state.placements) if (p.kind === 'enclosure') normalizeCare(p);
   for (const a of state.animals) normalizeAnimal(a);
   state.version = SAVE_VERSION;

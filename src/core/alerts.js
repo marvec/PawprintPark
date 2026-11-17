@@ -72,7 +72,7 @@ export function alertsOf(state, minute) {
         const a = residents.find((r) => r.species === sp);
         const space = drivers(state, a, minute).find((d) => d.id === 'space');
         if (space.score < 100) add({ ...base, id: `small:${p.id}:${sp}`, kind: 'info', level: 'warn', key: 'alert.tooSmall', params: { species: sp, tiles: space.params.tiles } });
-        const t = feltTemperature(p, sp, minute);
+        const t = feltTemperature(state, p, sp, minute);
         if (Math.abs(t.off) >= 3) add({ ...base, id: `temp:${p.id}:${sp}`, kind: 'temperature', level: Math.abs(t.off) > CARE.extremeDegrees ? 'critical' : 'warn', key: t.off > 0 ? 'alert.tooHot' : 'alert.tooCold', params: { species: sp } });
       }
     }

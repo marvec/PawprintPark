@@ -3,9 +3,9 @@
 //
 // The keeper walks on the zoo's own land: dry, not too steep and unlocked. Buildings block; enclosures are walled by
 // their fence (the outer ring of their tiles) except at the keeper gate in the front, so the keeper goes in and out
-// through the gate.
+// through the gate. Between the parts of a joined enclosure the fence is down, so the keeper walks across.
 
-import { frameOf, gateTile, poolOf } from './enclosure.js';
+import { frameOf, gateTile, partsOf, poolOf, sharedSide } from './enclosure.js';
 import { doorTile, eachTile, footprintRect } from './paths.js';
 import { isTileUnlocked } from './plots.js';
 import { tileSlope } from './map.js';
@@ -36,10 +36,9 @@ export function startKeeper(placements) {
 export function walkGrid(map, plots, placements) {
   const n = map.size;
   const grid = new Uint8Array(n * n);
+  const land = (x, z) => map.water[z * n + x] === 0 && tileSlope(map, x, z) <= MAX_WALK_SLOPE && isTileUnlocked(plots, x, z);
   for (let z = 0; z < n; z++) {
-    for (let x = 0; x < n; x++) {
-      grid[z * n + x] = map.water[z * n + x] === 0 && tileSlope(map, x, z) <= MAX_WALK_SLOPE && isTileUnlocked(plots, x, z) ? 1 : 0;
-    }
+    for (let x = 0; x < n; x++) grid[z * n + x] = land(x, z) ? 1 : 0;
   }
   for (const p of placements) {
     const r = footprintRect(p);
@@ -57,6 +56,18 @@ export function walkGrid(map, plots, placements) {
         if (Math.hypot(lx - pool.lx, lz - pool.lz) < pool.r) grid[z * n + x] = 0;
       }
     });
+    // The fence is down where the part meets the other parts of its enclosure: the ring tiles along the shared side
+    // open up (not the corners, where the outer fence still runs).
+    if (!gate) continue;
+    for (const q of partsOf(placements, p)) {
+      const e = q === p ? null : sharedSide(p, q);
+      if (!e) continue;
+      for (let t = e.from; t < e.to; t++) {
+        const [x, z] = e.axis === 'x' ? [e.at === r.x1 ? r.x1 - 1 : r.x0, t] : [t, e.at === r.z1 ? r.z1 - 1 : r.z0];
+        const corner = e.axis === 'x' ? z === r.z0 || z === r.z1 - 1 : x === r.x0 || x === r.x1 - 1;
+        if (!corner && x >= 0 && z >= 0 && x < n && z < n && land(x, z)) grid[z * n + x] = 1;
+      }
+    }
   }
   return grid;
 }

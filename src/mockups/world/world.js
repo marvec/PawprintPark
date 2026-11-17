@@ -29,8 +29,8 @@ const params = new URLSearchParams(location.search);
 const { t } = createStrings('en');
 const V1_BIOMES = BIOMES.filter((b) => b.v1).map((b) => b.id);
 const SIZES = Object.keys(ENCLOSURE_SIZES);
-const STOPS = ['overview', 'start', 'biomes', 'sizes', 'wear', 'upgrades', 'equipment', 'houses', 'keeper'];
-const STOP_NAMES = { overview: 'Overview', start: 'Start', biomes: 'Biomes', sizes: 'Sizes', wear: 'Wear & dirt', upgrades: 'Levels', equipment: 'Equipment', houses: 'Houses', keeper: 'Keeper & cart' };
+const STOPS = ['overview', 'start', 'biomes', 'sizes', 'wear', 'upgrades', 'equipment', 'joined', 'houses', 'keeper'];
+const STOP_NAMES = { overview: 'Overview', start: 'Start', biomes: 'Biomes', sizes: 'Sizes', wear: 'Wear & dirt', upgrades: 'Levels', equipment: 'Equipment', joined: 'Joined', houses: 'Houses', keeper: 'Keeper & cart' };
 const TIME_NAMES = { dawn: 'Dawn', day: 'Day', dusk: 'Dusk', night: 'Night' };
 
 const pick = (value, list, fallback) => (list.includes(value) ? value : fallback);
@@ -149,6 +149,7 @@ function labelsFor(e) {
   else if (p.section === 'wear') text = t(`fence.${p.wear}`);
   else if (p.section === 'dirt') text = t('enclosure.dirty');
   else if (p.section === 'upgrades') text = t('habitat.level', { level: p.upgrade });
+  else if (p.section === 'joined') text = p.joined == null ? t('enclosure.joinedTag', { sizes: zoo.placements.filter((q) => q === p || q.joined === p.id).map((q) => q.size).join(' + ') }) : '';
   else if (p.section === 'start') text = p.residents?.length ? t(`biome.${p.biome}`) : t('enclosure.empty');
   else text = t(`biome.${p.biome}`);
   if (text) {

@@ -1,5 +1,5 @@
 // The game controller: one session (src/core/session.js) with its 3D view, camera, input and DOM UI. It owns the
-// modes (playing, placing, moving, selecting, buying land), the screens (shop, "Get stars", pause, slots, naming,
+// modes (playing, placing, moving, selecting, joining, buying land), the screens (shop, "Get stars", pause, slots, naming,
 // controls, alerts, an animal's or an enclosure's panel, quick-travel, naming an animal, a death notice, the
 // Remembered list), saving and loading, chores, and the main loop's frame.
 //
@@ -10,6 +10,8 @@
 
 import * as THREE from 'three';
 import { candidateFor, canMove, enclosureCost, isBuildItem } from '../core/build.js';
+import { headOf, isHouse, partsOf } from '../core/enclosure.js';
+import { joinSide } from '../core/joining.js';
 import { footprintRect } from '../core/paths.js';
 import { buyablePlots, plotOfTile } from '../core/plots.js';
 import { hashString } from '../core/rng.js';
@@ -35,7 +37,7 @@ import {
 } from '../ui/care.js';
 import {
   buildScreen, cameraButtons, controlsScreen, nameScreen, overviewHint, pauseScreen, plotDialog, plotTags, sellDialog,
-  shopScreen, slotsScreen, starsScreen, toast,
+  reasonText, shopScreen, slotsScreen, starsScreen, toast,
 } from '../ui/screens.js';
 import { speciesName } from '../ui/widgets.js';
 import { createPortraits } from './portraits.js';
@@ -75,7 +77,7 @@ export function createGame(env) {
   let renderer = null;
 
   const g = {
-    /** 'play' | 'place' | 'move' | 'select' | 'plots' */
+    /** 'play' | 'place' | 'move' | 'select' | 'join' | 'plots' */
     mode: 'play',
     /** 'hud' | 'shop' | 'stars' | 'pause' | 'slots' | 'controls' | 'name' | 'sell' | 'plot' */
     screen: 'hud',
@@ -235,7 +237,8 @@ export function createGame(env) {
   function setMode(mode) {
     g.mode = mode;
     if (mode !== 'place' && mode !== 'move') view.setGhost(null);
-    if (mode !== 'select' && mode !== 'move') view.setSelected(null);
+    if (mode !== 'select' && mode !== 'move' && mode !== 'join') view.setSelected(null);
+    if (mode !== 'join') view.setJoinTarget(null);
     if (mode !== 'plots') view.setPlots(null);
     if (mode === 'play') {
       g.item = null;
@@ -263,7 +266,8 @@ export function createGame(env) {
 
   function startMoving() {
     const p = selectedPlacement();
-    if (!canMove(p)) return;
+    // A part of a joined enclosure stays put until it's split.
+    if (!canMove(p) || partsOf(session.state, p).length > 1) return;
     g.spot = { x: p.x, z: p.z, rot: p.rot };
     g.ghostFrom = 'pointer';
     g.mode = 'move';
@@ -272,6 +276,68 @@ export function createGame(env) {
   }
 
   const selectedPlacement = () => session.state.placements.find((p) => p.id === g.selected) ?? null;
+
+  // ---- Joining enclosures (PRD §5) --------------------------------------------------------------------------------
+
+  /** Whether an enclosure could ever join another (houses and the aviary can't). */
+  const joinable = (p) => p?.kind === 'enclosure' && !isHouse(p) && p.biome !== 'aviary';
+
+  /** The enclosures touching the selected one along a side, valid or not, for the Next key. */
+  function joinCandidates() {
+    const st = session.state;
+    const p = selectedPlacement();
+    if (!p) return [];
+    return st.placements.filter((q) => q.kind === 'enclosure' && q.joined == null && q !== headOf(st, p) && joinSide(st, p, q).length > 0);
+  }
+
+  /** Points Join at a neighbour (or nothing): it shows green when it can join, red when not. */
+  function setJoinTarget(id) {
+    const st = session.state;
+    const t = id == null ? null : headOf(st, st.placements.find((q) => q.id === id) ?? null);
+    if (t && g.joinTo === t.id) return;
+    g.joinTo = t?.id ?? null;
+    g.joinCheck = t ? session.checkJoin(g.selected, t.id) : null;
+    view.setJoinTarget(t, !!g.joinCheck?.ok);
+    render();
+  }
+
+  /** Starts joining the selected enclosure: the first neighbour that can join is picked already. */
+  function startJoining() {
+    const p = selectedPlacement();
+    if (!joinable(p)) return;
+    g.mode = 'join';
+    g.joinTo = null;
+    g.joinCheck = null;
+    const list = joinCandidates();
+    const first = list.find((q) => session.checkJoin(p.id, q.id).ok) ?? list[0];
+    if (first) setJoinTarget(first.id);
+    else render();
+  }
+
+  function nextJoinTarget() {
+    const list = joinCandidates();
+    if (!list.length) return;
+    const i = list.findIndex((q) => q.id === g.joinTo);
+    setJoinTarget(list[(i + 1) % list.length].id);
+  }
+
+  function commitJoin() {
+    if (!g.joinCheck?.ok) return;
+    const r = session.join(g.selected, g.joinTo);
+    g.joinTo = null;
+    g.joinCheck = null;
+    view.setJoinTarget(null);
+    if (!r.ok) return select(g.selected);
+    flash(strings.t('toast.joined', { place: placeName(ctx(), describe(selectedPlacement())) }), 'check');
+    select(r.head);
+  }
+
+  function splitSelected() {
+    const r = session.split(g.selected);
+    if (!r.ok) return flash(reasonText(ctx(), r.reason), 'close');
+    flash(strings.t('toast.split', { count: r.parts.length }), 'check');
+    select(g.selected);
+  }
 
   function select(id) {
     g.selected = id;
@@ -372,7 +438,10 @@ export function createGame(env) {
     const p = session.state.placements.find((q) => q.id === id);
     return session.state.placements.filter((q) => q.kind === 'enclosure' && q.biome === p.biome && q.id <= id).length;
   };
-  const describe = (p) => (p.kind === 'enclosure' ? { biome: p.biome, n: enclosureNumberOf(p.id) } : { building: p.kind });
+  const describe = (part) => {
+    const p = headOf(session.state, part);
+    return p.kind === 'enclosure' ? { biome: p.biome, n: enclosureNumberOf(p.id) } : { building: p.kind };
+  };
 
   function startPlots() {
     g.screen = 'hud';
@@ -425,8 +494,15 @@ export function createGame(env) {
       if (g.mode === 'place') refreshGhost(true);
       show(g.back === 'plot' ? 'plot' : 'hud');
     },
-    rotate: () => (g.mode === 'select' ? (startMoving(), rotateGhost()) : rotateGhost()),
+    rotate: () => {
+      if (g.mode === 'select') startMoving();
+      if (g.mode === 'place' || g.mode === 'move') rotateGhost();
+    },
     move: () => startMoving(),
+    join: () => startJoining(),
+    'join-next': () => nextJoinTarget(),
+    'join-confirm': () => commitJoin(),
+    split: () => splitSelected(),
     sell: () => show('sell'),
     'sell-confirm': () => {
       const r = session.sell(g.selected);
@@ -435,7 +511,7 @@ export function createGame(env) {
       setMode('play');
     },
     place: () => commitGhost(),
-    cancel: () => (g.mode === 'move' ? select(g.selected) : (setMode('play'), show('shop'))),
+    cancel: () => (g.mode === 'move' || g.mode === 'join' ? select(g.selected) : (setMode('play'), show('shop'))),
     done: () => setMode('play'),
     back: () => close(),
     turn: (d) => cam.turn(Number(d)),
@@ -804,11 +880,20 @@ export function createGame(env) {
         hud = renderHud(c, { parts: 'top', ...hudOpts }) + cams;
         const m = { mode: g.mode, item: g.item, check: g.check };
         if (g.mode === 'place') m.cost = enclosureCost(st, g.item.size);
-        if (g.mode === 'move' || g.mode === 'select') {
+        if (g.mode === 'move' || g.mode === 'select' || g.mode === 'join') {
           const p = selectedPlacement();
+          const joined = !!p && partsOf(st, p).length > 1;
           m.place = p ? describe(p) : null;
-          m.canMove = canMove(p);
+          m.canMove = canMove(p) && !joined;
           m.canSell = p?.kind === 'enclosure';
+          m.canJoin = joinable(p);
+          m.joined = joined;
+        }
+        if (g.mode === 'join') {
+          const t = st.placements.find((q) => q.id === g.joinTo);
+          m.target = t ? describe(t) : null;
+          m.check = g.joinCheck;
+          m.candidates = joinCandidates().length > 0;
         }
         layer = buildScreen(c, m);
         if (g.mode === 'plots') layer += plotTags(c, plotsModel(st));
@@ -956,7 +1041,7 @@ export function createGame(env) {
     const dialog = g.screen !== 'hud';
     if (k === 'escape') {
       if (dialog) close();
-      else if (g.mode === 'move') select(g.selected);
+      else if (g.mode === 'move' || g.mode === 'join') select(g.selected);
       else if (g.mode !== 'play') actions[g.mode === 'place' ? 'cancel' : 'done']();
       else show('pause');
     } else if (k === 'p') show(g.screen === 'pause' ? 'hud' : 'pause');
@@ -965,6 +1050,7 @@ export function createGame(env) {
       else if (g.screen === 'plot') actions['plot-confirm']();
       else if (dialog) return;
       else if (g.mode === 'place' || g.mode === 'move') commitGhost();
+      else if (g.mode === 'join') commitJoin();
       else if (g.mode === 'select') setMode('play');
       else if (g.mode === 'plots') {
         const tile = { x: Math.floor(cam.rig.goal.target.x / TILE), z: Math.floor(cam.rig.goal.target.z / TILE) };
@@ -990,6 +1076,9 @@ export function createGame(env) {
       else cam.turn(1);
     } else if (k === 'e' && g.mode !== 'play') cam.turn(1);
     else if (k === 'm' && g.mode === 'select') startMoving();
+    else if (k === 'j' && g.mode === 'select') startJoining();
+    else if (k === 'j' && g.mode === 'join') nextJoinTarget();
+    else if (k === 'u' && g.mode === 'select' && partsOf(session.state, selectedPlacement()).length > 1) splitSelected();
     else if (k === 'i' && g.mode === 'select' && selectedPlacement()?.kind === 'enclosure') actions.details();
     else if (k === 'x' && g.mode === 'select') show('sell');
     else if (k === 'v') toggleOverview();
@@ -1076,6 +1165,12 @@ export function createGame(env) {
           ghostTo(p.x, p.z);
         }
       }
+      // Joining: the enclosure under the mouse is the one to join (and shows if it can).
+      if (e.pointerType === 'mouse' && g.mode === 'join' && g.screen === 'hud') {
+        const p = groundAt(e.clientX, e.clientY);
+        const hit = p && placementAt(p.x / TILE, p.z / TILE);
+        if (hit?.kind === 'enclosure' && headOf(session.state, hit) !== headOf(session.state, selectedPlacement())) setJoinTarget(hit.id);
+      }
       return;
     }
     const dx = e.clientX - prev.x;
@@ -1121,6 +1216,12 @@ export function createGame(env) {
     } else if (g.mode === 'plots') {
       const index = plotOfTile(Math.floor(tx), Math.floor(tz));
       if (buyablePlots(session.state.plots).includes(index)) actions.plot(index);
+    } else if (g.mode === 'join') {
+      // A tap picks the neighbour (the Join button confirms); a mouse click joins it when it can.
+      const hit = placementAt(tx, tz);
+      if (hit?.kind !== 'enclosure' || headOf(session.state, hit) === headOf(session.state, selectedPlacement())) return;
+      setJoinTarget(hit.id);
+      if (type === 'mouse') commitJoin();
     } else if (cam.overview || g.mode === 'select') {
       const hit = placementAt(tx, tz);
       if (hit) select(hit.id);
@@ -1208,6 +1309,8 @@ export function createGame(env) {
     select,
     setMode,
     commitGhost,
+    startJoining,
+    setJoinTarget,
     toggleOverview,
     openAnimal,
     travel,

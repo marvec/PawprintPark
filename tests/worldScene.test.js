@@ -136,6 +136,29 @@ describe('enclosures', () => {
     expect(vertices(enclosure({}, { care: { ...clean, feeder: 0 } }).group)).toBeLessThan(base);
   });
 
+  test('a joined enclosure has no fence where its parts meet; an unjoined one is drawn as before', () => {
+    for (const biome of ['farmyard', 'african-savanna', 'polar']) {
+      const whole = enclosure({ biome }, {});
+      const sameAgain = enclosure({ biome }, { open: [] });
+      expect(vertices(sameAgain.group)).toBe(vertices(whole.group));
+      // The right side (+x) fully open, and half of the back.
+      const open = vertices(enclosure({ biome }, { open: [{ side: 1, from: -3, to: 3 }] }).group);
+      const half = vertices(enclosure({ biome }, { open: [{ side: 2, from: 0, to: 3 }] }).group);
+      expect(open).toBeLessThan(vertices(whole.group));
+      expect(half).toBeLessThan(vertices(whole.group));
+      expect(half).toBeGreaterThan(open);
+    }
+  });
+
+  test('piles given for a part of a joined enclosure are drawn instead of the care list', () => {
+    const clean = { cleanliness: 100, poop: [1, 2, 3, 4], feeder: { hay: 4 }, water: 100, waterQuality: 100 };
+    const all = vertices(enclosure({}, { care: clean }).group);
+    const none = vertices(enclosure({}, { care: clean, piles: [] }).group);
+    const one = vertices(enclosure({}, { care: clean, piles: [{ serial: 1, lx: 0, lz: 0 }] }).group);
+    expect(none).toBeLessThan(one);
+    expect(one).toBeLessThan(all);
+  });
+
   test('the equipment showcase labels every item', () => {
     const e = enclosure({ biome: 'asian-jungle', size: 'L', x: 184, z: 191 }, { equipment: EQUIPMENT });
     expect(e.labels.map((l) => l.key)).toEqual(EQUIPMENT.map((id) => `equipment.${id}`));

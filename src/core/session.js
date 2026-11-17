@@ -19,6 +19,7 @@ import { bestChore, CHORES, choresNear, doChore } from './chores.js';
 import { enclosureAt, frameOf, gateTile } from './enclosure.js';
 import { footprintRect, doorTile } from './paths.js';
 import { addEquipment, buyFood, buyMedicine, upgradeEnclosure } from './shop.js';
+import { checkJoin, checkSplit, joinEnclosures, splitEnclosure } from './joining.js';
 import { advanceClock, HOURS_PER_DAY, setSpeed, skipNight } from './time.js';
 
 /** Quick-travel walks this many times faster than walking (PRD §4: "a fast walk"). */
@@ -299,6 +300,20 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
     skipNight: () => skipNight(state.clock),
 
     checkPlace: (item, spot) => checkPlace(state, map, item, spot, network),
+    checkJoin: (a, b) => checkJoin(state, a, b),
+    checkSplit: (id) => checkSplit(state, id),
+    /** Joins enclosure `b` into `a` (PRD §5): the fence between them comes down. */
+    join(a, b) {
+      const r = joinEnclosures(state, a, b);
+      if (r.ok) changed();
+      return r;
+    },
+    /** Splits a joined enclosure back into its parts. */
+    split(id) {
+      const r = splitEnclosure(state, id);
+      if (r.ok) changed();
+      return r;
+    },
     checkMove: (id, spot) => checkMove(state, map, id, spot),
     sellInfo: (id) => sellInfo(state, map, id),
 

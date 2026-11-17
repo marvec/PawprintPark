@@ -1,7 +1,8 @@
 // Screenshots of the playable game for review, at desktop and phone sizes. `--set=m04` (the default): naming a new
 // zoo, walking, the overview, build mode with the ghost, picking an enclosure, buying land, night, and the shop, pause
 // menu and slot picker, into docs/game/m04/. `--set=m05`: animals and care (a hungry animal and its alert, a chore
-// under way, poop and a dirty enclosure, a sick animal, a baby, the details panel…) into docs/game/m05/. Both check
+// under way, poop and a dirty enclosure, a sick animal, a baby, the details panel…, and joining two enclosures) into
+// docs/game/m05/. Both check
 // that a saved zoo reloads identically.
 //
 //   PORT=5428 bun run dev &                      (the dev server for agents and tools)
@@ -72,6 +73,12 @@ const M05 = [
   { name: 'shop-food', run: `(() => { __pawprint.game.g.shopSection = 'food'; __pawprint.game.show('shop'); })()`, frames: 2 },
   { name: 'night', run: `(() => { __pawprint.game.show('hud'); __pawprint.time('night'); __pawprint.view('keeper'); })()`, frames: 30 },
   { name: 'death', run: `(() => { __pawprint.time('day'); const ram = __pawprint.animals().find((a) => a.name === 'Bramble'); __pawprint.die(ram.id, 'old-age'); })()`, frames: 4 },
+  // Milestone 5b: a Farmyard S with two goats built against the sheep's pen, joined, the animals in it, its panel.
+  { name: 'join-select', run: `(() => { const g = __pawprint.game; g.show('hud'); g.setMode('play'); __pawprint.stars(100); __pawprint.coins(5000); const r = g.session.place({ kind: 'enclosure', size: 'S', biome: 'farmyard' }, { x: 108, z: 216, rot: 1 }); __pawprint.addAnimal('domestic-goat', { enclosure: r.placement.id, name: 'Clover' }); __pawprint.addAnimal('domestic-goat', { enclosure: r.placement.id, sex: 'male', name: 'Basil' }); g.select(${PEN}); g.cam.focus(111 * 2, 222 * 2, 64); return r.ok; })()`, frames: 30 },
+  { name: 'join-pick', run: `__pawprint.joinMode(${PEN}, __pawprint.state().placements.at(-1).id)`, frames: 4 },
+  { name: 'joined', run: `(() => { document.querySelector('[data-act="join-confirm"]').click(); return __pawprint.parts(${PEN}); })()`, frames: 30 },
+  { name: 'joined-animals', run: `(() => { const g = __pawprint.game; g.setMode('play'); __pawprint.time('10:00'); const st = __pawprint.state(); st.keeper.x = 110.5; st.keeper.z = 223.5; st.keeper.facing = Math.PI; g.snapCamera(); return __pawprint.animals().map((a) => a.enclosure); })()`, frames: 30 },
+  { name: 'joined-panel', run: `__pawprint.enclosurePanel(${PEN})`, frames: 4 },
 ];
 
 const SHOTS = { m04: M04, m05: M05 }[set];
@@ -180,6 +187,22 @@ for (const [device, d] of Object.entries(DEVICES)) {
       const c1 = __pawprint.memory();
       out.careMemory = { geometries: [c0.geometries, c1.geometries], textures: [c0.textures, c1.textures] };
       out.careNoLeak = c0.geometries === c1.geometries && c0.textures === c1.textures;
+      // Splitting and joining again (milestone 5b) frees the fences and ground it drops.
+      const parts = __pawprint.parts(pen);
+      if (parts.length > 1) {
+        const joinCycle = () => {
+          g.session.split(pen);
+          __step(2);
+          g.session.join(pen, parts[1]);
+          __step(2);
+        };
+        for (let i = 0; i < 3; i++) joinCycle();
+        const j0 = __pawprint.memory();
+        for (let i = 0; i < 4; i++) joinCycle();
+        const j1 = __pawprint.memory();
+        out.joinMemory = { geometries: [j0.geometries, j1.geometries], textures: [j0.textures, j1.textures] };
+        out.joinNoLeak = j0.geometries === j1.geometries && j0.textures === j1.textures;
+      }
       out.contextLoss = await __pawprint.loseContext();
       return out;
     })()`);

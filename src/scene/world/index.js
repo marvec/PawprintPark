@@ -3,6 +3,7 @@
 // separate from the renderer): plain Object3D trees, tested under bun test without WebGL.
 
 import * as THREE from 'three';
+import { openSides } from '../../core/enclosure.js';
 import { doorTile, footprintRect, eachTile } from '../../core/paths.js';
 import { buildEnclosure } from './enclosures.js';
 import { TILE, createKit, placementFrame, withinAll } from './kit.js';
@@ -55,7 +56,9 @@ export function buildWorldScene({ map, plots, placements, network, name, materia
     const f = placementFrame(rect, p.rot);
     const centre = new THREE.Vector3(f.cx, ground(f.cx, f.cz), f.cz);
     if (p.kind === 'enclosure') {
-      const e = buildEnclosure(/** @type {any} */ (p), p, { ground, materials });
+      // Joined enclosures (`joined`) have no fence between their parts.
+      const look = p.open ? p : { ...p, open: openSides(placements, p) };
+      const e = buildEnclosure(/** @type {any} */ (p), look, { ground, materials });
       things.add(e.group);
       enclosures.push({ placement: p, group: e.group, spots: e.spots, labels: e.labels, centre });
       continue;

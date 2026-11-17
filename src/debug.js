@@ -9,6 +9,7 @@ import { dayOfPlay } from './ui/model.js';
 import { createAnimal, lifeStage } from './core/animals.js';
 import { die } from './core/care.js';
 import { fallIll } from './core/illness.js';
+import { headOf, partsOf } from './core/enclosure.js';
 
 const DEV_MARKER = 'pawprint-dev-helpers';
 
@@ -185,7 +186,7 @@ export function attach({ game, renderer }) {
     },
     /** Sets an enclosure's care, e.g. `care(id, { cleanliness: 10, piles: 8, fence: 20 })` (`piles` makes poop). */
     care(id, { piles, ...values } = {}) {
-      const p = game.session.state.placements.find((q) => q.id === id);
+      const p = headOf(game.session.state, game.session.state.placements.find((q) => q.id === id));
       Object.assign(p.care, values);
       if (piles != null) {
         p.care.poop = [];
@@ -268,10 +269,35 @@ export function attach({ game, renderer }) {
       game.events([e]);
       return e;
     },
+    // ---- Joining enclosures (milestone 5b) ----
+    /** Joins enclosure `b` into `a` (PRD §5); returns the result, with the reason when refused. */
+    join(a, b) {
+      const r = game.session.join(a, b);
+      game.render();
+      return r;
+    },
+    /** Splits a joined enclosure back into its parts. */
+    split(id) {
+      const r = game.session.split(id);
+      game.render();
+      return r;
+    },
+    /** The parts of an enclosure (ids, head first). */
+    parts: (id) => partsOf(game.session.state, game.session.state.placements.find((q) => q.id === id)).map((p) => p.id),
+    /**
+     * Build mode's Join, as the player sees it: `a` selected and, with `b`, the neighbour picked (green or red). With
+     * no `a`, just selects nothing.
+     */
+    joinMode(a, b = null) {
+      game.select(a);
+      game.startJoining();
+      if (b != null) game.setJoinTarget(b);
+      return { target: game.g.joinTo, check: game.g.joinCheck };
+    },
     /** GPU memory and draw calls, to check that rebuilding the world doesn't leak. */
     memory: () => ({ ...renderer.renderer.info.memory, calls: renderer.renderer.info.render.calls, triangles: renderer.renderer.info.render.triangles }),
   });
-  console.info('Pawprint Park game helpers: __pawprint.{ newZoo(seed, name), time(when), build(size, biome), place(), land(), view(what), walk(x, z), stars(n), coins(n), save(), snapshot(), loaded(), loseContext(), memory(), state(), game, animals(), addAnimal(species, o), stats(id, v), ill(id, illness, severity), care(id, v), store(food, medicine), chore(start), alerts(), travel(to), enter(id), panel(id, tab), enclosurePanel(id), breed(id, days), hours(n), tutorial(on), die(id, cause) }');
+  console.info('Pawprint Park game helpers: __pawprint.{ newZoo(seed, name), time(when), build(size, biome), place(), land(), view(what), walk(x, z), stars(n), coins(n), save(), snapshot(), loaded(), loseContext(), memory(), state(), game, animals(), addAnimal(species, o), stats(id, v), ill(id, illness, severity), care(id, v), store(food, medicine), chore(start), alerts(), travel(to), enter(id), panel(id, tab), enclosurePanel(id), breed(id, days), hours(n), tutorial(on), die(id, cause), join(a, b), split(id), parts(id), joinMode(a, b) }');
 }
 
 console.info('Pawprint Park dev helpers: __pawprint.{ mockup(), worldMockup(query), uiMockup(query), world(seed), map(seed), slots(), saveNew(seed) }, __step(frames)');

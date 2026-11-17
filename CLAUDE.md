@@ -40,7 +40,7 @@ bun scripts/species-from-md.js            # regenerate src/data/species.js after
 bun scripts/screenshot.js <url> <out.png> # headless-Chrome screenshot (port 9438, CDP_PORT overrides); WIDTH, HEIGHT, WAIT env vars; .jpg saves JPEG
 bun scripts/world-mockup-shots.js [--only=a,b]   # world mockup screenshots, High and Low → docs/mockups/world/ (dev server on 5428)
 bun scripts/ui-mockup-shots.js [--only=phone,desktop] [--screens=hud,shop]   # UI mockup screenshots → docs/mockups/ui/
-bun scripts/game-shots.js [--set=m05] [--only=desktop,phone] [--shots=walk,build]   # game screenshots → docs/game/<set>/ (m04 world and build mode, m05 animals and care), and a save-reload check
+bun scripts/game-shots.js [--set=m05] [--only=desktop,phone] [--shots=walk,build]   # game screenshots → docs/game/<set>/ (m04 world and build mode, m05 animals, care and joining), and a save-reload check
 ```
 
 Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analytics.
@@ -52,9 +52,11 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   `quality=low|medium|high`, `touch=0|1` (default: touch devices and phone or tablet layouts), `long=1`
   (pseudo-Czech text). Keys: WASD/arrows walk (pan in the overview and build mode), E/Space do the chore in reach,
   N alerts, T quick-travel, Q/R turn, +/−/wheel zoom, V overview, 0–3 speed, F skip the night, B shop, Esc/P menu; in
-  build mode R rotates, Enter places, M moves, X sells, I opens the enclosure's panel and Q/E turn. Mouse and touch:
+  build mode R rotates, Enter places, M moves, X sells, I opens the enclosure's panel, J joins it with a neighbour (J
+  again picks the next one, Enter joins), U splits a joined one, and Q/E turn. Mouse and touch:
   click or tap an animal for its panel, anywhere else to walk; drag to pan, pinch to zoom, the joystick and the action
-  button; in the overview tap an enclosure to pick it. Tapping an alert or a place in the "Go to" list quick-travels.
+  button; in the overview tap an enclosure to pick it. Joining: Join in the build bar, then click (or tap, then Join)
+  the neighbour, which shows green or red. Tapping an alert or a place in the "Go to" list quick-travels.
 - `/mockups/body-plans/` (`src/mockups/`): **art-direction mockup** of the 12 v1 body plans and 30 species (male,
   female, baby). URL params for screenshots: `?pose=walk&focus=cat&species=plains-zebra&quality=low&scale=uniform&flat=1&babies=0&ui=0`
   Close-ups: `species=<id>` (in-game angle), `view=side|front`, `only=<id>` (hide the others), `sex=male|female`
@@ -65,8 +67,9 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
 
 - `/mockups/world/` (`src/mockups/world/`): **art-direction mockup of the world**. The milestone-1 map (seed 6)
   with the starting zoo plus a showcase placed through the real path rules (`layout.js`): the 8 v1 biomes, sizes
-  S–XL, fence wear, dirt, habitat levels 0–3, every piece of equipment, the keeper and the golf cart. No game
-  systems run on it. URL params: `focus=overview|start|biomes|sizes|wear|upgrades|equipment|houses|keeper`, or one
+  S–XL, fence wear, dirt, habitat levels 0–3, every piece of equipment, a joined enclosure (M + S), the keeper and the
+  golf cart. No game systems run on it. URL params:
+  `focus=overview|start|biomes|sizes|wear|upgrades|equipment|joined|houses|keeper`, or one
   enclosure by `biome=<id>`, `size=S|M|L|XL`, `wear=new|worn|broken`, `upgrade=0-3`; `time=dawn|day|dusk|night`,
   `weather=sun|rain|snow|heat`, `quality=`, `rot=0-3`, `zoom=2`, `grid=1`, `roofs=0|1`, `labels=0`, `ui=0`,
   `still=1`, `seed=`. Keys: ←/→ focus, 0 overview, WASD pan, Q/E rotate 90°, +/− zoom, B biome, Z size, F fence,
@@ -107,7 +110,8 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     and `store` one level down), brings version-1 enclosures and animals up to the current model, and refuses saves
     from newer versions.
   - State keys: `version`, `seed`, `name`, `clock`, `coins`, `stars`, `plots`, `placements` (enclosures carry
-    `biome`, `name`, `care`, `equipment` and `upgrade`), `animals`, `remembered` (animals that died), `store`
+    `biome`, `name`, `care`, `equipment` and `upgrade`; a part of a joined enclosure carries `joined`, its head's id,
+    and only its `equipment`), `animals`, `remembered` (animals that died), `store`
     (`food` portions and `medicine` doses in the storehouse), `vetCalls` (`animal`, `arrive`), `keeper` (`x`, `z` in
     tiles, `facing`), `flags` (`tutorial: 'active'` keeps animals from dying), `nextId`.
   - An animal: `id`, `species`, `sex`, `name`, `seed`, `enclosure`, `bornMinute`, `stats` (`happiness`, `health`,
@@ -124,7 +128,8 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   - Storage errors come back as `{ ok: false }`, never thrown.
   - Slot metadata: `name`, `savedAt`, `day` (of play, from 1), `level`, `bytes`, `hasThumbnail`.
 - `src/core/keeper.js`: the keeper, in tiles. `walkGrid(map, plots, placements)` (dry, not too steep, unlocked;
-  buildings block, enclosures are walled by their outer ring of tiles except the keeper gate, and pools block),
+  buildings block, enclosures are walled by their outer ring of tiles except the keeper gate and where joined parts
+  meet, and pools block),
   `stepKeeper` (walks with wall sliding), `findRoute` (A* plus straightening, for tap to walk),
   `followRoute`, `startKeeper` (on the avenue). Walks at `KEEPER_SPEED` in real time, whatever the game speed.
 - `src/core/build.js`: build mode's rules. `enclosureCost`, `plotCost`, `shortOf`, `checkPlace` / `placeItem`,
@@ -136,7 +141,8 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   returns the clock's boundaries (`days` drives the autosave) and `happened` (births, deaths, illness, finished
   chores…). Also `walkTo`, `travelTo` (quick-travel, 2.5× faster), `place`, `move`, `sell`, `buyPlot`, `setSpeed`,
   `skipNight`, `chores`/`bestChore`/`startChore`, `callVet`, `buyFood`, `buyMedicine`, `addEquipment`, `upgrade`,
-  `setBreeding`, `rename`, `alerts`; `rev`, `plotsRev` and `careRev` count changes for the scene.
+  `setBreeding`, `rename`, `alerts`, `checkJoin`/`join`, `checkSplit`/`split`; `rev`, `plotsRev` and `careRev` count
+  changes for the scene.
 - Animals and care (PRD §5, §6), all pure and seeded per animal and hour:
   - `src/core/animals.js`: `createAnimal`, `lifeStage` (baby, juvenile, adult, elderly), `ageYears`, `rollTraits`,
     `suggestName`, `related`, `familyOf`, `compatibility` (same species good; predators never with others; same biome
@@ -155,7 +161,16 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     feeder, a water point, the nearest pile, cleaning inside, fence repairs from either side, medicine and
     pet/brush/treat for the animals there, treats through a chute for dangerous ones), `doChore`, `careBy`.
   - `src/core/enclosure.js`: an enclosure's layout in tiles, shared with the scene: `frameOf`, `equipmentLayout`,
-    `poopSpot`, `gateTile` (the keeper's gate), `poolOf`, `enclosureAt`, `wearOf`, `newCare`, `normalizeCare`.
+    `poopSpot`, `gateTile` (the keeper's gate), `poolOf`, `enclosureAt` (a joined enclosure's head), `wearOf`,
+    `newCare`, `normalizeCare`. Joined enclosures: `headOf`, `partsOf` (head first), `isJoined`, `kitOf` (all the
+    parts' equipment), `groundOf` (their tiles added up), `slotsOf`, `poolIn`, `sharedSide`, `openSides` (where a
+    part's fence is down, for the scene), `pileAt`/`pilesIn` (which part a poop pile lies in), `JOIN_MIN_SIDE`.
+  - `src/core/joining.js` (PRD §5): `checkJoin`/`joinEnclosures` (same biome, a shared side of at least 4 tiles, no
+    house or aviary, no animals that must never share; the first enclosure leads; care merges by ground),
+    `checkSplit`/`splitEnclosure` (every part needs its own feeder and water point and the animals room;
+    `splitHomes` says where they go), `joinSide`. A joined enclosure is one enclosure for the care, the needs (its
+    whole ground), the alerts, the chores and the panels; its parts keep their own footprints and paths, and can't
+    move or be sold until split (`build.reason.joined`).
   - `src/core/shop.js`: `buyFood`, `buyMedicine`, `checkEquipment`/`addEquipment`, `upgradeCost`/`upgradeEnclosure`.
   - `src/core/alerts.js`: `alertsOf` (warnings before things become critical, each pointing at an enclosure and an
     animal) and `warningsOf` (the icons over animals and enclosures).
@@ -179,7 +194,8 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   screens, input, saving), `view.js` (`createWorldView`: the world scene from the state, rebuilt when the session's
   `rev` changes, keeping the terrain; one enclosure is rebuilt when its look changes (`lookKey`); animals walk to
   the feeder, the water and the toy, wander, play and sleep as `activityOf` says, babies use the baby model and
-  juveniles a smaller adult; keeper, ghost and land overlays; frees what it drops), `portraits.js` (species pictures
+  juveniles a smaller adult; a joined enclosure's parts draw with the shared care and no fence between them, and its
+  animals wander all of it; keeper, ghost, selection, join-target and land overlays; frees what it drops), `portraits.js` (species pictures
   for the panels from the game's renderer), `camera.js`
   (the 3/4 follow camera: `NEAR_DIST`, `OVERVIEW_DIST`, 90° turns, pan), `saves.js` (slots on localStorage, the
   last slot played, thumbnails). Autosave runs every in-game day, on going to the background and on `pagehide`.
@@ -226,7 +242,8 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   - `enclosures.js`: `buildEnclosure(placement, look, ctx)`: biome ground, fences per biome (`BIOME_LOOKS`) in
     `new`/`worn`/`broken`, habitat levels 0–3 (more plants; glass panes and an info board from 2; a viewing deck,
     flower beds and a pond at 3), equipment, poop and dirt, the Reptile House (tanks, liftable roof) and the Aviary
-    (net).
+    (net). `look.open` takes the fence down along spans of a side (joined enclosures; `buildWorldScene` fills it in
+    from the placements' `joined`), and `look.piles` draws a joined part's own poop piles.
   - `props.js` (equipment, plants, gate, storehouse, lamps), `people.js` (`buildKeeper` at `KEEPER_HEIGHT` 1.8 m, `animateKeeper` with
     `walk`/`idle`/`sit`, `buildCart`), `atmosphere.js` (`createAtmosphere`: `TIMES`, `WEATHERS`, sky, sun, fog,
     stars, rain and snow on the GPU; `set({ hour })` and `lookAtHour` blend the four looks so the light follows the
@@ -255,6 +272,9 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   `.enter(enclosure)` (the keeper inside its gate at once), `.panel(id, tab)`, `.enclosurePanel(id)`,
   `.breed(female, days)`, `.hours(n)` (runs the simulation n in-game hours), `.tutorial(on)` (the tutorial keeps
   animals alive), `.die(id, cause)`.
+- Joining: `__pawprint.join(a, b)` (joins b into a; the result or the reason), `.split(id)`, `.parts(id)` (the
+  enclosure's part ids, head first), `.joinMode(a, b)` (build mode's Join with a selected and b picked, as the player
+  sees it).
 - `__pawprint.worldMockup(query)`: open the world mockup with URL parameters. `__pawprint.uiMockup(query)`: the same
   for the UI mockup.
 - `__ui.{ state, screens, variants(id), show(screen, variant), setDevice(d), setLong(on), setCvd(c), setTouch(on),

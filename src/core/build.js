@@ -2,7 +2,7 @@
 // each action checks the rules, then changes the world state or says why not. The path network is derived from the
 // placements, so every action that changes them ends with the network still connecting everything.
 
-import { newCare, STARTING_EQUIPMENT } from './enclosure.js';
+import { isJoined, newCare, STARTING_EQUIPMENT } from './enclosure.js';
 import { ECONOMY } from '../data/economy.js';
 import { BIOMES, ENCLOSURE_SIZES } from '../data/world.js';
 import { buildPathNetwork, canPlace } from './paths.js';
@@ -15,7 +15,7 @@ import { newId } from './state.js';
  * @typedef {{ x: number, z: number, rot: 0 | 1 | 2 | 3 }} Spot
  * @typedef {{ stars: number, coins: number }} Cost
  * @typedef {'off-map' | 'locked' | 'water' | 'steep' | 'overlap' | 'path' | 'no-path' | 'stars' | 'coins' | 'fixed'
- *   | 'occupied' | 'cut-off' | 'unknown' | 'not-buyable'} Refusal
+ *   | 'occupied' | 'cut-off' | 'unknown' | 'not-buyable' | 'joined'} Refusal
  */
 
 export const V1_BIOMES = BIOMES.filter((b) => b.v1).map((b) => b.id);
@@ -92,6 +92,8 @@ export function checkMove(state, map, id, spot) {
   const p = state.placements.find((q) => q.id === id);
   if (!p) return { ok: false, reason: 'unknown' };
   if (!canMove(p)) return { ok: false, reason: 'fixed' };
+  // A part of a joined enclosure stays put: split it first.
+  if (isJoined(state, p)) return { ok: false, reason: 'joined' };
   const others = state.placements.filter((q) => q !== p);
   const fit = canPlace(map, state.plots, others, { ...p, ...spot });
   if (!fit.ok) return fit;
@@ -122,6 +124,7 @@ export function sellInfo(state, map, id) {
   if (!p) return { ok: false, reason: 'unknown', refund: 0 };
   const refund = p.kind === 'enclosure' ? Math.round(ECONOMY.enclosureCoins[p.size] * ECONOMY.sellRefund) : 0;
   if (p.kind !== 'enclosure') return { ok: false, reason: 'fixed', refund };
+  if (isJoined(state, p)) return { ok: false, reason: 'joined', refund };
   if (state.animals.some((a) => a.enclosure === id)) return { ok: false, reason: 'occupied', refund };
   const net = buildPathNetwork(map, state.plots, state.placements.filter((q) => q !== p));
   if (net.failed.length) return { ok: false, reason: 'cut-off', refund };

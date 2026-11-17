@@ -9,6 +9,7 @@ import { lifeStage, compatibility, ageYears } from './animals.js';
 import { birthIfDue, tryMating } from './breeding.js';
 import { fallIll, fatal, healDaily, vetVisit, worsenHourly } from './illness.js';
 import { feltTemperature, happinessTarget, placementOf } from './needs.js';
+import { kitOf } from './enclosure.js';
 import { createRng, hashString } from './rng.js';
 import { MINUTES_PER_HOUR } from './time.js';
 
@@ -17,8 +18,8 @@ const clamp = (v, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, v));
 /** A seeded stream for one thing at one moment. */
 const rngFor = (state, what, id, when) => createRng(hashString(`${state.seed}:${what}:${id}:${when}`));
 
-/** The enclosures, in the state's order. */
-export const enclosuresOf = (state) => state.placements.filter((p) => p.kind === 'enclosure');
+/** The enclosures, in the state's order; a joined enclosure once, by its head. */
+export const enclosuresOf = (state) => state.placements.filter((p) => p.kind === 'enclosure' && p.joined == null);
 
 /** Portions of each food the residents need per day, e.g. { hay: 4, meat: 3 }. */
 export function dailyNeed(state, p) {
@@ -31,9 +32,9 @@ export function dailyNeed(state, p) {
   return need;
 }
 
-/** Feeders count, water points count (at least the one every enclosure has). */
-export const feederCount = (p) => Math.max(1, (p.equipment ?? []).filter((e) => e === 'feeder').length);
-export const waterCount = (p) => Math.max(1, (p.equipment ?? []).filter((e) => e === 'water').length);
+/** Feeders count, water points count (at least the one every enclosure has), in all its parts. */
+export const feederCount = (state, p) => Math.max(1, kitOf(state, p).filter((e) => e === 'feeder').length);
+export const waterCount = (state, p) => Math.max(1, kitOf(state, p).filter((e) => e === 'water').length);
 
 /**
  * The feeders against today's need, per food: what the feeder label shows ("3/4", PRD §6.4), and whether the food
@@ -133,7 +134,7 @@ export function tickHour(state, hour) {
 
     // Drinking.
     if (s.water < CARE.drinkBelow && care.water > 0) {
-      care.water = clamp(care.water - CARE.troughPerDrink / waterCount(p));
+      care.water = clamp(care.water - CARE.troughPerDrink / waterCount(state, p));
       care.waterQuality = clamp(care.waterQuality - CARE.waterDirtPerDrink);
       s.water = clamp(s.water + CARE.drink);
       a.lastDrank = minute;
@@ -146,7 +147,7 @@ export function tickHour(state, hour) {
     }
 
     // Too hot or too cold for too long.
-    const t = feltTemperature(p, a.species, minute);
+    const t = feltTemperature(state, p, a.species, minute);
     if (!a.illness && Math.abs(t.off) > CARE.extremeDegrees && rng.next() < CARE.extremeIllness) push(events, fallIll(a, t.off > 0 ? 'heatstroke' : 'frostbite', minute));
 
     // Illness: it may worsen, and it costs health; otherwise health comes back.
@@ -236,7 +237,7 @@ export function tickDay(state, day) {
     if (!a.illness && rng.next() < CARE.randomIllness) push(events, fallIll(a, rng.pick(['cold', 'parasites', 'dental', 'infection']), minute));
     // A cold from a chilly enclosure.
     const p = placementOf(state, a.enclosure);
-    if (p && !a.illness && feltTemperature(p, a.species, minute).off < -2 && rng.next() < 0.15) push(events, fallIll(a, 'cold', minute));
+    if (p && !a.illness && feltTemperature(state, p, a.species, minute).off < -2 && rng.next() < 0.15) push(events, fallIll(a, 'cold', minute));
     // Old age.
     const stage = lifeStage(a, minute);
     if (stage === 'elderly' && !a.illness && rng.next() < CARE.oldIllness) push(events, fallIll(a, rng.next() < 0.5 ? 'arthritis' : 'dental', minute));

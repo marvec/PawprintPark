@@ -3,7 +3,7 @@
 
 import { BIOME_CLIMATE, CARE, EQUIPMENT_TEMP, NEEDS } from '../data/animals.js';
 import { SPECIES_BY_ID } from '../data/species.js';
-import { areaOf, hasPool } from './enclosure.js';
+import { groundOf, kitOf, poolIn } from './enclosure.js';
 import { temperatureAt } from './time.js';
 
 const clamp = (v, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, v));
@@ -15,20 +15,21 @@ export const residentsOf = (state, id) => state.animals.filter((a) => a.enclosur
 
 /**
  * The temperature an animal feels in an enclosure: the weather outside shifted by the biome (or a house's fixed
- * warmth), then moved toward the species' comfort range by heaters, coolers, shelters and pools.
+ * warmth), then moved toward the species' comfort range by heaters, coolers, shelters and pools (in any part of a
+ * joined enclosure).
  * @returns {{ outside: number, felt: number, off: number }} `off`: degrees above (+) or below (−) comfort
  */
-export function feltTemperature(p, species, minute) {
+export function feltTemperature(state, p, species, minute) {
   const climate = BIOME_CLIMATE[p.biome] ?? {};
   const outside = climate.fixed ?? temperatureAt(minute) + (climate.offset ?? 0);
   const [lo, hi] = NEEDS[species].temp;
-  const kit = p.equipment ?? [];
+  const kit = kitOf(state, p);
   let felt = outside;
   if (felt < lo) {
     const warm = kit.reduce((s, e) => s + (EQUIPMENT_TEMP[e]?.warm ?? 0), 0);
     felt = Math.min(lo, felt + warm);
   } else if (felt > hi) {
-    const cool = kit.reduce((s, e) => s + (EQUIPMENT_TEMP[e]?.cool ?? 0), 0) + (hasPool(p) && !kit.includes('pool') ? EQUIPMENT_TEMP.pool.cool : 0);
+    const cool = kit.reduce((s, e) => s + (EQUIPMENT_TEMP[e]?.cool ?? 0), 0) + (poolIn(state, p) && !kit.includes('pool') ? EQUIPMENT_TEMP.pool.cool : 0);
     felt = Math.max(hi, felt - cool);
   }
   const off = felt < lo ? felt - lo : felt > hi ? felt - hi : 0;
@@ -47,10 +48,11 @@ export function drivers(state, a, minute) {
   if (!p) return out;
   const residents = residentsOf(state, p.id);
   const traits = a.traits ?? [];
-  const kit = p.equipment ?? [];
+  const kit = kitOf(state, p);
 
-  // Space: everyone's needs against the ground there is, so overcrowding hurts the whole enclosure (PRD §6.6).
-  const area = areaOf(p);
+  // Space: everyone's needs against the ground there is (all of a joined enclosure), so overcrowding hurts the whole
+  // enclosure (PRD §6.6).
+  const area = groundOf(state, p);
   const needed = residents.reduce((s, r) => s + NEEDS[r.species].space, 0);
   const space = needed <= area ? 100 : Math.round(100 * (area / needed) ** 1.5);
   out.push(space < 100 ? { id: 'space', score: space, note: 'driver.space.short', params: { tiles: Math.ceil(needed - area) } } : { id: 'space', score: 100 });
@@ -68,7 +70,7 @@ export function drivers(state, a, minute) {
   else out.push({ id: 'social', score: 100 });
 
   // Enrichment: the equipment it enjoys, plus a little per habitat level.
-  const missing = n.enrichment.filter((e) => !(kit.includes(e) || (e === 'pool' && hasPool(p))));
+  const missing = n.enrichment.filter((e) => !(kit.includes(e) || (e === 'pool' && poolIn(state, p))));
   const base = traits.includes('playful') || traits.includes('curious') ? 35 : traits.includes('lazy') ? 55 : 45;
   const have = n.enrichment.length - missing.length;
   const enrich = Math.round(clamp(base + ((100 - base) * have) / n.enrichment.length + 5 * (p.upgrade ?? 0)));
@@ -79,13 +81,13 @@ export function drivers(state, a, minute) {
   out.push(clean < 70 ? { id: 'cleanliness', score: clean, note: 'driver.cleanliness.dirty', params: { piles: p.care.poop.length } } : { id: 'cleanliness', score: clean });
 
   // Temperature.
-  const t = feltTemperature(p, a.species, minute);
+  const t = feltTemperature(state, p, a.species, minute);
   const temp = Math.round(clamp(100 - 9 * Math.abs(t.off)));
   out.push(t.off === 0 ? { id: 'temperature', score: 100 } : { id: 'temperature', score: temp, note: t.off > 0 ? 'driver.temperature.hot' : 'driver.temperature.cold', params: { degrees: Math.ceil(Math.abs(t.off)) } });
 
   // Swimmers need a pool, and its water clean.
   if (n.water === 'swim') {
-    if (!hasPool(p)) out.push({ id: 'water', score: 20, note: 'driver.water.pool' });
+    if (!poolIn(state, p)) out.push({ id: 'water', score: 20, note: 'driver.water.pool' });
     else {
       const q = Math.round(clamp(40 + p.care.waterQuality * 0.6));
       out.push(q < 70 ? { id: 'water', score: q, note: 'driver.water.dirty' } : { id: 'water', score: q });

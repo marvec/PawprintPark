@@ -75,6 +75,10 @@ const SHOWCASE = [
   { section: 'upgrades', size: 'M', biome: 'asian-jungle', x: 72, z: 176, rot: 0, upgrade: 1, residents: [['red-panda', 'female']] },
   { section: 'upgrades', size: 'M', biome: 'asian-jungle', x: 60, z: 176, rot: 0, upgrade: 2, residents: [['red-panda', 'female']] },
   { section: 'upgrades', size: 'M', biome: 'asian-jungle', x: 48, z: 176, rot: 0, upgrade: 3, residents: [['red-panda', 'female']] },
+  // North of the start: a joined enclosure (PRD §5), an M and an S of African Savanna side by side, the fence between
+  // them down. `join` joins an entry to the one before it.
+  { section: 'joined', size: 'M', biome: 'african-savanna', x: 100, z: 196, rot: 0, upgrade: 1, residents: [['plains-zebra', 'female'], ['plains-zebra', 'male']] },
+  { section: 'joined', size: 'S', biome: 'african-savanna', x: 110, z: 200, rot: 0, upgrade: 1, join: true, residents: [['common-ostrich', 'female']] },
 ];
 
 /**
@@ -141,6 +145,7 @@ export function showcaseWorld(seed = MOCKUP_SEED) {
       invalid.push({ section: s.section, biome: s.biome, size: s.size, reason: check.reason });
       continue;
     }
+    if (s.join) p.joined = placements[placements.length - 1].id;
     placements.push(p);
     network = buildPathNetwork(map, world.plots, placements);
   }

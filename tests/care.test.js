@@ -142,18 +142,18 @@ describe('needs and soft scoring (PRD §6.1, §6.2)', () => {
     // January: about 1 °C outside, far too cold for an iguana outdoors.
     s.clock.minute = 10 * 1440 + 12 * 60;
     const iguana = add(s, 'green-iguana', empty.id);
-    const cold = feltTemperature(empty, 'green-iguana', s.clock.minute);
+    const cold = feltTemperature(s, empty, 'green-iguana', s.clock.minute);
     expect(cold.off).toBeLessThan(-10);
     expect(driver(s, iguana, 'temperature').note).toBe('driver.temperature.cold');
     addEquipment(s, empty, 'heater');
-    expect(feltTemperature(empty, 'green-iguana', s.clock.minute).off).toBeGreaterThan(cold.off);
-    expect(feltTemperature({ ...empty, biome: 'reptile-house' }, 'green-iguana', s.clock.minute)).toMatchObject({ felt: 28, off: 0 });
+    expect(feltTemperature(s, empty, 'green-iguana', s.clock.minute).off).toBeGreaterThan(cold.off);
+    expect(feltTemperature(s, { ...empty, biome: 'reptile-house' }, 'green-iguana', s.clock.minute)).toMatchObject({ felt: 28, off: 0 });
     // July: a penguin in the polar biome is too warm until a cooler goes in.
     s.clock.minute = 6 * 7 * 1440 + 15 * 60;
     const polar = { ...empty, biome: 'polar', equipment: ['feeder', 'water'] };
-    const hot = feltTemperature(polar, 'gentoo-penguin', s.clock.minute);
+    const hot = feltTemperature(s, polar, 'gentoo-penguin', s.clock.minute);
     expect(hot.off).toBeGreaterThan(0);
-    expect(feltTemperature({ ...polar, equipment: ['feeder', 'water', 'cooler', 'shelter'] }, 'gentoo-penguin', s.clock.minute).off).toBeLessThan(hot.off);
+    expect(feltTemperature(s, { ...polar, equipment: ['feeder', 'water', 'cooler', 'shelter'] }, 'gentoo-penguin', s.clock.minute).off).toBeLessThan(hot.off);
   });
 
   test('the outdoor temperature follows the months and the hour', () => {
@@ -329,7 +329,7 @@ describe('enclosures: equipment, upgrades, poop, cleanliness, fences (PRD §5)',
   test('habitat upgrades: three levels at 1×, 2× and 4× the enclosure price', () => {
     const { s, home } = zoo();
     const price = ECONOMY.enclosureCoins.S;
-    expect(upgradeCost(home)).toBe(price);
+    expect(upgradeCost(s, home)).toBe(price);
     for (const k of [1, 2, 4]) {
       const coins = s.coins;
       expect(upgradeEnclosure(s, home)).toMatchObject({ ok: true, cost: price * k });
@@ -656,11 +656,11 @@ describe('chores and the keeper (PRD §4)', () => {
   test('the feeder and the water point are filled from beside them, inside the enclosure', () => {
     const { s, home } = zoo();
     home.care.water = 10;
-    const [feeder] = equipmentAt(home, 'feeder');
+    const [feeder] = equipmentAt(s, home, 'feeder');
     const near = choresNear(s, { x: feeder.x + 0.5, z: feeder.z }, s.clock.minute);
     expect(near[0]).toMatchObject({ kind: 'feed', ok: true });
     expect(near.some((c) => c.kind === 'water')).toBe(false);
-    const [water] = equipmentAt(home, 'water');
+    const [water] = equipmentAt(s, home, 'water');
     expect(choresNear(s, { x: water.x - 0.5, z: water.z }, s.clock.minute).some((c) => c.kind === 'water')).toBe(true);
     // From outside the fence: nothing but a repair, if it's worn.
     const r = frameOf(home).rect;

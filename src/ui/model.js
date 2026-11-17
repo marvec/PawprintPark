@@ -7,7 +7,7 @@ import { ageYears, compatibilityLists, familyOf, lifeStage } from '../core/anima
 import { relativesNearby } from '../core/breeding.js';
 import { feederStatus, freshness } from '../core/care.js';
 import { careBy } from '../core/chores.js';
-import { equipmentSlots, frameOf, isHouse } from '../core/enclosure.js';
+import { areaOf, frameOf, groundOf, headOf, isHouse, kitOf, partsOf, slotsOf } from '../core/enclosure.js';
 import { canCallVet, canMedicate } from '../core/illness.js';
 import { drivers, feltTemperature } from '../core/needs.js';
 import { checkEquipment, upgradeCost } from '../core/shop.js';
@@ -89,11 +89,11 @@ export function slotRows(slots, { now, current, thumb }) {
 /** What to call an animal: its name, or its species until it has one. */
 export const animalName = (ctx, a) => a?.name ?? (a ? speciesName(ctx, a.species) : '');
 
-/** An enclosure as `placeName` names it ("Farmyard 1"), or a building. */
+/** An enclosure as `placeName` names it ("Farmyard 1"; a joined part by its enclosure), or a building. */
 export function placeOf(state, id) {
-  const p = state.placements.find((q) => q.id === id);
+  const p = headOf(state, state.placements.find((q) => q.id === id));
   if (!p) return null;
-  return p.kind === 'enclosure' ? { biome: p.biome, n: enclosureNumber(state, id) } : { building: p.kind };
+  return p.kind === 'enclosure' ? { biome: p.biome, n: enclosureNumber(state, p.id) } : { building: p.kind };
 }
 
 /** Alert params in words: animals by name, foods, species, illnesses and severities translated. */
@@ -136,7 +136,7 @@ export function animalModel(ctx, session, id) {
   const chores = here || session.chores().some((c) => c.animal === a.id) ? session.chores().filter((c) => c.animal === a.id) : [];
   const care = ['pet', 'brush', 'treat'].map((kind) => {
     const c = chores.find((x) => x.kind === kind);
-    const by = careBy(n, kind, true, (st.placements.find((p) => p.id === a.enclosure)?.equipment ?? []).includes('chute'));
+    const by = careBy(n, kind, true, kitOf(st, st.placements.find((p) => p.id === a.enclosure)).includes('chute'));
     return { kind, possible: !!by, chute: by === 'chute', chore: c ?? null };
   });
   const ill = a.illness;
@@ -182,20 +182,29 @@ export function animalModel(ctx, session, id) {
   };
 }
 
-/** The enclosure panel: its animals, care, equipment and habitat level. */
-export function enclosureModel(ctx, session, id) {
+/**
+ * The enclosure panel: its animals, care, equipment and habitat level. A joined enclosure shows as one, with its
+ * parts and its whole ground (in m²).
+ */
+export function enclosureModel(ctx, session, partId) {
   const st = session.state;
-  const p = st.placements.find((q) => q.id === id);
+  const p = headOf(st, st.placements.find((q) => q.id === partId));
   if (!p || p.kind !== 'enclosure') return null;
+  const id = p.id;
+  const parts = partsOf(st, p);
   const minute = st.clock.minute;
   const warn = warningsOf(st, minute, session.alerts);
   const residents = st.animals.filter((a) => a.enclosure === id).map((a) => ({ id: a.id, name: animalName(ctx, a), species: a.species, sex: a.sex, stage: lifeStage(a, minute), warn: warn.animals.get(a.id) ?? null, happiness: Math.round(a.stats.happiness) }));
-  const cost = upgradeCost(p);
+  const cost = upgradeCost(st, p);
   const sp = residents[0]?.species;
+  // A tile is 2 m across.
+  const m2 = (tiles) => tiles * 4;
   return {
     id,
     place: placeOf(st, id),
     biome: p.biome,
+    parts: parts.map((q) => ({ id: q.id, size: q.size, area: m2(areaOf(q)) })),
+    area: m2(groundOf(st, p)),
     residents,
     care: {
       cleanliness: Math.round(p.care.cleanliness),
@@ -207,11 +216,11 @@ export function enclosureModel(ctx, session, id) {
       feeder: feederStatus(st, p),
       freshness: freshness(p.care, minute),
     },
-    equipment: p.equipment,
-    slots: equipmentSlots(p),
+    equipment: kitOf(st, p),
+    slots: slotsOf(st, p),
     house: isHouse(p),
     upgrade: { level: p.upgrade ?? 0, cost, short: cost != null && st.coins < cost },
-    temperature: sp ? Math.round(feltTemperature(p, sp, minute).felt) : null,
+    temperature: sp ? Math.round(feltTemperature(st, p, sp, minute).felt) : null,
     here: session.here()?.id === id,
   };
 }
@@ -222,7 +231,7 @@ export function travelRows(session) {
   const k = st.keeper;
   const warn = warningsOf(st, st.clock.minute, session.alerts);
   return st.placements
-    .filter((p) => p.kind === 'enclosure' || p.kind === 'storehouse')
+    .filter((p) => (p.kind === 'enclosure' && p.joined == null) || p.kind === 'storehouse')
     .map((p) => {
       const f = frameOf(p);
       const worst = [...(warn.enclosures.get(p.id) ?? []), ...st.animals.filter((a) => a.enclosure === p.id).map((a) => warn.animals.get(a.id)).filter(Boolean)].sort((x, y) => Number(y.level === 'critical') - Number(x.level === 'critical'))[0];
@@ -235,7 +244,7 @@ export function travelRows(session) {
 export function careShopModel(state, enclosureId) {
   const zooNeed = {};
   for (const a of state.animals) zooNeed[NEEDS[a.species].food] = (zooNeed[NEEDS[a.species].food] ?? 0) + NEEDS[a.species].portions;
-  const p = state.placements.find((q) => q.id === enclosureId && q.kind === 'enclosure') ?? null;
+  const p = headOf(state, state.placements.find((q) => q.id === enclosureId && q.kind === 'enclosure') ?? null);
   return {
     coins: state.coins,
     stars: state.stars,

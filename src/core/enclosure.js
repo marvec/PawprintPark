@@ -124,8 +124,8 @@ export function inside(p, x, z, margin = 0) {
   return x >= r.x0 + margin && x < r.x1 - margin && z >= r.z0 + margin && z < r.z1 - margin;
 }
 
-/** The enclosure the point (tiles) is in, or null. */
-export const enclosureAt = (state, x, z) => state.placements.find((p) => p.kind === 'enclosure' && inside(p, x, z)) ?? null;
+/** The enclosure the point (tiles) is in (the joined enclosure's head for a joined part), or null. */
+export const enclosureAt = (state, x, z) => headOf(state, state.placements.find((p) => p.kind === 'enclosure' && inside(p, x, z)) ?? null);
 
 /** The fence's look: new, worn or broken (the approved wear states). */
 export const wearOf = (care, wornBelow = 50) => (care.broken ? 'broken' : care.fence < wornBelow ? 'worn' : 'new');
@@ -136,8 +136,123 @@ export const areaOf = (p) => {
   return r.w * r.d;
 };
 
+// ---- Joined enclosures (PRD §5) -------------------------------------------------------------------------------
+//
+// Two or more enclosures of the same biome that share a side can be joined into one. Each part keeps its own
+// placement (footprint, door, path) and its own equipment (where each piece stands); the save only adds `joined`
+// (the head's id) to every part but the first. The head holds what the parts share: the care, the name and the
+// habitat level, and its id is the enclosure's id for the animals, the alerts and the chores.
+
+/** The shortest shared side (tiles) two enclosures need to be joined. */
+export const JOIN_MIN_SIDE = 4;
+
+const listOf = (s) => (Array.isArray(s) ? s : s.placements);
+
+/** The joined enclosure's head for one of its parts; any other placement is its own head. */
+export function headOf(s, p) {
+  if (!p || p.joined == null) return p;
+  return listOf(s).find((q) => q.id === p.joined) ?? p;
+}
+
+/** The parts of the enclosure `p` belongs to, the head first and then by id; [p] when it isn't joined. */
+export function partsOf(s, p) {
+  const head = headOf(s, p);
+  if (!head) return [];
+  const members = listOf(s).filter((q) => q.joined === head.id && q !== head);
+  return [head, ...members.sort((a, b) => a.id - b.id)];
+}
+
+/** Whether a placement is part of a joined enclosure. */
+export const isJoined = (s, p) => !!p && (p.joined != null || listOf(s).some((q) => q.joined === p.id));
+
+/** The equipment of the whole enclosure, part by part. */
+export const kitOf = (s, p) => partsOf(s, p).flatMap((q) => q.equipment ?? []);
+/** Its ground in tiles: the parts' areas added up. */
+export const groundOf = (s, p) => partsOf(s, p).reduce((n, q) => n + areaOf(q), 0);
+/** Its equipment places: the parts' places added up. */
+export const slotsOf = (s, p) => partsOf(s, p).reduce((n, q) => n + equipmentSlots(q), 0);
+/** Whether it has water of its own (a biome pool or pond in any part, or a pool bought for it). */
+export const poolIn = (s, p) => partsOf(s, p).some(hasPool);
+
+/**
+ * The side two footprints share, in map tiles: the line `x = at` (axis 'x') or `z = at` (axis 'z'), from `from` to
+ * `to` along it. Null when they don't touch along a side (a corner isn't a side).
+ * @returns {null | { axis: 'x' | 'z', at: number, from: number, to: number, length: number }}
+ */
+export function sharedSide(a, b) {
+  const ra = footprintRect(a);
+  const rb = footprintRect(b);
+  const touch = (axis, at, lo0, hi0, lo1, hi1) => {
+    const from = Math.max(lo0, lo1);
+    const to = Math.min(hi0, hi1);
+    return to > from ? { axis, at, from, to, length: to - from } : null;
+  };
+  if (ra.x1 === rb.x0 || rb.x1 === ra.x0) return touch('x', ra.x1 === rb.x0 ? ra.x1 : ra.x0, ra.z0, ra.z1, rb.z0, rb.z1);
+  if (ra.z1 === rb.z0 || rb.z1 === ra.z0) return touch('z', ra.z1 === rb.z0 ? ra.z1 : ra.z0, ra.x0, ra.x1, rb.x0, rb.x1);
+  return null;
+}
+
+/**
+ * Where a part's fence is open to the other parts of its enclosure, in its local tiles: the side (0 front, 1 right
+ * (+x), 2 back, 3 left, as the fence is built) and the span along it (local x for the front and back, local z for
+ * the sides).
+ * @returns {{ side: 0 | 1 | 2 | 3, from: number, to: number }[]}
+ */
+export function openSides(s, p) {
+  if (p.kind !== 'enclosure') return [];
+  const out = [];
+  const f = frameOf(p);
+  for (const q of partsOf(s, p)) {
+    if (q === p) continue;
+    const e = sharedSide(p, q);
+    if (!e) continue;
+    const a = e.axis === 'x' ? f.toLocal(e.at, e.from) : f.toLocal(e.from, e.at);
+    const b = e.axis === 'x' ? f.toLocal(e.at, e.to) : f.toLocal(e.to, e.at);
+    const mx = (a[0] + b[0]) / 2;
+    const mz = (a[1] + b[1]) / 2;
+    const near = (v, t) => Math.abs(v - t) < 0.01;
+    /** @type {0 | 1 | 2 | 3} */
+    const side = near(mz, f.d / 2) ? 0 : near(mx, f.w / 2) ? 1 : near(mz, -f.d / 2) ? 2 : 3;
+    const along = side % 2 === 0 ? [a[0], b[0]] : [a[1], b[1]];
+    out.push({ side, from: Math.min(...along), to: Math.max(...along) });
+  }
+  return out;
+}
+
+/**
+ * Where a poop pile lies in a (joined) enclosure: in which part, its local tiles there and its map tiles. A pile
+ * picks a part by its serial, weighted by the parts' ground, then a spot in it; one part is just `poopSpot`.
+ * @returns {{ part: object, lx: number, lz: number, x: number, z: number }}
+ */
+export function pileAt(s, p, serial) {
+  const parts = partsOf(s, p);
+  let part = parts[0];
+  if (parts.length > 1) {
+    let k = hashString(`pile:${part.id}:${serial}`) % groundOf(s, p);
+    for (const q of parts) {
+      k -= areaOf(q);
+      if (k < 0) {
+        part = q;
+        break;
+      }
+    }
+  }
+  const spot = poopSpot(part, serial);
+  const [x, z] = frameOf(part).toMap(spot.lx, spot.lz);
+  return { part, lx: spot.lx, lz: spot.lz, x, z };
+}
+
+/** The piles lying in one part, with their spots in its local tiles (what the scene draws there). */
+export function pilesIn(s, part) {
+  const head = headOf(s, part);
+  return (head.care?.poop ?? []).map((serial) => ({ serial, ...pileAt(s, head, serial) })).filter((q) => q.part === part).map(({ serial, lx, lz }) => ({ serial, lx, lz }));
+}
+
 /** Brings an enclosure's care up to the current shape (saves from before milestone 5 counted poop and portions). */
 export function normalizeCare(p) {
+  if (!Array.isArray(p.equipment)) p.equipment = [...STARTING_EQUIPMENT];
+  // A joined part keeps only its equipment; the head holds the care.
+  if (p.joined != null) return p;
   const c = p.care ?? {};
   const base = newCare();
   const care = { ...base, ...c };
@@ -145,7 +260,6 @@ export function normalizeCare(p) {
   if (typeof c.feeder === 'number') care.feeder = {};
   care.nextPile = Math.max(care.nextPile ?? 1, ...care.poop.map((s) => s + 1), 1);
   p.care = care;
-  if (!Array.isArray(p.equipment)) p.equipment = [...STARTING_EQUIPMENT];
   if (typeof p.upgrade !== 'number') p.upgrade = 0;
   return p;
 }

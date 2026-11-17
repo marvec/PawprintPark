@@ -30,6 +30,7 @@ const VIEWS = {
   'fence-wear': 'focus=wear',
   upgrades: 'focus=upgrades&zoom=1.3',
   equipment: 'focus=equipment',
+  joined: 'focus=joined',
   keeper: 'focus=keeper',
   dawn: 'focus=biomes&time=dawn',
   dusk: 'focus=biomes&time=dusk',

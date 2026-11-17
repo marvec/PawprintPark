@@ -181,7 +181,8 @@ export function enclosureScreen(ctx, e) {
     title: placeName(ctx, e.place),
     cls: 'side enclosure',
     icon: icon('fence'),
-    body: `<h4>${ctx.t('enclosure.residents')}</h4>${residents}
+    body: `<p class="hint">${e.parts.length > 1 ? ctx.t('enclosure.joined', { count: e.parts.length, sizes: e.parts.map((q) => ctx.t(`size.${q.size}`)).join(' + '), area: num(ctx, e.area) }) : ctx.t('enclosure.area', { area: num(ctx, e.area) })}</p>
+    <h4>${ctx.t('enclosure.residents')}</h4>${residents}
     <h4>${ctx.t('enclosure.care')}</h4>
     <div class="stat-bars">
       ${bar(ctx.t('enclosure.cleanliness'), c.cleanliness, 'broom')}

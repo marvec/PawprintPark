@@ -9,7 +9,7 @@
 import { CARE, NEEDS } from '../data/animals.js';
 import { canMedicate, medicate } from './illness.js';
 import { dailyNeed, feederCount, feederStatus, freshness } from './care.js';
-import { enclosureAt, equipmentLayout, frameOf, isHouse, poopSpot } from './enclosure.js';
+import { enclosureAt, equipmentLayout, frameOf, isHouse, partsOf, pileAt } from './enclosure.js';
 import { footprintRect } from './paths.js';
 import { residentsOf } from './needs.js';
 import { MINUTES_PER_HOUR } from './time.js';
@@ -50,13 +50,16 @@ function fenceDistance(p, x, z) {
   return Math.hypot(dx, dz);
 }
 
-/** Map position (tiles) of the first piece of equipment of a kind. */
-export function equipmentAt(p, id) {
-  const e = equipmentLayout(p).filter((q) => q.id === id);
-  const f = frameOf(p);
-  return e.map((q) => {
-    const [x, z] = f.toMap(q.lx, q.lz);
-    return { x, z };
+/** Map positions (tiles) of every piece of equipment of a kind, in all the enclosure's parts. */
+export function equipmentAt(state, p, id) {
+  return partsOf(state, p).flatMap((part) => {
+    const f = frameOf(part);
+    return equipmentLayout(part)
+      .filter((q) => q.id === id)
+      .map((q) => {
+        const [x, z] = f.toMap(q.lx, q.lz);
+        return { x, z };
+      });
   });
 }
 
@@ -68,7 +71,7 @@ export function feederWants(state, p, minute) {
 
 /** Whether the feeders have room for more of some food the residents eat. */
 export function feederRoom(state, p) {
-  return Object.entries(dailyNeed(state, p)).some(([food, n]) => (p.care.feeder[food] ?? 0) < n * CARE.feederDays * feederCount(p));
+  return Object.entries(dailyNeed(state, p)).some(([food, n]) => (p.care.feeder[food] ?? 0) < n * CARE.feederDays * feederCount(state, p));
 }
 
 /** Every chore the keeper could do from where they stand, most urgent first. */
@@ -77,21 +80,21 @@ export function choresNear(state, keeper, minute) {
   const out = [];
   const here = enclosureAt(state, keeper.x, keeper.z);
   for (const p of state.placements) {
-    if (p.kind !== 'enclosure') continue;
+    if (p.kind !== 'enclosure' || p.joined != null) continue;
     const care = p.care;
     const inHere = here === p;
-    // Repairs work from either side of the fence.
-    if ((care.broken || care.fence < 70) && fenceDistance(p, keeper.x, keeper.z) <= REACH) {
+    // Repairs work from either side of the fence (any part's).
+    if ((care.broken || care.fence < 70) && Math.min(...partsOf(state, p).map((q) => fenceDistance(q, keeper.x, keeper.z))) <= REACH) {
       out.push({ kind: 'repair', enclosure: p.id, x: keeper.x, z: keeper.z, ok: true });
     }
     // Treats for dangerous animals go through the chute, from outside too.
-    const chute = equipmentAt(p, 'chute').find((c) => dist(keeper, c.x, c.z) <= REACH + 0.5);
+    const chute = equipmentAt(state, p, 'chute').find((c) => dist(keeper, c.x, c.z) <= REACH + 0.5);
     if (!inHere && !chute) continue;
     const residents = residentsOf(state, p.id);
     const house = isHouse(p);
     if (inHere) {
       // In a house the feeding and water bowls are at the tanks; anywhere inside will do.
-      const feeders = equipmentAt(p, 'feeder');
+      const feeders = equipmentAt(state, p, 'feeder');
       const feeder = house ? { x: keeper.x, z: keeper.z } : feeders.find((f) => dist(keeper, f.x, f.z) <= REACH);
       if (feeder && residents.length && feederRoom(state, p)) {
         // Below today's need it's a real chore; above it, filling more is possible but overfeeds (PRD §6.4).
@@ -101,15 +104,13 @@ export function choresNear(state, keeper, minute) {
         const extra = !feederWants(state, p, minute);
         out.push({ kind: 'feed', enclosure: p.id, x: feeder.x, z: feeder.z, ok: !all, reason: all ? 'no-food' : undefined, extra });
       }
-      const waters = equipmentAt(p, 'water');
+      const waters = equipmentAt(state, p, 'water');
       const water = house ? { x: keeper.x, z: keeper.z } : waters.find((w) => dist(keeper, w.x, w.z) <= REACH);
       if (water && (care.water < 90 || care.waterQuality < 80)) out.push({ kind: 'water', enclosure: p.id, x: water.x, z: water.z, ok: true });
       // The nearest poop pile in reach.
-      const f = frameOf(p);
       let best = null;
       for (const serial of care.poop) {
-        const s = poopSpot(p, serial);
-        const [x, z] = f.toMap(s.lx, s.lz);
+        const { x, z } = pileAt(state, p, serial);
         const d = dist(keeper, x, z);
         if (d <= REACH && (!best || d < best.d)) best = { serial, x, z, d };
       }
@@ -174,7 +175,7 @@ export function doChore(state, c, minute) {
       const added = {};
       const short = [];
       for (const [food, n] of Object.entries(need)) {
-        const cap = n * CARE.feederDays * feederCount(p);
+        const cap = n * CARE.feederDays * feederCount(state, p);
         const have = care.feeder[food] ?? 0;
         const want = Math.max(0, Math.min(have < n ? n : have + n, cap) - have);
         const take = Math.min(want, state.store.food[food] ?? 0);

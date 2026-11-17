@@ -92,10 +92,26 @@ export function buildScreen(ctx, m) {
     const bar = `<div class="build-bar" role="toolbar"><div class="build-item"><b>${ctx.t('shop.land.plot')}</b><small>${ctx.t('build.landHint')}</small></div>${btn(ctx.t('build.done'), { icon: 'check', act: 'done', cls: 'primary', key: 'escape' })}</div>`;
     return `${banner}${bar}`;
   }
+  if (m.mode === 'join') {
+    // Joining (PRD §5): pick the neighbour; it shows green when it can join, red with the reason when not.
+    const ok = !!m.check?.ok;
+    const tag = m.target
+      ? `<div class="ghost-tag ${ok ? 'ok' : 'bad'}" data-anchor="join">${icon(ok ? 'check' : 'close', { size: 16 })}${ok ? ctx.t('build.joinValid') : reasonText(ctx, m.check?.reason ?? 'apart')}</div>`
+      : '';
+    const bar = `<div class="build-bar" role="toolbar">
+      <div class="build-item"><b>${ctx.t('build.joining')}</b><small>${m.target ? `${placeName(ctx, m.place)} + ${placeName(ctx, m.target)}` : ctx.t('build.joinHint')}</small></div>
+      ${btn(ctx.t('build.joinNext'), { icon: 'next', key: 'j', act: 'join-next', disabled: !m.candidates })}
+      ${btn(ctx.t('ui.cancel'), { icon: 'close', act: 'cancel', key: 'escape' })}
+      ${btn(ctx.t('build.join'), { icon: 'check', cls: 'primary', disabled: !ok, key: 'enter', act: 'join-confirm' })}
+    </div>`;
+    return `${banner}${tag}${bar}`;
+  }
   if (m.mode === 'select') {
     const bar = `<div class="build-bar" role="toolbar">
       <div class="build-item"><b>${placeName(ctx, m.place)}</b><small>${ctx.t('build.selected')}</small></div>
       ${m.canSell ? btn(ctx.t('enclosure.details'), { icon: 'info', key: 'i', act: 'details' }) : ''}
+      ${m.canJoin ? btn(ctx.t('build.join'), { icon: 'plus', key: 'j', act: 'join' }) : ''}
+      ${m.joined ? btn(ctx.t('build.split'), { icon: 'minus', key: 'u', act: 'split' }) : ''}
       ${btn(ctx.t('build.rotate'), { icon: 'rotate', key: 'r', act: 'rotate', disabled: !m.canMove })}
       ${btn(ctx.t('build.move'), { icon: 'move', key: 'm', act: 'move', disabled: !m.canMove })}
       ${btn(ctx.t('build.sell'), { icon: 'sell', key: 'x', act: 'sell', cls: 'bad', disabled: !m.canSell })}

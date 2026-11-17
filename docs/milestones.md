@@ -10,6 +10,7 @@ below, and each ends by stopping so it can be reviewed before the next one start
 | 3 | **Mockup: HUD and UI** | review stop |
 | 4 | Playable world: keeper, camera, input, build mode, autosave | code |
 | 5 | Animals and care (PRD §5, §6) | code |
+| 5b | Joining enclosures (PRD §5), the rest of milestone 5 | code |
 | 6 | Economy, progression, shop, tutorial (PRD §11, §12, §15.1) | code |
 | 7 | **Mockup: people and buildings** (visitors, staff, facilities, landmarks, holidays) | review stop |
 | 8 | Staff and visitors (PRD §9, §10, §11.9) | code |
@@ -247,6 +248,55 @@ Done when:
 - screenshots show a hungry animal with its alert, a chore in progress, poop and a dirty enclosure, a sick animal,
   a baby, and the details panel;
 - the milestone-5 checklist lines are ticked;
+- the work is committed and develop is fast-forwarded;
+- you have stopped.
+```
+
+### Milestone 5b: Joining enclosures (follow-up)
+
+The one milestone-5 checklist line left open: joining adjacent enclosures (PRD §5). Run it before milestone 6.
+
+```
+Milestone 5b of 12 for Pawprint Park v1: joining enclosures, the last part of milestone 5.
+
+Follow "Rules for every milestone" in docs/milestones.md; work on feature/v1-m05b-joining.
+
+Implement PRD §5 "Joining": two enclosures of the same biome that share a side can be joined into one, and split
+again. This is how enclosures grow past XL. Read the milestone-5 decisions and Problems in docs/v1-checklist.md and
+the animal model in CLAUDE.md first.
+
+Core first (src/core/, deterministic, tested under bun test):
+- the save stores only the decision (which placements are joined), never derived shapes; old saves load unchanged;
+- each placement keeps its own footprint, so paths and build rules stay as they are; check whether two
+  footprints can actually share a side under `canPlace`, and if they can't, make it possible without breaking the
+  path rules;
+- joining needs the same biome and a shared side (decide how long a shared side must be); houses and the aviary
+  are a sensible default to leave out;
+- a joined enclosure is one enclosure for everything else: its animals, equipment (slots add up), cleanliness,
+  poop, water, fence condition, feeder and habitat level are shared, and every need uses its combined area (so
+  space, overcrowding, alerts, chores and the panel all see one enclosure); pick and log how differing habitat
+  levels, care values and names merge;
+- splitting puts things back: decide where animals, equipment and poop go, and refuse a split that would leave a
+  part without what every enclosure needs (a feeder and a water point) or animals without a place;
+- moving or selling a joined part: refuse it with a reason, or split first; keep "every placement keeps its path";
+- the keeper walks across the joined enclosure: the shared fence tiles open up.
+
+Then the scene and UI:
+- the fence between the joined parts comes down (PRD §5) and the ground reads as one enclosure; animals wander the
+  whole of it. The M2 review approved joining as how enclosures grow, so this is a change to the approved fences,
+  not a new look: add a joined pair to the world mockup (`focus=joined`) as its proof and log it for review;
+- in build mode, picking an enclosure offers "Join" (then pick the neighbour, which shows as valid or not, like the
+  ghost) and, for a joined one, "Split"; by keyboard, mouse and touch; text through the strings table;
+- the enclosure panel shows the joined enclosure as one (its parts and combined area).
+
+Done when:
+- core tests cover joining, splitting, refusals, shared care and needs on the combined area, and saves;
+- `bun test` passes and `bun run build` succeeds;
+- screenshots in docs/game/m05/ (`bun scripts/game-shots.js --set=m05`, add the shots) show two enclosures before
+  and after joining, the build bar offering Join and Split, and animals in the joined enclosure;
+- the checklist line "Adjacent enclosures of the same biome can be joined into one (and split again)" is ticked and
+  its entry under Problems is resolved; new choices are under "Decisions to review";
+- CLAUDE.md, src/debug.js (e.g. `__pawprint.join(a, b)`, `.split(id)`) and the tests are updated in the same commit;
 - the work is committed and develop is fast-forwarded;
 - you have stopped.
 ```

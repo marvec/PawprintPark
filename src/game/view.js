@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { lifeStage } from '../core/animals.js';
 import { activityOf } from '../core/behaviour.js';
-import { equipmentLayout, frameOf, isHouse, poolOf, wearOf } from '../core/enclosure.js';
+import { areaOf, equipmentLayout, frameOf, groundOf, headOf, isHouse, kitOf, openSides, partsOf, pilesIn, poolOf, wearOf } from '../core/enclosure.js';
 import { footprintRect } from '../core/paths.js';
 import { hashString } from '../core/rng.js';
 import { CARE, NEEDS } from '../data/animals.js';
@@ -27,13 +27,26 @@ export const stageScale = (stage) => (stage === 'juvenile' ? 0.75 : 1);
 
 /**
  * One enclosure as the world scene draws it: its fence wear, dirt, equipment, level and care, with the animals living
- * in it.
+ * in it. A part of a joined enclosure is drawn with the shared care and level, its own equipment and the piles that
+ * lie in it, and no fence where it meets the other parts.
  */
 export function sceneLook(state, p) {
   if (p.kind !== 'enclosure') return p;
   const minute = state.clock.minute;
-  const residents = state.animals.filter((a) => a.enclosure === p.id).map((a) => ({ species: a.species, sex: a.sex, age: modelAge(lifeStage(a, minute)), id: a.id, seed: a.seed }));
-  return { ...p, residents, wear: wearOf(p.care, CARE.fenceWornBelow), dirty: true, upgrade: p.upgrade ?? 0, equipment: p.equipment };
+  const head = headOf(state, p);
+  const residents = head === p ? state.animals.filter((a) => a.enclosure === p.id).map((a) => ({ species: a.species, sex: a.sex, age: modelAge(lifeStage(a, minute)), id: a.id, seed: a.seed })) : [];
+  const joined = partsOf(state, p).length > 1;
+  return {
+    ...p,
+    care: head.care,
+    residents,
+    wear: wearOf(head.care, CARE.fenceWornBelow),
+    dirty: true,
+    upgrade: head.upgrade ?? 0,
+    equipment: p.equipment,
+    open: openSides(state, p),
+    ...(joined ? { piles: pilesIn(state, p) } : {}),
+  };
 }
 
 /** Placements as the world scene draws them. */
@@ -45,11 +58,17 @@ export const sceneLooks = (state) => state.placements.map((p) => sceneLook(state
  */
 export function lookKey(state, p) {
   if (p.kind !== 'enclosure') return '';
-  const c = p.care;
+  const c = headOf(state, p).care;
   const fed = Object.values(c.feeder).some((n) => n > 0);
   const residents = isHouse(p) || p.biome === 'aviary' ? state.animals.filter((a) => a.enclosure === p.id).map((a) => `${a.species}${modelAge(lifeStage(a, state.clock.minute))}`).join(',') : '';
-  return [wearOf(c, CARE.fenceWornBelow), Math.round(c.cleanliness / 10), c.poop.join('.'), fed, Math.round(c.water / 25), Math.round(c.waterQuality / 25), p.equipment.join('.'), p.upgrade, residents].join('|');
+  return [wearOf(c, CARE.fenceWornBelow), Math.round(c.cleanliness / 10), c.poop.join('.'), fed, Math.round(c.water / 25), Math.round(c.waterQuality / 25), p.equipment.join('.'), headOf(state, p).upgrade, residents].join('|');
 }
+
+/** Whether a map point (tiles) lies in a placement frame. */
+const insideFrame = (f, x, z) => {
+  const [lx, lz] = f.toLocal(x, z);
+  return Math.abs(lx) <= f.w / 2 && Math.abs(lz) <= f.d / 2;
+};
 
 const GHOST_OK = 0x4cc76a;
 const GHOST_BAD = 0xe2513c;
@@ -97,7 +116,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
   overlay.name = 'overlay';
   scene.add(overlay);
   /** Named overlay parts, each a group of meshes; cleared one by one. */
-  const parts = { ghost: null, selected: null, plots: null };
+  const parts = { ghost: null, selected: null, plots: null, join: null };
   /** World positions of anchors for the DOM layer. */
   const anchors = {};
 
@@ -197,10 +216,15 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     for (const a of [...animals.values()]) if (!live.has(a.id)) dropAnimal(a);
   }
 
-  /** Where an animal appears: where it was, its spot from the enclosure builder, or the enclosure's middle. */
+  /**
+   * Where an animal appears: where it was, its spot from the enclosure builder, or the enclosure's middle. In a
+   * joined enclosure, anywhere in any of its parts.
+   */
   function spawnSpot(a, at) {
     const e = world.enclosures.find((q) => q.placement.id === a.enclosure);
     if (at && e && !isHouse(e.placement) && e.placement.biome !== 'aviary') return at;
+    const head = state.placements.find((q) => q.id === a.enclosure);
+    if (head && partsOf(state, head).length > 1) return { ...wanderPoint(head, `${a.seed}:spawn`), yaw: ((a.seed % 628) / 100) - Math.PI, fixed: null };
     const i = (e?.placement.residents ?? []).findIndex((r) => r.id === a.id);
     const spot = e?.spots[i];
     if (spot) return { x: spot.x, z: spot.z, yaw: spot.yaw, fixed: isHouse(e.placement) || e.placement.biome === 'aviary' ? spot : null };
@@ -209,8 +233,23 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     return { x: f.cx * TILE, z: f.cz * TILE, yaw: 0, fixed: null };
   }
 
-  /** A point inside an enclosure (metres) for wandering, from a hash: clear of the fence and the pool. */
-  function wanderPoint(p, seed) {
+  /** The part of a (joined) enclosure a hash picks, weighted by the parts' ground. */
+  function partFor(p, h) {
+    const parts = partsOf(state, p);
+    let k = h % groundOf(state, p);
+    for (const q of parts) {
+      k -= areaOf(q);
+      if (k < 0) return q;
+    }
+    return parts[0];
+  }
+
+  /**
+   * A point inside an enclosure (metres) for wandering, from a hash: clear of the fence and the pool, in any part of
+   * a joined enclosure.
+   */
+  function wanderPoint(head, seed) {
+    const p = partFor(head, hashString(`${seed}:part`));
     const f = frameOf(p);
     const pool = poolOf(p);
     for (let i = 0; i < 6; i++) {
@@ -224,10 +263,14 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     return { x: f.cx * TILE, z: f.cz * TILE };
   }
 
-  /** The map position (metres) of a piece of equipment, beside it rather than on it, a little apart per animal. */
-  function besideEquipment(p, id, k) {
-    const e = equipmentLayout(p).find((q) => q.id === id);
-    if (!e) return null;
+  /**
+   * The map position (metres) of a piece of equipment, beside it rather than on it, a little apart per animal. In a
+   * joined enclosure each animal goes to one of the parts' feeders (or water points, or toys).
+   */
+  function besideEquipment(head, id, k) {
+    const all = partsOf(state, head).flatMap((part) => equipmentLayout(part).filter((q) => q.id === id).map((e) => ({ part, e })));
+    if (!all.length) return null;
+    const { part: p, e } = all[k % all.length];
     const f = frameOf(p);
     const ang = (k % 5) * 1.1 + 0.4;
     const [x, z] = f.toMap(e.lx + Math.cos(ang) * 0.75, e.lz + Math.abs(Math.sin(ang)) * 0.75 + 0.35);
@@ -242,7 +285,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       const p = live && state.placements.find((q) => q.id === live.enclosure);
       if (!live || !p) continue;
       const slot = Math.floor(minute / 15);
-      const kit = p.equipment ?? [];
+      const kit = kitOf(state, p);
       if (slot !== a.slot || a.careSeen !== session.careRev) {
         a.careSeen = session.careRev;
         a.slot = slot;
@@ -264,7 +307,8 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
           a.beat = beat;
           const h = hashString(`${a.id}:${beat}`);
           const base = a.act.at === 'toy' ? besideEquipment(p, 'toy', a.id) : { x: a.x, z: a.z };
-          const f = frameOf(p);
+          // Dashes stay inside the part the animal is in.
+          const f = frameOf(partsOf(state, p).find((q) => insideFrame(frameOf(q), base.x / TILE, base.z / TILE)) ?? p);
           const [lx, lz] = f.toLocal((base.x + (((h % 100) / 100) - 0.5) * 5) / TILE, (base.z + ((((h >>> 8) % 100) / 100) - 0.5) * 5) / TILE);
           const cx = Math.max(-f.w / 2 + 1, Math.min(f.w / 2 - 1, lx));
           const cz = Math.max(-f.d / 2 + 1, Math.min(f.d / 2 - 1, lz));
@@ -361,13 +405,33 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     anchors.ghost = s.top;
   }
 
+  /** Highlights the selected placement: every part of a joined enclosure. */
   function setSelected(p) {
     clearPart('selected');
     if (!p) return;
-    const s = slab(footprintRect(p), SELECTED, { height: 2.4, opacity: 0.4 });
-    parts.selected = s.group;
-    overlay.add(s.group);
-    anchors.selected = s.top;
+    const g = new THREE.Group();
+    const list = p.kind === 'enclosure' ? partsOf(state, p) : [p];
+    for (const q of list) {
+      const s = slab(footprintRect(q), SELECTED, { height: 2.4, opacity: 0.4 });
+      g.add(s.group);
+      if (q === p) anchors.selected = s.top;
+    }
+    parts.selected = g;
+    overlay.add(g);
+  }
+
+  /** In build mode's Join: the neighbour the pointer is on, green when it can join and red when not (or nothing). */
+  function setJoinTarget(p, ok) {
+    clearPart('join');
+    if (!p) return;
+    const g = new THREE.Group();
+    for (const q of partsOf(state, p)) {
+      const s = slab(footprintRect(q), ok ? GHOST_OK : GHOST_BAD);
+      g.add(s.group);
+      if (q === p) anchors.join = s.top;
+    }
+    parts.join = g;
+    overlay.add(g);
   }
 
   /** Outlines the plots for sale, following the ground. */
@@ -465,11 +529,12 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       return a.group.position.clone().add(new THREE.Vector3(0, a.height * stageScale(a.stage) + 0.5, 0));
     }
     if (name.startsWith('enclosure:')) {
-      const p = state.placements.find((q) => q.id === Number(name.slice(10)));
+      const p = headOf(state, state.placements.find((q) => q.id === Number(name.slice(10))));
       if (!p) return null;
-      const f = frameOf(p);
-      const x = f.cx * TILE;
-      const z = f.cz * TILE;
+      // Over the middle of all its parts.
+      const list = partsOf(state, p);
+      const x = (list.reduce((s, q) => s + frameOf(q).cx * areaOf(q), 0) / groundOf(state, p)) * TILE;
+      const z = (list.reduce((s, q) => s + frameOf(q).cz * areaOf(q), 0) / groundOf(state, p)) * TILE;
       return new THREE.Vector3(x, groundY(map, x, z) + (isHouse(p) ? 7 : p.biome === 'aviary' ? 11 : 4), z);
     }
     return anchors[name] ?? null;
@@ -509,6 +574,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     update,
     setGhost,
     setSelected,
+    setJoinTarget,
     setPlots,
     anchorAt,
     /** Rebuilds everything for another quality tier. */

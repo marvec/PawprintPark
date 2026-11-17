@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
-import { enclosureCost } from '../src/core/build.js';
+import { enclosureCost, placeItem } from '../src/core/build.js';
 import { generateMap } from '../src/core/map.js';
 import { createSession } from '../src/core/session.js';
 import { createWorld } from '../src/core/state.js';
@@ -45,6 +45,10 @@ function renderAll(t, { long = false, touch = false } = {}) {
     ...['path', 'stars', 'cut-off', 'no-path'].map((reason) => buildScreen(ctx, { mode: 'place', item: { biome: 'coast', size: 'S' }, cost: enclosureCost(state, 'S'), check: { ok: false, reason } })),
     buildScreen(ctx, { mode: 'move', place: pen, check: { ok: true } }),
     buildScreen(ctx, { mode: 'select', place: pen, canMove: true, canSell: true }),
+    buildScreen(ctx, { mode: 'select', place: pen, canMove: false, canSell: true, canJoin: true, joined: true }),
+    buildScreen(ctx, { mode: 'join', place: pen, target: null, check: null, candidates: false }),
+    buildScreen(ctx, { mode: 'join', place: pen, target: pen, check: { ok: true }, candidates: true }),
+    ...['joined', 'same', 'biome', 'house', 'apart', 'mix', 'not-joined', 'no-feeder', 'crowded'].map((reason) => buildScreen(ctx, { mode: 'join', place: pen, target: pen, check: { ok: false, reason }, candidates: true })),
     buildScreen(ctx, { mode: 'plots' }),
     sellDialog(ctx, { place: pen, refund: 150 }),
     sellDialog(ctx, { place: pen, refund: 150, reason: 'occupied' }),
@@ -248,6 +252,12 @@ describe('care screens (milestone 5)', async () => {
     const out = [care.alertsScreen(ctx, model.alertRows(ctx, session)), care.alertsScreen(ctx, [])];
     for (const id of [sheep.id, ram.id, lamb.id]) for (const tab of ['overview', 'care', 'about']) out.push(care.animalScreen(ctx, model.animalModel(ctx, session, id), tab));
     out.push(care.enclosureScreen(ctx, model.enclosureModel(ctx, session, pen)));
+    // A joined enclosure: a Farmyard S built against the sheep's, joined to it.
+    st.stars = 999;
+    st.coins += 1000;
+    const next = placeItem(st, map, { kind: 'enclosure', size: 'S', biome: 'farmyard' }, { x: 108, z: 216, rot: 1 }).placement;
+    expect(session.join(pen, next.id).ok).toBe(true);
+    out.push(care.enclosureScreen(ctx, model.enclosureModel(ctx, session, next.id)));
     out.push(care.travelScreen(ctx, model.travelRows(session)), care.travelBanner(ctx, { place: { biome: 'farmyard', n: 1 }, seconds: 3 }));
     out.push(care.chorePrompt(ctx, { ok: true, label: 'x', reason: '', icon: 'food' }), care.choreRing(ctx, { progress: 0.5, chore: { icon: 'food' } }));
     out.push(care.animalNameScreen(ctx, { variant: 'baby', value: 'Pip', max: 20, species: 'domestic-sheep', mother: 'Daisy' }));
@@ -271,6 +281,34 @@ describe('care screens (milestone 5)', async () => {
       expect(html).not.toContain('undefined');
       expect(html).not.toContain('NaN');
     }
+  });
+
+  test('build mode offers Join and Split; the panel shows a joined enclosure as one', () => {
+    const session = createSession(createWorld({ seed: 7 }), { map });
+    const st = session.state;
+    const { t } = strict();
+    const ctx = { t, long: false, layout: 'desktop', touch: false, data: null };
+    const pen = st.animals[0].enclosure;
+    const place = model.placeOf(st, pen);
+    const select = buildScreen(ctx, { mode: 'select', place, canMove: true, canSell: true, canJoin: true, joined: false });
+    expect(select).toContain('data-act="join"');
+    expect(select).not.toContain('data-act="split"');
+    st.stars = 999;
+    const next = placeItem(st, map, { kind: 'enclosure', size: 'S', biome: 'farmyard' }, { x: 108, z: 216, rot: 1 }).placement;
+    const valid = buildScreen(ctx, { mode: 'join', place, target: model.placeOf(st, next.id), check: session.checkJoin(pen, next.id), candidates: true });
+    expect(valid).toContain('Can join');
+    expect(valid).not.toMatch(/data-act="join-confirm"[^>]*disabled/);
+    const refused = buildScreen(ctx, { mode: 'join', place, target: place, check: { ok: false, reason: 'biome' }, candidates: true });
+    expect(refused).toContain('Only the same biome can be joined');
+    expect(refused).toMatch(/data-act="join-confirm"[^>]*disabled|disabled[^>]*data-act="join-confirm"/);
+    session.join(pen, next.id);
+    const joined = buildScreen(ctx, { mode: 'select', place, canMove: false, canSell: true, canJoin: true, joined: true });
+    expect(joined).toContain('data-act="split"');
+    const m = model.enclosureModel(ctx, session, next.id);
+    expect(m).toMatchObject({ id: pen, area: 288, slots: 8, parts: [{ id: pen, size: 'S' }, { id: next.id, size: 'S' }] });
+    expect(care.enclosureScreen(ctx, m)).toContain('Joined from 2 enclosures (Small + Small) · 288 m²');
+    expect(model.travelRows(session).some((r) => r.id === next.id)).toBe(false);
+    expect(model.placeOf(st, next.id)).toEqual(place);
   });
 
   test('the details panel shows the name, species, age, stage, the four stats and what drives happiness', () => {

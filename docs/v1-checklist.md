@@ -10,6 +10,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 |---|---|---|---|
 | 2 | World: terrain, enclosures, props, keeper, weather | approved | Approved 2026-11-08. Page `/mockups/world/`; screenshots and per-tier costs in [mockups/world/](mockups/world/README.md). Review: camera, fences, wear, levels, snow, night, locked land and buildings fine. Changed after review: no lamp at a gate or against a fence; the keeper is 1.8 m; the ground no longer flickers from far away; enclosures grow by joining (PRD §5). |
 | 3 | HUD and UI | approved | Approved 2026-11-09. Page `/mockups/ui/`; screens, URL params and screenshots in [mockups/ui/](mockups/ui/README.md). Review: everything looks good; no changes. |
+| 5b | World: a joined enclosure | awaiting review | Page `/mockups/world/?focus=joined`; `docs/mockups/world/joined-{high,low}.jpg`. Not a new look: the approved fences and ground, with the fence between two joined parts taken down (PRD §5, the M2 review's "enclosures grow by joining"). In the game: `docs/game/m05/joined-*.jpg`. |
 | 7 | People and buildings | awaiting review | |
 
 ---
@@ -76,7 +77,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 |---|---|---|---|
 | [x] | Enclosure sizes S (6×6), M (10×10), L (14×14), XL (20×20) | 1 | `src/data/world.js` `ENCLOSURE_SIZES`; `paths.test.js › automatic paths › a new enclosure gets a route…` (M footprint) |
 | [ ] | Enclosures are bought with stars as biome + size, then placed and rotated | 6 | |
-| [ ] | Adjacent enclosures of the same biome can be joined into one (and split again) | 5 | Not done in M5: see Problems (proposed for M6) |
+| [x] | Adjacent enclosures of the same biome can be joined into one (and split again) | 5 | Milestone 5b. `joining.test.js` (which can join, one enclosure for care, needs, chores and the keeper, splitting, refusals, saves); `worldScene.test.js › enclosures › a joined enclosure has no fence where its parts meet…`; `gameUi.test.js › care screens › build mode offers Join and Split…`; `docs/game/m05/join-select-*.jpg`, `join-pick-*.jpg`, `joined-*.jpg`, `joined-animals-*.jpg`, `joined-panel-*.jpg`; `docs/mockups/world/joined-{high,low}.jpg`; `__pawprint.join(a, b)`, `.split(id)` |
 | [x] | The 8 v1 biomes, each drawn distinctly | 2 | `docs/mockups/world/biome-*-{high,low}.jpg`; `worldScene.test.js › enclosures › every v1 biome builds, with a spot for each resident` |
 | [x] | The Reptile & Amphibian House is a building with indoor tanks | 5 | Built in M2 (`worldScene.test.js › enclosures › every v1 biome builds…`); its fixed 28 °C indoors: `care.test.js › needs… › temperature…`; no extra equipment (`care.reason.house`) |
 | [x] | Every enclosure has a feeder and a water point; more can be installed | 5 | `care.test.js › enclosures… › every enclosure has a feeder and a water point; more equipment fits up to its slots`; `docs/game/m05/enclosure-desktop.jpg` |
@@ -429,7 +430,7 @@ The milestone 4 decisions below are open for review.
   almost edge-on). Where the edge dips below (a river leaving the map) the wall stays.
 
 
-The milestone 5 decisions below are open for review.
+The milestone 5 decisions below were approved on 2026-11-17.
 
 - **Species numbers** (M5): `src/data/animals.js` holds each v1 species' space, group size, comfort temperature,
   drink or swim, food and portions, enrichment, lifespan, maturity, gestation, litter and contact, written from
@@ -492,6 +493,48 @@ The milestone 5 decisions below are open for review.
   chance a day; the mother rests a week after a birth. The player names the first baby of a litter; the others keep
   their suggested names.
 
+The milestone 5b decisions below await review.
+
+- **What is stored** (M5b): only the decision. Every part but the first carries `joined` (the first part's id). The
+  first part, the head, holds the shared care, name and habitat level, and its id is the joined enclosure's id for the
+  animals, alerts, chores and panels. Each part keeps its own footprint, door, path and equipment (where each piece
+  stands). Saves from before load unchanged; a part whose head is missing stands on its own again.
+- **Which enclosures join** (M5b): the same biome; any part of one sharing at least 4 tiles of a side with any part
+  of the other (a corner doesn't count; an S has 6); not the Reptile House or the Aviary (their walls and nets are
+  buildings); and no animals that must never live together (a predator and another species). Joining is free. Three
+  or more join one at a time, which is how enclosures grow past XL.
+- **The path rules** (M5b): unchanged. Two footprints can already be built side by side (`canPlace` only refuses
+  overlaps and path tiles), and each part keeps its own door and route. Joined parts can't move or be sold
+  (`build.reason.joined`: split it first); moving one would have to move or break the other.
+- **Merging** (M5b): the first enclosure picked leads (its id and name; the other's name if it had none).
+  Cleanliness, water and water quality are averaged by ground; the fence is as good as the weaker one, and broken if
+  either is; the feeders' food adds up (the older food's time counts); the poop piles move over and scatter over the
+  whole ground (a pile picks its part from its number, weighted by area). The habitat level is the bigger
+  enclosure's (equal ground: the first picked), so joining a small new pen to an upgraded one doesn't lose the
+  upgrade. The other's animals move in.
+- **One enclosure** (M5b): needs use the whole ground (space, overcrowding), the equipment of every part (enrichment,
+  heaters and coolers, pools), and its places add up. New equipment goes into the first part with a free place. An
+  upgrade costs 1×, 2× or 4× the parts' prices added up. The feeders, water points and piles of every part are in
+  reach for chores. The keeper walks across: the shared fence's tiles open up, except the corners where the outer
+  fence still runs.
+- **Splitting** (M5b): Split takes the joined enclosure apart into all its parts (not one part off; joining again is
+  quick). Each part keeps its own equipment and gets the shared cleanliness, water and fence and the habitat level;
+  the piles stay where they lie; the food divides by feeders; the head keeps the name. The animals stay in the first
+  part when they fit its ground; otherwise each species moves as one group, the roomiest first, to the part with the
+  most room left. A split is refused when a part has no feeder or water point of its own, or a species fits nowhere.
+  Every part keeping the level means a small pen joined to an upgraded one and split again gains its level cheaply
+  (at most 2,100 Z for an S); not guarded against.
+- **The look** (M5b): the fence comes down along the shared side; where a fence runs into the opening it goes on to
+  the edge to meet the neighbour's, so there's no gap at the seam; the trampled edge of a level-0 ground stops there.
+  Each part keeps its own ground pattern. Animals spawn and wander over every part and use every part's feeders,
+  water points and toys. The selection highlights every part. Proof: the world mockup's `focus=joined` (above).
+- **Controls** (M5b): picking an enclosure in build mode offers Join (J) and, for a joined one, Split (U). Join picks
+  the first neighbour that can join; J (or Next) steps through the neighbours, each green with "Can join" or red with
+  the reason; Enter or the Join button joins. A mouse points at the neighbour and clicks to join; a tap picks it and
+  the Join button confirms. Rotate and Move are disabled for a joined part; Sell explains why it can't.
+- **The enclosure panel** (M5b): a line under the title gives the ground in m², and for a joined enclosure its parts
+  ("Joined from 2 enclosures (Small + Small) · 288 m²").
+
 ## Problems
 
 - **Trees are never culled** (M2): each tree part is one instanced mesh over the whole map, so every tree is
@@ -500,9 +543,9 @@ The milestone 5 decisions below are open for review.
 - **Skinned animals skip frustum culling** (M2): the animal builder sets `frustumCulled = false`. The world
   mockup checks each animal against the camera's frustum itself, which cut the keeper close-up from 1.47M to
   0.37M triangles on High. Proposed change: M10's draw selection does the same check.
-- **Joining enclosures isn't built** (M5): the checklist line "adjacent enclosures of the same biome can be joined
-  into one (and split again)" sits in milestone 5, but the M5 prompt didn't ask for it and it needs the path rules,
-  the fence builder and the animal model to treat two placements as one. Proposed change: build it in M6 with the
-  shop's enclosures (it is about buying and growing enclosures).
+- **Joining enclosures isn't built** (M5). *Resolved in milestone 5b:* enclosures join and split (`src/core/joining.js`);
+  the path rules needed no change, because two footprints can already share a side; the fence builder takes the
+  fence down along the shared side; the animal model treats a joined enclosure as one. Its choices are under
+  "Decisions to review" (M5b).
 - **Escapes through broken fences** (M5): fences break now, but escapes are PRD §13.2. Proposed: M9 (events) lets
   animals out through a broken fence.

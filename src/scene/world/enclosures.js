@@ -28,7 +28,10 @@ const DIRT = 0x8a6e4c;
  * Enclosure options, beyond the placement itself.
  * @typedef {{ upgrade?: number, wear?: 'new' | 'worn' | 'broken', dirty?: boolean,
  *   equipment?: readonly string[], care?: import('../../core/state.js').EnclosureCare,
- *   residents?: { species: string, sex: string, age: string }[] }} EnclosureLook
+ *   residents?: { species: string, sex: string, age: string }[],
+ *   open?: { side: number, from: number, to: number }[], piles?: { serial: number, lx: number, lz: number }[] }} EnclosureLook
+ * `open`: where the fence is down because the enclosure is joined to another (core `openSides`, local tiles);
+ * `piles`: the poop piles lying in this part of a joined enclosure (core `pilesIn`), instead of `care.poop`.
  * A spot where an animal stands: world position and turn; `perch` marks a raised spot.
  * @typedef {{ x: number, y: number, z: number, yaw: number, scale?: number }} Spot
  */
@@ -51,6 +54,8 @@ export function buildEnclosure(p, look, ctx) {
   // Poop piles by serial (the game); the mockups give a count.
   const piles = typeof care.poop === 'number' ? Array.from({ length: care.poop }, (_, i) => i + 1) : care.poop ?? [];
   const fed = typeof care.feeder === 'number' ? care.feeder > 0 : Object.values(care.feeder ?? {}).some((n) => n > 0);
+  // Where the fence is down (a joined enclosure), in local metres.
+  const open = (look.open ?? []).map((o) => ({ side: o.side, from: o.from * TILE, to: o.to * TILE }));
   const kits = { solid: createKit(), smooth: createKit(), water: createKit(), glass: createKit() };
   const roofKit = createKit();
   /** Ground height in local coordinates. */
@@ -79,7 +84,7 @@ export function buildEnclosure(p, look, ctx) {
   const aviary = p.biome === 'aviary';
 
   kits.solid.within(f.matrix, () => {
-    if (!house) groundPatch(kits.solid, f, gy, biome, level, look.dirty ? care.cleanliness : 100, rng);
+    if (!house) groundPatch(kits.solid, f, gy, biome, level, look.dirty ? care.cleanliness : 100, rng, open);
   });
 
   // Pools and ponds for water biomes come first so dressing avoids them.
@@ -109,13 +114,12 @@ export function buildEnclosure(p, look, ctx) {
     dressHabitat(kits, p.biome, level, rng, { W, D, gy, free, take, pool });
     // Fence (or net), with viewing areas from level 2.
     if (aviary) aviaryNet(kits, roofKit, f, gy, wear, rng);
-    else buildFence(kits, f, gy, biome, wear, level, rng, doorLx);
+    else buildFence(kits, f, gy, biome, wear, level, rng, doorLx, open);
     if (level >= 2 && !aviary) {
       kits.solid.within(at(doorLx - 3.2, D / 2 - 0.15), () => P.addInfoBoard(kits));
     }
     // Poop: each pile where the simulation put it (core/enclosure.js), so the keeper picks up the one drawn.
-    for (const serial of piles) {
-      const spot = poopSpot(p, serial);
+    for (const { serial, ...spot } of look.piles ?? piles.map((serial) => ({ serial, ...poopSpot(p, serial) }))) {
       const lx = spot.lx * TILE;
       const lz = spot.lz * TILE;
       kits.solid.within(at(lx, lz), () => P.addPoop(kits, createRng(hashString(`poop:${p.id}:${serial}:look`))));
@@ -181,8 +185,11 @@ function local(f, gy, lx, lz, yaw, lift = 0) {
   return { x, y: gy(lx, lz) + lift, z, yaw: f.theta + yaw };
 }
 
-/** The ground inside the footprint: biome colours, richer with each level, blotched with dirt when dirty. */
-function groundPatch(kit, f, gy, biome, level, cleanliness, rng) {
+/**
+ * The ground inside the footprint: biome colours, richer with each level, blotched with dirt when dirty. Where the
+ * fence is down (`open`) the trampled edge stops, so joined parts read as one ground.
+ */
+function groundPatch(kit, f, gy, biome, level, cleanliness, rng, open = []) {
   const step = TILE / 2;
   const nx = Math.round(f.W / step);
   const nz = Math.round(f.D / step);
@@ -219,7 +226,9 @@ function groundPatch(kit, f, gy, biome, level, cleanliness, rng) {
     // Level 0 is bare: dull, trampled ground, worn to dirt along the fence.
     if (level === 0) {
       c = mixHex(c, mixHex(DIRT, 0xb8a888, 0.5), 0.35 + 0.2 * n);
-      const edge = Math.min(f.W / 2 - Math.abs(p.x), f.D / 2 - Math.abs(p.z));
+      const toSide = [f.D / 2 - p.z, f.W / 2 - p.x, f.D / 2 + p.z, f.W / 2 + p.x];
+      const along = [p.x, p.z, p.x, p.z];
+      const edge = Math.min(...toSide.map((d, side) => (open.some((o) => o.side === side && along[side] >= o.from - 2 && along[side] <= o.to + 2) ? Infinity : d)));
       if (edge < 2) c = mixHex(c, DIRT, 0.45 * (1 - edge / 2));
     }
     if (dirty > 0) {
@@ -333,11 +342,16 @@ function dressHabitat(kits, biome, level, rng, { W, D, gy, free, take, pool }) {
  * leaning posts and a sagging rail; broken also loses a section, which lies on the ground. From upgrade level 2
  * the front gets glass viewing panes; at level 3 a viewing deck.
  */
-function buildFence(kits, f, gy, biome, wear, level, rng, doorLx) {
+function buildFence(kits, f, gy, biome, wear, level, rng, doorLx, open = []) {
   if (biome.fence === 'none') return;
   const inset = 0.2;
   const hw = f.W / 2 - inset;
   const hd = f.D / 2 - inset;
+  // Joined enclosures: no fence along the open spans (local metres along each side: x for the front and back, z for
+  // the left and right). A side that runs into an open side goes on to the footprint's edge, to meet the neighbour's.
+  const along = (side, x, z) => (side % 2 === 0 ? x : z);
+  const isOpen = (side, t) => open.some((o) => o.side === side && t > o.from && t < o.to);
+  const touches = (side, t) => open.some((o) => o.side === side && t >= o.from - 0.01 && t <= o.to + 0.01);
   const weathered = wear !== 'new';
   const post = weathered ? mixHex(biome.post, WEATHERED, 0.5) : biome.post;
   const rail = weathered ? mixHex(biome.rail, WEATHERED, 0.5) : biome.rail;
@@ -345,12 +359,25 @@ function buildFence(kits, f, gy, biome, wear, level, rng, doorLx) {
   const wrng = createRng(hashString(`wear:${f.cx}:${f.cz}`));
   // Corners, walking around: front (+z) left to right, right side, back, left side.
   const corners = [[-hw, hd], [hw, hd], [hw, -hd], [-hw, -hd]];
+  // Corner c joins side c - 1 (ending there) and side c (starting there).
+  const reach = [[-f.W / 2, f.D / 2], [f.W / 2, f.D / 2], [f.W / 2, -f.D / 2], [-f.W / 2, -f.D / 2]];
   const deckSpan = level >= 3 ? [hw - 4.4, hw] : null;
   let segIndex = 0;
   // The broken section: the second segment of the front side, away from the gate.
   for (let side = 0; side < 4; side++) {
-    const [ax, az] = corners[side];
-    const [bx, bz] = corners[(side + 1) % 4];
+    let [ax, az] = corners[side];
+    let [bx, bz] = corners[(side + 1) % 4];
+    // Ends that meet an open side reach to the edge (the corner on the perpendicular side lies in its open span).
+    const prev = (side + 3) % 4;
+    const next = (side + 1) % 4;
+    if (touches(prev, along(prev, ...reach[side]))) {
+      if (side % 2 === 0) ax = reach[side][0];
+      else az = reach[side][1];
+    }
+    if (touches(next, along(next, ...reach[next]))) {
+      if (side % 2 === 0) bx = reach[next][0];
+      else bz = reach[next][1];
+    }
     const len = Math.hypot(bx - ax, bz - az);
     const n = Math.max(1, Math.round(len / TILE));
     for (let i = 0; i < n; i++, segIndex++) {
@@ -367,6 +394,11 @@ function buildFence(kits, f, gy, biome, wear, level, rng, doorLx) {
       const deck = front && deckSpan && mx > deckSpan[0] && mx < deckSpan[1];
       const glass = front && level >= 2 && !gate && !deck && Math.abs(mx - doorLx) < TILE * 2.6 && i % 2 === 0;
       const lean = weathered ? wrng.range(-0.16, 0.16) : 0;
+      if (isOpen(side, along(side, (x0 + x1) / 2, (z0 + z1) / 2))) {
+        // The fence is down here; a post still ends the fence where the opening starts.
+        if (!isOpen(side, along(side, x0, z0)) && !touches(prev, along(prev, x0, z0))) fencePost(k, biome, post, x0, gy(x0, z0), z0, lean, side);
+        continue;
+      }
       if (!deck) fencePost(k, biome, post, x0, gy(x0, z0), z0, broken ? 0.75 : lean, side);
       if (deck) continue;
       if (gate) {
@@ -385,8 +417,8 @@ function buildFence(kits, f, gy, biome, wear, level, rng, doorLx) {
       else fenceSection(kits, biome, post, rail, x0, z0, x1, z1, gy, sag, wrng);
     }
   }
-  // Close the last corner.
-  fencePost(k, biome, post, corners[0][0], gy(corners[0][0], corners[0][1]), corners[0][1], 0, 0);
+  // Close the last corner (unless the fence there is down).
+  if (!isOpen(3, along(3, ...corners[0])) && !isOpen(0, along(0, ...corners[0]))) fencePost(k, biome, post, corners[0][0], gy(corners[0][0], corners[0][1]), corners[0][1], 0, 0);
   if (deckSpan) {
     const lx = (deckSpan[0] + deckSpan[1]) / 2;
     const lz = hd - 0.8;
@@ -478,6 +510,8 @@ function aviaryNet(kits, netKit, f, gy, wear, rng) {
   const postColor = wear === 'new' ? 0x5a6a5a : 0x6f6a5f;
   // Posts every 4 m around the edge and a mast in the middle.
   const corners = [[-hw, hd], [hw, hd], [hw, -hd], [-hw, -hd]];
+  // Corner c joins side c - 1 (ending there) and side c (starting there).
+  const reach = [[-f.W / 2, f.D / 2], [f.W / 2, f.D / 2], [f.W / 2, -f.D / 2], [-f.W / 2, -f.D / 2]];
   for (let side = 0; side < 4; side++) {
     const [ax, az] = corners[side];
     const [bx, bz] = corners[(side + 1) % 4];
