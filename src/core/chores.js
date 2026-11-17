@@ -186,7 +186,10 @@ export function doChore(state, c, minute) {
         added[food] = take;
       }
       if (!Object.keys(added).length) return { ok: false, reason: 'no-food', short };
-      if (care.fedAt == null) care.fedAt = minute;
+      // The feeder's age blends by portions: topping up with fresh food freshens it.
+      const before = Object.values(care.feeder).reduce((n, v) => n + v, 0) - Object.values(added).reduce((n, v) => n + v, 0);
+      const fresh = Object.values(added).reduce((n, v) => n + v, 0);
+      care.fedAt = care.fedAt == null || before <= 0 ? minute : Math.round((care.fedAt * before + minute * fresh) / (before + fresh));
       return { ok: true, xp, added, short };
     }
     case 'water':

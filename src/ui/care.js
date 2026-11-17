@@ -149,11 +149,10 @@ export function animalScreen(ctx, a, tab = 'overview') {
     const group = (kind) => `<div class="compat ${kind}"><b>${ctx.t(`compat.${kind}`)}</b>${c[kind].map((id) => `<span class="chip-sp">${portrait(id, 28)}${speciesName(ctx, id)}</span>`).join('') || ctx.t('animal.none')}</div>`;
     body = `<h4>${ctx.t('animal.compatibility')}</h4>${group('good')}${group('neutral')}${group('never')}`;
   }
-  const soon = ctx.t('animal.comingSoon');
   const actions = `<div class="actions">
-    ${btn(ctx.t('animal.move'), { icon: 'move', disabled: true, title: soon })}
-    ${btn(ctx.t('animal.sell'), { icon: 'sell', disabled: true, title: soon })}
-    ${btn(ctx.t('animal.transfer'), { icon: 'heart', cls: 'good', disabled: true, title: soon })}
+    ${btn(ctx.t('animal.move'), { icon: 'move', act: 'move-animal', arg: a.id })}
+    ${btn(ctx.t('animal.sell'), { icon: 'sell', act: 'part', arg: `sell:${a.id}` })}
+    ${btn(ctx.t('animal.transfer'), { icon: 'heart', cls: 'good', act: 'part', arg: `transfer:${a.id}` })}
   </div>`;
   return sheet(ctx, {
     title: ctx.t('animal.title'),
@@ -254,13 +253,18 @@ export function careShopSection(ctx, section, m) {
   const row = ({ title, sub, artHtml, price, extra = '', cls = '' }) =>
     `<li class="item ${cls}"><div class="item-btn"><span class="item-art">${artHtml}</span><span class="item-text"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}${extra}</span><span class="item-price">${price}</span></div></li>`;
   if (section === 'food') {
-    return `<p class="hint">${ctx.t('shop.food.hint')}</p><ul class="items">${m.food
+    const st = m.store;
+    const up = st.upgrade;
+    const store = `<div class="callout">${icon('storage')}<span>${ctx.t('shop.food.storehouse', { used: num(ctx, st.used), capacity: num(ctx, st.capacity) })}</span>${
+      up ? (st.level >= up.level ? btn(ctx.t('shop.store.upgrade', { capacity: num(ctx, up.capacity), price: num(ctx, up.price) }), { cls: 'small', act: 'upgrade-store', disabled: m.coins < up.price }) : `<span class="lock">${icon('lock', { size: 14 })}${ctx.t('shop.store.locked', { level: up.level })}</span>`) : ''
+    }</div>`;
+    return `<p class="hint">${ctx.t('shop.food.hint')}</p>${store}<ul class="items">${m.food
       .map((f) =>
         row({
           title: ctx.t(`food.${f.id}`),
           sub: f.perDay ? ctx.t('shop.food.stock', { count: num(ctx, f.stock), days: Math.floor(f.stock / f.perDay) }) : ctx.t('shop.food.stockOnly', { count: num(ctx, f.stock) }),
           artHtml: art('food', f.perDay && f.stock < f.perDay * 2 ? 'bad' : ''),
-          price: `<span class="per">${coins(ctx, f.price)}<small>${ctx.t('shop.food.perPortion')}</small></span><span class="bulk">${m.bulk.map((n) => `<button type="button" class="btn tiny" data-act="buy-food" data-arg="${f.id}:${n}" ${m.coins < f.price * n ? 'disabled' : ''}>+${n}</button>`).join('')}</span>`,
+          price: `<span class="per">${coins(ctx, f.price)}<small>${ctx.t('shop.food.perPortion')}</small></span><span class="bulk">${m.bulk.map((n) => `<button type="button" class="btn tiny" data-act="buy-food" data-arg="${f.id}:${n}" ${m.coins < f.price * n || st.capacity - st.used < n ? 'disabled' : ''}>+${n}</button>`).join('')}</span>`,
         }),
       )
       .join('')}</ul>`;
@@ -281,9 +285,9 @@ export function careShopSection(ctx, section, m) {
   const head = m.enclosure ? `<p class="hint">${ctx.t('shop.equipment.for', { place: placeName(ctx, m.enclosure.place) })}</p>` : `<p class="hint">${ctx.t('shop.equipment.pick')}</p>`;
   return `${head}<ul class="items grid">${m.equipment
     .map(
-      (e) => `<li class="item ${e.ok ? '' : 'short'}"><button type="button" class="item-btn" data-act="buy-equipment" data-arg="${e.id}" ${e.ok ? '' : 'aria-disabled="true"'}>
-      <span class="item-art">${art(eqIcon[e.id])}</span><span class="item-text"><b>${ctx.t(`equipment.${e.id}`)}</b><small>${ctx.t(`equipment.${e.id}.what`)}</small>${e.reason && e.reason !== 'pick' ? `<small class="short-of">${ctx.t(`care.reason.${e.reason}`)}</small>` : ''}</span>
-      <span class="item-price">${coins(ctx, e.price)}</span></button></li>`,
+      (e) => `<li class="item ${e.locked ? 'locked' : e.ok ? '' : 'short'}"><button type="button" class="item-btn" data-act="buy-equipment" data-arg="${e.id}" ${e.ok ? '' : 'aria-disabled="true"'}>
+      <span class="item-art">${art(eqIcon[e.id])}</span><span class="item-text"><b>${ctx.t(`equipment.${e.id}`)}</b><small>${ctx.t(`equipment.${e.id}.what`)}</small>${e.reason && e.reason !== 'pick' && e.reason !== 'locked' ? `<small class="short-of">${ctx.t(`care.reason.${e.reason}`)}</small>` : ''}</span>
+      <span class="item-price">${e.locked ? `<span class="lock">${icon('lock', { size: 14 })}${ctx.t('ui.unlocksAt', { level: e.locked })}</span>` : coins(ctx, e.price)}</span></button></li>`,
     )
     .join('')}</ul>`;
 }

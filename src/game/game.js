@@ -1,10 +1,11 @@
 // The game controller: one session (src/core/session.js) with its 3D view, camera, input and DOM UI. It owns the
 // modes (playing, placing, moving, selecting, joining, buying land), the screens (shop, "Get stars", pause, slots, naming,
 // controls, alerts, an animal's or an enclosure's panel, quick-travel, naming an animal, a death notice, the
-// Remembered list), saving and loading, chores, and the main loop's frame.
+// Remembered list, a market listing, selling or transferring an animal, statistics, prices, goals, a tip, the
+// level-up card and its ribbon cutting), the tutorial's panel, saving and loading, chores, and the main loop's frame.
 //
 // Input: keys (WASD/arrows walk or pan, Q/R turn, +/−/V zoom, 0–3 speed, F skip night, E/Space do the chore, N alerts,
-// T quick-travel, B shop, Esc/P menu, Enter confirms, R/M/X in build mode), the mouse (click an animal for its panel,
+// T quick-travel, B shop, I statistics, G goals, Esc/P menu, Enter confirms, R/M/X in build mode), the mouse (click an animal for its panel,
 // click to walk, drag to pan, wheel to zoom, hover moves the ghost) and touch (the same taps, drag to pan, pinch to
 // zoom, the joystick and the action button, tap to place the ghost).
 
@@ -37,21 +38,32 @@ import {
 } from '../ui/care.js';
 import {
   buildScreen, cameraButtons, controlsScreen, nameScreen, overviewHint, pauseScreen, plotDialog, plotTags, sellDialog,
-  reasonText, shopScreen, slotsScreen, starsScreen, toast,
+  reasonText, shopScreen, slotsScreen, toast,
 } from '../ui/screens.js';
 import { speciesName } from '../ui/widgets.js';
 import { createPortraits } from './portraits.js';
 import { num, placeName } from '../ui/widgets.js';
 import { BUILD_DIST, createCameraRig, NEAR_DIST, OVERVIEW_VIEW } from './camera.js';
 import { createSaves, download, pickFile } from './saves.js';
+import {
+  goalsSheet, levelUpDialog, marketDialog, moveDialog, partDialog, pricesDialog, ribbonDialog, starsDialog, statsScreen, tipCard,
+  tutorialPanel,
+} from '../ui/economy.js';
+import { conservationModel, goalsModel, listingModel, marketModel, moveModel, partModel, pricesModel, recordsModel, statsModel } from '../ui/model.js';
+import { pendingTip, tutorialActive, tutorialStep, tutorialTarget } from '../core/goals.js';
+import { isBuilt, speciesLevel } from '../core/progression.js';
+import { SPECIES } from '../data/species.js';
 import { createWorldView } from './view.js';
 
 const NAME_MAX = 28;
 const NAME_IDEAS = 8;
 const ANIMAL_NAME_MAX = 20;
-/** Screens that stop the clock everywhere; the shop and "Get stars" stop it on phones, where they fill the screen. */
-const PAUSING = ['pause', 'slots', 'name', 'controls', 'animal-name', 'death', 'remembered'];
-const FULL_ON_PHONE = ['shop', 'stars'];
+/**
+ * Screens that stop the clock everywhere; the shop, "Get stars", a listing, statistics and prices stop it on phones,
+ * where they fill the screen.
+ */
+const PAUSING = ['pause', 'slots', 'name', 'controls', 'animal-name', 'death', 'remembered', 'levelup', 'ribbon'];
+const FULL_ON_PHONE = ['shop', 'stars', 'market', 'part', 'stats', 'prices'];
 
 /** A fresh seed for a new zoo (input, not logic: the seed is then stored and everything follows from it). */
 export const randomSeed = () => globalThis.crypto.getRandomValues(new Uint32Array(1))[0];
@@ -121,6 +133,23 @@ export function createGame(env) {
     death: null,
     /** Hearts popping over animals: anchor and when they go. */
     hearts: [],
+    /** The market listing open, and the enclosure picked for it. */
+    listing: null,
+    listingPlace: null,
+    /** Selling or transferring an animal: `{ how, id }`; moving one: `{ id, place }`. */
+    part: null,
+    moving: null,
+    statsTab: 'money',
+    goalsTab: 'goals',
+    /** Stars to exchange in "Get stars", and the fee step on the slider before Set. */
+    exchange: 5,
+    feeStep: 2,
+    /** Level-ups waiting for their card, the one shown, and a new biome's ribbon. */
+    levelQueue: [],
+    levelUp: null,
+    ribbon: null,
+    /** The tip shown. */
+    tip: null,
     /** What the HUD shows last render, to know when to render again. */
     promptKey: '',
     choreKey: '',
@@ -143,6 +172,10 @@ export function createGame(env) {
     lastSaveMinute = id === null ? null : state.clock.minute;
     g.mode = 'play';
     g.selected = null;
+    g.levelQueue = [];
+    g.tip = null;
+    // Tips wait a little after a zoo opens.
+    g.tipAfter = performance.now() + 4000;
     cam.snap(keeperPos());
     render();
   }
@@ -226,6 +259,13 @@ export function createGame(env) {
   /** Closes the open screen, back to where it came from. */
   function close() {
     if (g.screen === 'sell' || g.screen === 'plot') return show('hud');
+    if (g.screen === 'market') return show('shop');
+    if (g.screen === 'move-animal') return g.moving && session.state.animals.some((a) => a.id === g.moving.id) ? openAnimal(g.moving.id) : show('hud');
+    if (g.screen === 'part') return show(g.back === 'shop' ? 'shop' : g.animal != null && session.state.animals.some((a) => a.id === g.animal) ? 'animal' : 'hud');
+    if (g.screen === 'prices') return show(g.back === 'stats' ? 'stats' : 'hud');
+    if (g.screen === 'levelup') return actions['levelup-ok']();
+    if (g.screen === 'ribbon') return actions['ribbon-cut'](g.ribbon?.biome);
+    if (g.screen === 'tip') return actions['tip-ok']();
     if (g.screen === 'animal-name') return g.naming?.variant === 'baby' ? saveAnimalName() : show(g.animal != null ? 'animal' : 'hud');
     if (g.screen === 'death') return actions['death-ok']();
     if (g.screen === 'remembered') return show('pause');
@@ -494,6 +534,144 @@ export function createGame(env) {
       if (g.mode === 'place') refreshGhost(true);
       show(g.back === 'plot' ? 'plot' : 'hud');
     },
+    // ---- Economy and progression ----
+    'exchange-step': (d) => {
+      g.exchange = Math.max(1, Math.min(session.state.stars, g.exchange + Number(d)));
+      render();
+    },
+    exchange: () => {
+      const r = session.exchange(Math.min(g.exchange, session.state.stars));
+      if (r.ok) flash(strings.t('toast.exchanged', { coins: num(ctx(), r.coins) }), 'tag');
+      g.exchange = Math.max(1, Math.min(g.exchange, session.state.stars));
+      render();
+    },
+    listing: (id) => {
+      g.listing = id;
+      const l = listingModel(session.state, id);
+      g.listingPlace = l?.place ?? null;
+      show('market');
+    },
+    'listing-place': (id) => {
+      g.listingPlace = Number(id);
+      render();
+    },
+    'buy-animal': () => {
+      const l = listingModel(session.state, g.listing, g.listingPlace);
+      if (!l || l.place == null) return;
+      const r = session.buyAnimal(l.id, l.place);
+      if (!r.ok) return flash(strings.t(`market.reason.${r.reason}`), 'info');
+      onEvents(r.events);
+      flash(strings.t('toast.boughtAnimal', { name: r.animal.name, place: placeText(l.place) }), 'heart');
+      show('shop');
+    },
+    part: (arg) => {
+      const [how, id] = arg.split(':');
+      g.part = { how, id: Number(id) };
+      g.back = g.screen;
+      show('part');
+    },
+    'move-animal': (id) => {
+      g.moving = { id: Number(id), place: null };
+      show('move-animal');
+    },
+    'move-place': (id) => {
+      if (g.moving) g.moving.place = Number(id);
+      render();
+    },
+    'move-confirm': () => {
+      const m = g.moving && moveModel(ctx(), session.state, g.moving.id, g.moving.place);
+      if (!m || m.place == null) return;
+      const r = session.moveAnimal(m.id, m.place);
+      if (!r.ok) return flash(strings.t(`move.reason.${r.reason}`), 'info');
+      flash(strings.t('toast.movedAnimal', { name: m.name, place: placeText(m.place) }), 'move');
+      g.moving = null;
+      openAnimal(m.id);
+    },
+    'part-confirm': () => {
+      const { how, id } = g.part ?? {};
+      const a = session.state.animals.find((b) => b.id === id);
+      const name = animalName(ctx(), a);
+      const r = how === 'sell' ? session.sellAnimal(id) : session.transferAnimal(id);
+      if (!r.ok) return flash(strings.t(`part.reason.${r.reason}`), 'info');
+      onEvents(r.events);
+      flash(how === 'sell' ? strings.t('toast.soldAnimal', { coins: num(ctx(), r.coins) }) : strings.t('toast.transferred', { name, stars: r.stars }), how === 'sell' ? 'sell' : 'heart');
+      if (g.animal === id) g.animal = null;
+      g.part = null;
+      show(g.back === 'shop' ? 'shop' : 'hud');
+    },
+    'stats-tab': (tab) => {
+      g.statsTab = tab;
+      render();
+    },
+    'goals-tab': (tab) => {
+      g.goalsTab = tab;
+      render();
+    },
+    prices: () => {
+      g.feeStep = session.state.prices.entrance;
+      g.back = g.screen;
+      show('prices');
+    },
+    'set-price': () => {
+      const r = session.setPrice(g.feeStep);
+      if (r.ok) flash(strings.t('toast.priceSet', { fee: num(ctx(), r.fee) }), 'ticket');
+      onEvents(r.events ?? []);
+      show(g.back === 'stats' ? 'stats' : 'hud');
+    },
+    borrow: () => {
+      const r = session.borrow(ECONOMY.loanStep);
+      if (r.ok) flash(strings.t('toast.borrowed', { amount: num(ctx(), ECONOMY.loanStep) }), 'tag');
+      render();
+    },
+    repay: () => {
+      const r = session.repay(Math.min(session.state.loan, Math.max(0, Math.floor(session.state.coins))));
+      if (r.ok) flash(strings.t('toast.repaid', { left: num(ctx(), r.loan) }), 'tag');
+      render();
+    },
+    fund: (id) => {
+      const r = session.fund(id);
+      if (r.ok) {
+        flash(strings.t('toast.funded'), 'shield');
+        onEvents(r.events);
+      } else flash(strings.t(`care.reason.${r.reason === 'locked' ? 'locked' : 'coins'}`), 'info');
+      render();
+    },
+    'upgrade-store': () => {
+      const r = session.upgradeStore();
+      if (r.ok) flash(strings.t('toast.storeUpgraded', { capacity: num(ctx(), r.capacity) }), 'storage');
+      else flash(strings.t(`care.reason.${r.reason === 'locked' ? 'locked' : r.reason}`), 'info');
+      render();
+    },
+    'shop-food': () => {
+      g.shopSection = 'food';
+      show('shop');
+    },
+    'skip-tutorial': () => {
+      const events = session.skipTutorial();
+      onEvents(events);
+      render();
+    },
+    'tip-ok': () => {
+      if (g.tip) session.seeTip(g.tip.id);
+      g.tip = null;
+      show('hud');
+    },
+    'levelup-ok': () => {
+      g.levelUp = null;
+      show('hud');
+    },
+    ribbon: () => {
+      const biome = g.levelUp?.unlocks.find((u) => u.kind === 'biome')?.id;
+      g.ribbon = biome ? { biome, species: SPECIES.filter((sp) => sp.biome === biome && isBuilt(sp.id) && speciesLevel(sp.id) <= session.state.level).map((sp) => sp.id) } : null;
+      g.levelUp = null;
+      show(g.ribbon ? 'ribbon' : 'hud');
+    },
+    'ribbon-cut': (biome) => {
+      g.ribbon = null;
+      if (biome) g.biome = biome;
+      g.shopSection = 'enclosures';
+      show('shop');
+    },
     rotate: () => {
       if (g.mode === 'select') startMoving();
       if (g.mode === 'place' || g.mode === 'move') rotateGhost();
@@ -642,6 +820,7 @@ export function createGame(env) {
       const [food, n] = arg.split(':');
       const r = session.buyFood(food, Number(n));
       if (r.ok) flash(strings.t('shop.bought', { count: Number(n), item: strings.t(`food.${food}`) }), 'food');
+      else if (r.reason === 'store-full') flash(strings.t('shop.storeFull'), 'storage');
       render();
     },
     'buy-medicine': (id) => {
@@ -740,7 +919,8 @@ export function createGame(env) {
         const c = e.chore;
         if (e.result.ok) {
           const short = e.result.short?.length ? ` · ${strings.t('chore.short', { food: strings.t(`food.${e.result.short[0]}`) })}` : '';
-          flash(strings.t(`chore.done.${c.kind}`, { name: name(c.animal) }) + short, CHORES[c.kind].icon);
+          const xp = e.result.xp ? ` · ${strings.t('toast.xp', { xp: e.result.xp })}` : '';
+          flash(strings.t(`chore.done.${c.kind}`, { name: name(c.animal) }) + short + xp, CHORES[c.kind].icon);
         } else flash(choreReason(c, e.result.reason), 'info');
       } else if (e.type === 'hearts') pop(`animal:${e.animal}`);
       else if (e.type === 'mated') {
@@ -762,6 +942,16 @@ export function createGame(env) {
       else if (e.type === 'fence-broke') flash(strings.t('event.fenceBroke', { place: placeText(e.enclosure) }), 'fence');
       else if (e.type === 'fight') flash(strings.t('event.fight', { name: name(e.animal) }), 'cross');
       else if (e.type === 'arrived' && e.animal != null && st.animals.some((a) => a.id === e.animal)) openAnimal(e.animal);
+      // ---- Economy and progression ----
+      else if (e.type === 'level') g.levelQueue.push(e);
+      else if (e.type === 'goal-done') flash(strings.t('toast.goal', { stars: e.stars, xp: num(ctx(), e.xp) }), 'flag');
+      else if (e.type === 'achievement') flash(strings.t('toast.achievement', { name: strings.t(`achievement.${e.id}`) }), 'trophy');
+      else if (e.type === 'award') flash(strings.t('toast.award', { award: strings.t(`award.${e.id}`), grade: strings.t(`award.grade.${e.grade}`), stars: e.stars }), 'trophy');
+      else if (e.type === 'happy-star') flash(strings.t('toast.happyStar'), 'sparkle');
+      else if (e.type === 'first-birth') flash(strings.t('toast.firstBirth', { species: speciesName(ctx(), e.species).toLowerCase(), stars: e.stars }), 'baby');
+      else if (e.type === 'new-species') flash(strings.t('toast.newSpecies', { xp: num(ctx(), e.xp) }), 'sparkle');
+      else if (e.type === 'tutorial-step') flash(strings.t('toast.tutorialStep', { step: strings.t(`goal.tutorial.${e.step}`) }), 'check');
+      else if (e.type === 'tutorial-done') flash(strings.t(e.how === 'done' ? 'toast.tutorialDone' : 'toast.tutorialSkipped', { coins: num(ctx(), e.coins) }), 'gift');
     }
   }
 
@@ -784,6 +974,20 @@ export function createGame(env) {
       g.naming = { id: a.id, variant: 'baby', value: a.name ?? '', species: a.species, mother: b.mother };
       return show('animal-name');
     }
+    if (g.levelQueue.length) {
+      // Several level-ups at once show as one card: the last level, all the stars and every unlock.
+      const list = g.levelQueue.splice(0);
+      g.levelUp = { level: list.at(-1).level, stars: list.reduce((n, e) => n + e.stars, 0), unlocks: list.flatMap((e) => e.unlocks) };
+      return show('levelup');
+    }
+    // One-off tips, when a feature unlocks (not over the tutorial's first steps, nor while the keeper is busy).
+    if (!session.chore && !session.travel && !g.previewing && performance.now() > (g.tipAfter ?? 0)) {
+      const tip = pendingTip(session.state);
+      if (tip) {
+        g.tip = tip;
+        show('tip');
+      }
+    }
   }
 
   ui.addEventListener('click', (e) => {
@@ -791,12 +995,27 @@ export function createGame(env) {
     if (!el || el.hasAttribute('disabled')) return;
     if (el.dataset.act) actions[el.dataset.act]?.(el.dataset.arg);
     else {
-      const to = el.dataset.go;
-      if (to === 'stars') g.back = g.screen;
+      let to = el.dataset.go;
+      if (to === 'stars') {
+        g.back = g.screen;
+        g.exchange = Math.max(1, Math.min(5, session.state.stars));
+      }
+      // The HUD's level button opens the goals' achievements.
+      if (to === 'levelup') {
+        to = 'goals';
+        g.goalsTab = 'achievements';
+      }
+      if (to === 'goals' && el.closest('.goals-head')) g.goalsTab = 'goals';
       show(to);
     }
   });
   ui.addEventListener('input', (e) => {
+    if (/** @type {HTMLElement} */ (e.target).id === 'fee-step') {
+      g.feeStep = Number(/** @type {HTMLInputElement} */ (e.target).value);
+      render();
+      /** @type {HTMLElement | null} */ (ui.querySelector('#fee-step'))?.focus();
+      return;
+    }
     if (/** @type {HTMLElement} */ (e.target).id === 'animal-name' && g.naming) g.naming.value = /** @type {HTMLInputElement} */ (e.target).value;
     if (/** @type {HTMLElement} */ (e.target).id === 'zoo-name') {
       g.name = /** @type {HTMLInputElement} */ (e.target).value;
@@ -826,8 +1045,18 @@ export function createGame(env) {
     stage.dataset.touch = g.touch ? '1' : '0';
   }
 
-  const hudData = () => ({ zoo: hudModel(session.state), alerts: session.alerts, goals: { active: [] } });
-  const DISABLED = ['stats', 'zoopedia'];
+  const hudData = () => ({ zoo: hudModel(session.state), alerts: session.alerts, goals: { active: goalsModel(session.state).active } });
+  const DISABLED = ['zoopedia'];
+
+  /** The tutorial's pointer: over the sheep's pen, her feeder, the sheep, or a dock button. */
+  function tutorialPointer() {
+    const t = tutorialTarget(session.state);
+    if (!t) return null;
+    if (t.kind === 'button') return null;
+    const step = tutorialStep(session.state)?.id;
+    const label = step === 'clean' ? 'tutorial.hereClean' : { enclosure: 'tutorial.herePen', feeder: 'tutorial.here', animal: 'tutorial.hereSheep' }[t.kind];
+    return { anchor: `${t.kind === 'feeder' ? 'feeder' : t.kind}:${t.id}`, label };
+  }
 
   /** The world-anchored bits of play: warning icons, hearts, the chore ring and prompt, the quick-travel banner. */
   function playLayer(c) {
@@ -875,7 +1104,8 @@ export function createGame(env) {
     let layer = '';
     const building = g.mode !== 'play';
     const cams = cameraButtons(c, { overview: g.overview });
-    if (g.screen === 'hud' || g.screen === 'sell' || g.screen === 'plot' || g.screen === 'stars') {
+    const OVER_HUD = ['hud', 'sell', 'plot', 'stars', 'part', 'tip', 'levelup', 'ribbon', 'move-animal'];
+    if (OVER_HUD.includes(g.screen)) {
       if (building) {
         hud = renderHud(c, { parts: 'top', ...hudOpts }) + cams;
         const m = { mode: g.mode, item: g.item, check: g.check };
@@ -898,9 +1128,12 @@ export function createGame(env) {
         layer = buildScreen(c, m);
         if (g.mode === 'plots') layer += plotTags(c, plotsModel(st));
       } else {
-        hud = renderHud(c, { parts: g.screen === 'hud' ? 'full' : 'top', ...hudOpts, action: actionFace() }) + (g.screen === 'hud' ? cams : '');
+        const full = g.screen === 'hud' || g.screen === 'tip';
+        hud = renderHud(c, { parts: full ? 'full' : 'top', ...hudOpts, action: actionFace() }) + (full ? cams : '');
         if (g.overview && g.screen === 'hud') layer = overviewHint(c);
         layer += playLayer(c);
+        // The tutorial's panel and pointer (PRD §15.1).
+        if (full && tutorialActive(st)) layer += tutorialPanel(c, goalsModel(st), cam.overview ? null : tutorialPointer());
       }
       if (g.screen === 'sell') {
         const info = session.sellInfo(g.selected);
@@ -908,13 +1141,34 @@ export function createGame(env) {
       } else if (g.screen === 'plot') {
         const m = plotsModel(st).find((p) => p.index === g.plot);
         layer += plotDialog(c, { cost: m?.stars ?? 0, short: m?.short ?? 'not-buyable' });
-      } else if (g.screen === 'stars') layer += starsScreen(c, { packs: ECONOMY.starPacks });
-    } else if (g.screen === 'shop') layer = shopScreen(c, shopModel(st, g.biome), g.shopSection, careShopModel(st, g.equipFor));
-    else if (['alerts', 'animal', 'enclosure', 'travel'].includes(g.screen)) {
+      } else if (g.screen === 'stars') layer += starsDialog(c, { packs: ECONOMY.starPacks, stars: st.stars, exchange: g.exchange, rate: ECONOMY.starToCoins });
+      else if (g.screen === 'part' && g.part) {
+        const m = partModel(c, st, g.part.id, g.part.how);
+        layer += m ? partDialog(c, m) : '';
+      } else if (g.screen === 'tip' && g.tip) layer += tipCard(c, g.tip);
+      else if (g.screen === 'move-animal' && g.moving) {
+        const m = moveModel(c, st, g.moving.id, g.moving.place);
+        layer += m ? moveDialog(c, m) : '';
+      }
+      else if (g.screen === 'levelup' && g.levelUp) layer += levelUpDialog(c, g.levelUp);
+      else if (g.screen === 'ribbon' && g.ribbon) layer += ribbonDialog(c, g.ribbon);
+    } else if (g.screen === 'shop') layer = shopScreen(c, shopModel(st, g.biome), g.shopSection, careShopModel(st, g.equipFor), { market: marketModel(st), conservation: conservationModel(st) });
+    else if (g.screen === 'market') {
+      const l = listingModel(st, g.listing, g.listingPlace);
+      layer = l ? marketDialog(c, l) : '';
+    } else if (g.screen === 'stats') {
+      hud = renderHud(c, { parts: 'top', ...hudOpts });
+      layer = statsScreen(c, statsModel(st), g.statsTab);
+    } else if (g.screen === 'prices') {
+      hud = renderHud(c, { parts: 'top', ...hudOpts });
+      layer = pricesDialog(c, pricesModel(st), g.feeStep);
+    }
+    else if (['alerts', 'animal', 'enclosure', 'travel', 'goals'].includes(g.screen)) {
       // Side panels keep the world and its HUD in view (bottom sheets on phones).
       hud = renderHud(c, { parts: 'full', active: g.screen === 'alerts' ? 'alerts' : '', ...hudOpts, action: actionFace() });
       layer = playLayer(c);
       if (g.screen === 'alerts') layer += alertsScreen(c, alertRows(c, session));
+      else if (g.screen === 'goals') layer += goalsSheet(c, goalsModel(st), recordsModel(st), g.goalsTab);
       else if (g.screen === 'travel') layer += travelScreen(c, travelRows(session));
       else if (g.screen === 'enclosure') {
         const m = enclosureModel(c, session, g.enclosure);
@@ -939,9 +1193,12 @@ export function createGame(env) {
       layer = controlsScreen(c);
     } else if (g.screen === 'name') layer = nameScreen(c, { value: g.name, max: NAME_MAX, first: g.firstZoo });
     if (g.toast && performance.now() < g.toastUntil) layer += toast(c, g.toast.text, g.toast.icon);
-    const hudCls = hud ? (building ? 'top' : g.screen === 'hud' ? 'full' : 'top') : 'none';
+    const hudCls = hud ? (building ? 'top' : g.screen === 'hud' || g.screen === 'tip' ? 'full' : 'top') : 'none';
     ui.innerHTML = `<div class="hud ${hudCls}">${hud}</div><div class="layer screen-${g.screen} mode-${g.mode}">${layer}</div>`;
     for (const el of [stage, ui]) el.scrollTop = el.scrollLeft = 0;
+    // The tutorial's button steps light up the dock button to press (the shop for the goat, statistics for the fee).
+    const tt = tutorialActive(st) ? tutorialTarget(st) : null;
+    if (tt?.kind === 'button') ui.querySelector(`.dock-btn[data-go="${tt.id}"]`)?.classList.add('tutorial-target');
     portraits.fill(renderer, ui);
     g.promptKey = promptKey();
     g.careKey = careKey();
@@ -964,7 +1221,11 @@ export function createGame(env) {
     const b = session.bestChore();
     return b ? `${b.kind}|${b.ok}|${b.reason}|${b.animal}|${b.extra}` : '';
   }
-  const careKey = () => `${session.careRev}|${session.rev}|${session.alerts.length}`;
+  const careKey = () => {
+    const st = session.state;
+    const pr = st.progress;
+    return `${session.careRev}|${session.rev}|${session.alerts.length}|${st.level}|${Math.floor(st.xp)}|${Math.round(st.reputation)}|${st.tutorial?.done.length ?? 0}|${st.flags.tutorial}|${pr.goalsDone}|${pr.goals.map((x) => x.id).join(',')}`;
+  };
   const travelKey = () => (session.travel ? `${session.travel.enclosure}|${Math.ceil(session.travelSeconds(routeLength()))}` : '');
 
   /** Keeps the HUD's clock, money and speed current without rebuilding it. */
@@ -977,7 +1238,7 @@ export function createGame(env) {
       return render();
     }
     if (g.hearts.length && g.hearts[0].until < performance.now()) return render();
-    const panel = ['hud', 'alerts', 'animal', 'enclosure', 'travel'].includes(g.screen);
+    const panel = ['hud', 'alerts', 'animal', 'enclosure', 'travel', 'goals', 'tip'].includes(g.screen);
     if (panel && (careKey() !== g.careKey || (session.chore ? 'on' : '') !== g.choreKey || promptKey() !== g.promptKey || travelKey() !== g.travelKey)) return render();
     // The chore ring fills in place.
     const ch = session.chore;
@@ -1033,6 +1294,8 @@ export function createGame(env) {
       else if (k === 'escape') close();
       return;
     }
+    // The price slider takes the arrow keys itself; Enter sets the fee.
+    if (/** @type {HTMLElement} */ (e.target).matches?.('input[type=range]') && k.startsWith('arrow')) return;
     if (k in MOVE_KEYS) {
       held.add(k);
       e.preventDefault();
@@ -1048,6 +1311,13 @@ export function createGame(env) {
     else if (k === 'enter') {
       if (g.screen === 'sell') actions['sell-confirm']();
       else if (g.screen === 'plot') actions['plot-confirm']();
+      else if (g.screen === 'prices') actions['set-price']();
+      else if (g.screen === 'part') actions['part-confirm']();
+      else if (g.screen === 'move-animal') actions['move-confirm']();
+      else if (g.screen === 'market') actions['buy-animal']();
+      else if (g.screen === 'levelup') actions[g.levelUp?.unlocks.some((u) => u.kind === 'biome') ? 'ribbon' : 'levelup-ok']();
+      else if (g.screen === 'ribbon') actions['ribbon-cut'](g.ribbon?.biome);
+      else if (g.screen === 'tip') actions['tip-ok']();
       else if (dialog) return;
       else if (g.mode === 'place' || g.mode === 'move') commitGhost();
       else if (g.mode === 'join') commitJoin();
@@ -1062,6 +1332,8 @@ export function createGame(env) {
       } else return;
     } else if (k === 'n' && (g.screen === 'hud' || g.screen === 'alerts')) show(g.screen === 'alerts' ? 'hud' : 'alerts');
     else if (k === 't' && (g.screen === 'hud' || g.screen === 'travel')) show(g.screen === 'travel' ? 'hud' : 'travel');
+    else if (k === 'g' && (g.screen === 'hud' || g.screen === 'goals') && g.mode === 'play') show(g.screen === 'goals' ? 'hud' : 'goals');
+    else if (k === 'i' && (g.screen === 'hud' || g.screen === 'stats') && g.mode === 'play') show(g.screen === 'stats' ? 'hud' : 'stats');
     else if ((k === ' ' || (k === 'e' && g.mode === 'play')) && ['hud', 'animal', 'enclosure', 'alerts', 'travel'].includes(g.screen) && g.mode === 'play') {
       if (g.screen !== 'hud') show('hud');
       doAction();

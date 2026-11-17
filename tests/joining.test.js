@@ -35,6 +35,7 @@ function zoo() {
   s.flags.tutorial = 'done';
   s.stars = 999;
   s.coins = 100000;
+  s.level = 50;
   const sheep = s.animals[0];
   const home = s.placements.find((p) => p.id === sheep.enclosure);
   const r = placeItem(s, map, FARM_S, { x: 108, z: 216, rot: 1 });

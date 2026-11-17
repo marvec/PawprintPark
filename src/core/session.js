@@ -5,8 +5,8 @@
 // Time only moves when step() is called: the page calls it from the render loop, which stops in the background,
 // so nothing happens while the game is closed or hidden (PRD §2).
 //
-// Each in-game hour runs the care simulation (care.js), each day its daily part; chores fill their ring in real time
-// while the keeper stands still.
+// Each in-game hour runs the zoo's clock work (zoo.js: care, visitors, money, reputation, rewards, goals); chores
+// fill their ring in real time while the keeper stands still, and the keeper's own chores earn XP.
 
 import { addStars, buyPlot, checkMove, checkPlace, movePlacement, placeItem, sellInfo, sellPlacement } from './build.js';
 import { findRoute, fits, followRoute, KEEPER_SPEED, nearestWalkable, stepKeeper, walkGrid } from './keeper.js';
@@ -14,13 +14,18 @@ import { generateMap } from './map.js';
 import { buildPathNetwork } from './paths.js';
 import { alertsOf } from './alerts.js';
 import { callVet } from './illness.js';
-import { tickDay, tickHour } from './care.js';
 import { bestChore, CHORES, choresNear, doChore } from './chores.js';
 import { enclosureAt, frameOf, gateTile } from './enclosure.js';
 import { footprintRect, doorTile } from './paths.js';
 import { addEquipment, buyFood, buyMedicine, upgradeEnclosure } from './shop.js';
 import { checkJoin, checkSplit, joinEnclosures, splitEnclosure } from './joining.js';
-import { advanceClock, HOURS_PER_DAY, setSpeed, skipNight } from './time.js';
+import { advanceClock, setSpeed, skipNight } from './time.js';
+import { borrow, exchangeStars, fundProject, gainXp, repay, setPrice, upgradeStore } from './economy.js';
+import { endTutorial, seeTip, tutorialActive } from './goals.js';
+import { buyListing, moveAnimal, sellAnimal, transferAnimal } from './market.js';
+import { isUnlocked } from './progression.js';
+import { checkProgress, runHour } from './zoo.js';
+import { ECONOMY } from '../data/economy.js';
 
 /** Quick-travel walks this many times faster than walking (PRD §4: "a fast walk"). */
 export const TRAVEL_SPEED = 2.5;
@@ -94,6 +99,18 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
     refreshAlerts();
   }
 
+  /** Quick-travel's speed: faster in the golf cart once it unlocks. */
+  const travelSpeed = () => TRAVEL_SPEED * (isUnlocked(state, 'cart') ? ECONOMY.cartSpeed : 1);
+
+  /** An animal left the zoo (sold or transferred): redraw, and check the goals. */
+  function parted(r) {
+    if (!r.ok) return r;
+    rev++;
+    careRev++;
+    refreshAlerts();
+    return { ...r, events: checkProgress(state) };
+  }
+
   function unstick() {
     const k = state.keeper;
     if (fits(grid, n, k.x, k.z)) return;
@@ -131,10 +148,7 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
       const events = input.paused ? advanceClock(state.clock, 0) : advanceClock(state.clock, dt);
       /** Things that happened this frame: births, deaths, illnesses, finished chores… */
       const happened = [];
-      for (const h of events.hours) {
-        happened.push(...tickHour(state, h));
-        if (h % HOURS_PER_DAY === 0) happened.push(...tickDay(state, h / HOURS_PER_DAY));
-      }
+      for (const h of events.hours) happened.push(...runHour(state, h));
       if (events.hours.length) {
         careRev++;
         refreshAlerts();
@@ -152,7 +166,7 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
         moved = stepKeeper(k, grid, n, mx, mz, KEEPER_SPEED * push * dt);
       } else if (route.length) {
         const before = { x: k.x, z: k.z };
-        route = followRoute(k, grid, n, route, KEEPER_SPEED * (travel ? TRAVEL_SPEED : 1) * dt);
+        route = followRoute(k, grid, n, route, KEEPER_SPEED * (travel ? travelSpeed() : 1) * dt);
         moved = Math.hypot(k.x - before.x, k.z - before.z);
         if (!route.length && travel) {
           happened.push({ type: 'arrived', enclosure: travel.enclosure, animal: travel.animal });
@@ -170,8 +184,12 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
           refreshAlerts();
           happened.push({ type: 'chore', chore: done, result: r });
           if (r.event) happened.push(r.event);
+          // The keeper's own chores earn XP (staff work won't, PRD §12.1).
+          if (r.ok) happened.push(...gainXp(state, r.xp, 'chore'));
         }
       }
+      // The tutorial's steps react at once (walking into the pen); goals and achievements follow every hour.
+      if (tutorialActive(state) || happened.length) happened.push(...checkProgress(state, state.clock.minute, false));
       if (happened.some((e) => e.type === 'born' || e.type === 'died')) rev++;
       return { ...events, moved, walking: moved > 1e-4, happened };
     },
@@ -217,7 +235,11 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
       return travel;
     },
     /** Real seconds a quick-travel of `tiles` takes. */
-    travelSeconds: (tiles) => tiles / (KEEPER_SPEED * TRAVEL_SPEED),
+    travelSeconds: (tiles) => tiles / (KEEPER_SPEED * travelSpeed()),
+    /** Whether the keeper rides the golf cart for quick-travel (it unlocks with a level). */
+    get cart() {
+      return isUnlocked(state, 'cart');
+    },
 
     // ---- Care -------------------------------------------------------------------------------------------------
 
@@ -262,6 +284,58 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
     buyMedicine(id, count) {
       return buyMedicine(state, id, count);
     },
+
+    // ---- Economy and progression (PRD §11, §12, §15.1) ------------------------------------------------------------
+
+    /** Buys a market listing into an enclosure; the first of a species earns XP. */
+    buyAnimal(listing, enclosure) {
+      const r = buyListing(state, listing, enclosure, state.clock.minute);
+      if (r.ok) {
+        rev++;
+        careRev++;
+        refreshAlerts();
+        r.events.push(...checkProgress(state));
+      }
+      return r;
+    },
+    /** Moves an animal into another enclosure. */
+    moveAnimal(id, enclosure) {
+      const r = moveAnimal(state, id, enclosure);
+      if (r.ok) {
+        rev++;
+        careRev++;
+        refreshAlerts();
+      }
+      return r;
+    },
+    sellAnimal(id) {
+      return parted(sellAnimal(state, id, state.clock.minute));
+    },
+    transferAnimal(id) {
+      return parted(transferAnimal(state, id, state.clock.minute));
+    },
+    setPrice(step) {
+      const r = setPrice(state, step);
+      return { ...r, events: checkProgress(state) };
+    },
+    borrow: (amount) => borrow(state, amount),
+    repay: (amount) => repay(state, amount),
+    exchange: (stars) => exchangeStars(state, stars),
+    upgradeStore: () => upgradeStore(state),
+    fund(id) {
+      const r = fundProject(state, id, state.clock.minute);
+      return r.ok ? { ...r, events: checkProgress(state) } : r;
+    },
+    /** Skips the tutorial: the reward is paid all the same (PRD §15.1). */
+    skipTutorial() {
+      const events = endTutorial(state, 'skipped');
+      careRev++;
+      refreshAlerts();
+      return events;
+    },
+    seeTip: (id) => seeTip(state, id),
+    /** Goals, achievements and the tutorial, checked now (after an action from outside, such as a dev helper). */
+    progress: () => checkProgress(state),
     addEquipment(enclosure, id) {
       const p = state.placements.find((q) => q.id === enclosure);
       const r = addEquipment(state, p, id);

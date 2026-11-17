@@ -1,486 +1,457 @@
-// Economy pacing simulation for docs/economy.md.
+// Economy pacing simulation for docs/economy.md §7, on the real core.
 //
-// Plays a greedy "reasonable player" day by day and prints checkpoints against the pacing targets (economy.md §1).
-// Deterministic: it uses expected values (illness rates, purchase chances) instead of an RNG.
+// A scripted "reasonable player" runs a real zoo (createWorld, runHour, the market, build mode's rules, chores, the
+// shop) hour by hour and prints checkpoints against the pacing targets (economy.md §1). It's deterministic: the zoo
+// comes from a seed, and the player decides from the state.
 //
-//   node scripts/economy-sim.js              full catalogue (233 species)
-//   node scripts/economy-sim.js --v1         only the 30 v1 species
-//   node scripts/economy-sim.js --visitorExp=0.6 --sinks=0   any numeric setting can be overridden
+//   bun run sim                    the v1 species (the real core only has the 30 v1 species)
+//   bun run sim --v1               the same (kept for the old flag)
+//   bun run sim --until=180        run to 180 hours of play
+//   bun run sim --seed=7           another map
+//   bun run sim --profile=careless a player who misses chores (also: greedy, cautious)
+//   bun run sim --sinks=0          no habitat upgrades or conservation projects
+//   bun run sim --visitorExp=0.6 --enclosureCoins=300,1500,10000,40000   override any number in src/data/economy.js
 //
-// This is a throwaway prototype. The real numbers move to src/data/economy.js with bun tests on top.
+// Until milestone 8 the core has no staff or visitor stands. The script stands in for caretakers (economy.md §3.3: a
+// wage, 50 work points a day, no XP) so a zoo can grow past what one keeper can do; stands are not modelled, so
+// income is tickets only.
 
-import { readFileSync } from 'node:fs';
+import { ECONOMY } from '../src/data/economy.js';
+import { NEEDS } from '../src/data/animals.js';
+import { SPECIES } from '../src/data/species.js';
+import { ENCLOSURE_SIZES } from '../src/data/world.js';
+import { createWorld } from '../src/core/state.js';
+import { generateMap } from '../src/core/map.js';
+import { buildPathNetwork } from '../src/core/paths.js';
+import { checkPlace, enclosureCost, placeItem, buyPlot, plotCost } from '../src/core/build.js';
+import { buyablePlots, plotCoords } from '../src/core/plots.js';
+import { runHour } from '../src/core/zoo.js';
+import { doChore, CHORES } from '../src/core/chores.js';
+import { enclosuresOf, dailyNeed } from '../src/core/care.js';
+import { buyFood, buyMedicine, addEquipment, checkEquipment, upgradeCost, upgradeEnclosure } from '../src/core/shop.js';
+import { callVet, canMedicate } from '../src/core/illness.js';
+import { marketOf, buyListing, fitOf, transferAnimal, canPart } from '../src/core/market.js';
+import {
+  appealOf, exchangeStars, fundProject, projectCost, setPrice, speciesPrice, storeRoom, storeUpgrade, upgradeStore,
+  visitorsPerDay, zooFoodNeed, borrow, repay, loanLimit,
+} from '../src/core/economy.js';
+import { gainXp } from '../src/core/economy.js';
+import { endTutorial, goalProgress } from '../src/core/goals.js';
+const goalProgressOf = (g) => goalProgress(state, g);
+import { isUnlocked, speciesLevel } from '../src/core/progression.js';
+import { lifeStage } from '../src/core/animals.js';
+import { drivers } from '../src/core/needs.js';
+import { total, spend } from '../src/core/ledger.js';
+import { groundOf, slotsOf, kitOf } from '../src/core/enclosure.js';
+import { DAYS_PER_MONTH, HOURS_PER_DAY, MINUTES_PER_HOUR } from '../src/core/time.js';
+
+// ---- Flags ----------------------------------------------------------------------------------------------------------
 
 const args = Object.fromEntries(
   process.argv.slice(2).map((a) => {
     const [k, v] = a.replace(/^--/, '').split('=');
-    return [k, v === undefined ? true : Number(v)];
+    return [k, v === undefined ? true : v];
   }),
 );
-
-// ---- Numbers from docs/economy.md ---------------------------------------------------------------------------------
-
-const E = {
-  startCoins: 2000,
-  startRep: 30,
-  appeal: [0, 2, 4, 8, 14, 22, 35, 55, 80],
-  extraAnimalAppeal: 0.25,
-  babyAppealMult: 1.5,
-  visitorK: 12,
-  visitorExp: 0.5,
-  weatherAvg: 0.9, // sun/rain/snow/heat averaged over a year
-  feeBase: 4,
-  feeK: 0.15,
-  // stand: [price, purchase chance per visitor, upkeep per month, build cost]
-  stands: {
-    drink: [2, 0.5, 60, 800],
-    coffee: [3, 0.3, 80, 1000],
-    hotdog: [4, 0.4, 100, 1200],
-    icecream: [3, 0.3, 80, 1000],
-    souvenir: [8, 0.2, 200, 2500],
-    restaurant: [10, 0.15, 400, 6000],
-  },
-  standMargin: 0.6,
-  standCapacity: 250, // visitors per day one stand can serve
-  toilet: { cost: 600, upkeep: 60, per: 200 },
-  playground: { cost: 2000, upkeep: 100 },
-  animalPrice: [0, 120, 450, 1100, 2700, 6500, 14000, 32000, 65000], // tier midpoints
-  foodPerDay: [0, 4, 8, 10, 16, 24, 32, 40, 48], // portions × cost per portion
-  enclosureUpkeep: { S: 3, M: 10, L: 30, XL: 80 },
-  enclosureCoins: { S: 300, M: 1500, L: 10000, XL: 40000 },
-  habitatAppeal: 0.15, // per habitat upgrade level (max 3)
-  habitatCostMult: [1, 2, 4], // × enclosureCoins for upgrade 1, 2, 3
-  conservationCost: 1000, // × keeper level per project
-  conservationRep: 1,
-  enclosureStars: { S: 5, M: 10, L: 18, XL: 30 },
-  enclosureGrowth: 0.08,
-  plotStars: 15,
-  plotGrowth: 0.25,
-  enclosuresPerPlot: 6,
-  // staff at quality 3: [wage per month, work points per day]
-  caretaker: [300, 50],
-  janitor: [240, 50],
-  guard: [340],
-  vet: [1400],
-  vetAnimals: 40,
-  keeperPoints: 20, // what the player does by hand per in-game day
-  xpPerPoint: 1.6, // feed 2/pt, water 1/pt, poop 2/pt, clean 1.67/pt
-  workPerAnimal: 2.5, // feed + water + poop
-  workPerEnclosure: 1.5, // a full clean every 2 days
-  litterPerVisitors: 25, // 1 work point per 25 visitors
-  illnessRate: 0.003, // mild illnesses per animal per day, well cared for
-  seriousShare: 0.25,
-  otcMedicine: 30,
-  vetCallout: (tier) => 250 + 50 * tier,
-  vetVisits: 2,
-  happyThreshold: 0.75,
-  happyStarEvery: 1, // days
-  levelUpStars: (level) => 2 + Math.floor(level / 10),
-  goalEvery: 6, // days per completed goal (3 active goals)
-  goalStars: 4,
-  goalXpBase: 60,
-  goalXpPerLevel: 10,
-  firstBirthStars: 3,
-  birthXp: 25,
-  newSpeciesXp: 25,
-  newSpeciesXpPerTier: 25,
-  xpBase: 30,
-  xpExp: 1.55,
-  janitorAtLitter: 8, // unattended litter points before the player hires a janitor
-
-  levelCap: 50,
-  tierUnlock: [0, 1, 2, 5, 11, 17, 24, 32, 41],
-  tier3Level: 5,
-  tutorialCoins: 1000, // reward for finishing the tutorial goals
-  sinks: 1, // 0 turns off habitat upgrades and conservation projects
-  gestationDays: [0, 25, 30, 40, 45, 50, 80, 100, 120], // also used as days to maturity
-  groupCap: 5,
-  starToCoins: 100,
-  loanInterest: 0.02,
-  yearDays: 84,
+const PROFILES = {
+  // Work points the keeper puts in a day, how often chores are missed, the price step, and how much spare cash
+  // (months of costs) the player keeps before spending.
+  good: { keeperPoints: 20, skip: 0, price: 2, reserve: 1 },
+  careless: { keeperPoints: 12, skip: 0.35, price: 2, reserve: 0.5 },
+  greedy: { keeperPoints: 20, skip: 0, price: 3, reserve: 0.5 },
+  cautious: { keeperPoints: 20, skip: 0, price: 1, reserve: 3 },
 };
+const profile = PROFILES[args.profile ?? 'good'] ?? PROFILES.good;
+const SEED = Number(args.seed ?? 6);
+const SINKS = args.sinks === undefined ? true : Number(args.sinks) !== 0;
 
-// --key=value overrides any numeric setting; --enclosureCoins=a,b,c,d sets S,M,L,XL.
+// --key=value overrides any economy number; a comma list overrides an array or a per-size table.
 for (const [k, v] of Object.entries(args)) {
-  if (typeof E[k] === 'number') E[k] = v;
+  if (!(k in ECONOMY) || v === true) continue;
+  const cur = ECONOMY[k];
+  if (typeof cur === 'number') ECONOMY[k] = Number(v);
+  else if (Array.isArray(cur)) ECONOMY[k] = String(v).split(',').map(Number);
+  else if (cur && typeof cur === 'object' && ['S', 'M', 'L', 'XL'].every((s) => s in cur)) {
+    const n = String(v).split(',').map(Number);
+    ECONOMY[k] = { S: n[0], M: n[1], L: n[2], XL: n[3] };
+  }
 }
-if (process.argv.some((a) => a.startsWith('--enclosureCoins='))) {
-  const v = process.argv.find((a) => a.startsWith('--enclosureCoins=')).split('=')[1].split(',').map(Number);
-  E.enclosureCoins = { S: v[0], M: v[1], L: v[2], XL: v[3] };
-}
-if (process.argv.some((a) => a.startsWith('--enclosureUpkeep='))) {
-  const v = process.argv.find((a) => a.startsWith('--enclosureUpkeep=')).split('=')[1].split(',').map(Number);
-  E.enclosureUpkeep = { S: v[0], M: v[1], L: v[2], XL: v[3] };
-}
-E.tierUnlock[3] = E.tier3Level;
-E.xpToNext = (level) => Math.round(E.xpBase * level ** E.xpExp);
-E.goalXp = (level) => E.goalXpBase + E.goalXpPerLevel * level;
 
-const MONTH = 7;
+// Staff stand-in until milestone 8 (economy.md §3.3, quality 3).
+const CARETAKER = { wage: 300, points: 50 };
+// Work points per chore (economy.md §3.3).
+const POINTS = { poop: 0.5, water: 1, feed: 1, medicine: 2, repair: 3, clean: 3 };
 const MIN_PER_DAY = 2;
 
-// ---- Species catalogue -------------------------------------------------------------------------------------------
+// ---- The zoo --------------------------------------------------------------------------------------------------------
 
-const catalogue = readFileSync(new URL('../docs/species.md', import.meta.url), 'utf8')
-  .split('\n')
-  .filter((l) => /^\| \d+ \|/.test(l))
-  .map((l) => {
-    const c = l.split('|').map((x) => x.trim());
-    return { name: c[2], tier: Number(c[5]), v1: c[8].includes('v1') };
-  })
-  .filter((sp) => !args.v1 || sp.v1);
+const map = generateMap(SEED);
+const state = createWorld({ seed: SEED, name: 'Sim Park' });
+const sim = { caretakers: 0, log: [], hash: 0 };
+const log = (what) => sim.log.push({ hour: hour(), what });
+const hour = () => Math.floor(state.clock.minute / MINUTES_PER_HOUR);
+const startHour = hour();
+const playMinutes = () => ((hour() - startHour) / HOURS_PER_DAY) * MIN_PER_DAY;
 
-const sizeForTier = (t) => (t <= 2 ? 'S' : t <= 4 ? 'M' : t <= 6 ? 'L' : 'XL');
-
-// ---- State -------------------------------------------------------------------------------------------------------
-
-const sheep = catalogue.find((sp) => sp.name === 'Domestic sheep');
-const s = {
-  day: 0,
-  coins: E.startCoins,
-  stars: 0,
-  xp: 0,
-  level: 1,
-  rep: E.startRep,
-  happiness: 0.3, // the neglected sheep
-  loan: 0,
-  plots: 0,
-  enclosures: [
-    { size: 'S', species: sheep },
-    { size: 'S', species: null },
-  ],
-  groups: new Map([[sheep.name, { sp: sheep, adults: 1, babies: [], lastBirth: -999 }]]),
-  staff: { caretaker: 0, janitor: 0, guard: 0, vet: 0 },
-  stands: { drink: 0, coffee: 0, hotdog: 0, icecream: 0, souvenir: 0, restaurant: 0 },
-  toilets: 0,
-  playground: 0,
-  firstBirth: new Set(),
-  visitors: 0,
-  litterCov: 1,
-  inspection: 50,
-  month: { income: 0, expense: 0, capex: 0 },
-  last: { income: 0, expense: 0, capex: 0 },
-  lastMonthProfit: 0,
-  events: [],
-};
-
-const log = (what) => s.events.push({ day: s.day, what });
-const animalCount = () => [...s.groups.values()].reduce((n, g) => n + g.adults + g.babies.length, 0);
-const ownedNames = () => new Set([...s.enclosures].filter((e) => e.species).map((e) => e.species.name));
-const topTier = () => Math.max(0, ...[...s.groups.values()].map((g) => g.sp.tier));
-
-// Running costs (food, upkeep, wages, medicine) vs purchases (animals, enclosures, facilities).
-function spend(amount) {
-  s.coins -= amount;
-  s.month.expense += amount;
-}
-function buy(amount) {
-  s.coins -= amount;
-  s.month.capex += amount;
-}
-function earn(amount) {
-  s.coins += amount;
-  s.month.income += amount;
-}
-function addXp(xp) {
-  s.xp += xp;
-  while (s.level < E.levelCap && s.xp >= E.xpToNext(s.level)) {
-    s.xp -= E.xpToNext(s.level);
-    s.level++;
-    s.stars += E.levelUpStars(s.level);
-    log(`level ${s.level}`);
-  }
+/** A seeded coin toss for the careless profile. */
+function chance(salt) {
+  let h = 2166136261 ^ sim.hash++;
+  for (const c of `${SEED}:${salt}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return ((h >>> 0) % 10000) / 10000;
 }
 
-function monthlyCosts() {
-  const wages =
-    s.staff.caretaker * E.caretaker[0] + s.staff.janitor * E.janitor[0] + s.staff.guard * E.guard[0] + s.staff.vet * E.vet[0];
+const monthlyCosts = () => {
   let daily = 0;
-  for (const g of s.groups.values()) daily += (g.adults + g.babies.length * 0.5) * E.foodPerDay[g.sp.tier];
-  for (const e of s.enclosures) daily += E.enclosureUpkeep[e.size];
-  let upkeep = s.toilets * E.toilet.upkeep + s.playground * E.playground.upkeep;
-  for (const [k, n] of Object.entries(s.stands)) upkeep += n * E.stands[k][2];
-  return wages + daily * MONTH + upkeep;
-}
-const reserve = () => monthlyCosts();
-const canAfford = (cost) => s.coins - cost >= reserve();
+  for (const p of state.placements) if (p.kind === 'enclosure') daily += ECONOMY.enclosureUpkeep[p.size];
+  for (const [food, n] of Object.entries(zooFoodNeed(state))) daily += n * ECONOMY.foodPrices[food];
+  return daily * DAYS_PER_MONTH + sim.caretakers * CARETAKER.wage + (state.loan ?? 0) * ECONOMY.loanInterest;
+};
+const reserve = () => monthlyCosts() * profile.reserve;
+const canAfford = (cost) => state.coins - cost >= reserve();
 
-// ---- One in-game day ---------------------------------------------------------------------------------------------
+// ---- Chores: the keeper first (XP), then the caretakers ---------------------------------------------------------
 
-function simulateDay() {
-  const animals = animalCount();
-
-  // Work: staff first, the keeper covers the rest, litter last.
-  const animalWork = animals * E.workPerAnimal + s.enclosures.length * E.workPerEnclosure;
-  const careCap = s.staff.caretaker * E.caretaker[1];
-  const keeperOnAnimals = Math.min(E.keeperPoints, Math.max(0, animalWork - careCap));
-  const coverage = animalWork === 0 ? 1 : Math.min(1, (careCap + keeperOnAnimals) / animalWork);
-  const litterWork = s.visitors / E.litterPerVisitors;
-  const keeperLeft = E.keeperPoints - keeperOnAnimals;
-  const keeperOnLitter = Math.min(keeperLeft, Math.max(0, litterWork - s.staff.janitor * E.janitor[1]));
-  s.litterCov = litterWork === 0 ? 1 : Math.min(1, (s.staff.janitor * E.janitor[1] + keeperOnLitter) / litterWork);
-  addXp((keeperOnAnimals + keeperOnLitter) * E.xpPerPoint);
-
-  // Happiness drifts toward what the care level supports.
-  const target = 0.35 + 0.55 * coverage;
-  s.happiness += (target - s.happiness) * 0.1;
-
-  // Illness (expected values).
-  const guardsOk = s.staff.guard >= Math.ceil(s.enclosures.length / 6) || s.visitors < 100;
-  const ill = animals * E.illnessRate * (1 + 2 * (1 - coverage)) * (guardsOk ? 1 : 1.5);
-  spend(ill * (1 - E.seriousShare) * E.otcMedicine);
-  if (!s.staff.vet) spend(ill * E.seriousShare * E.vetVisits * E.vetCallout(Math.max(1, topTier() - 1)));
-
-  // Appeal and visitors.
-  let appeal = 0;
-  for (const e of s.enclosures) {
-    const g = e.species && s.groups.get(e.species.name);
-    if (!g) continue;
-    const base = E.appeal[g.sp.tier] * (1 + E.habitatAppeal * (e.quality ?? 0));
-    const youngBabies = g.babies.filter((age) => age < 30).length;
-    const extra = Math.max(0, g.adults - 1) + (g.babies.length - youngBabies) + youngBabies * E.babyAppealMult;
-    appeal += base * (1 + E.extraAnimalAppeal * extra);
-  }
-  appeal *= s.happiness;
-  s.appeal = appeal;
-  s.visitors = appeal > 0 ? E.visitorK * appeal ** E.visitorExp * (0.5 + s.rep / 100) * E.weatherAvg : 0;
-  const fee = E.feeBase + E.feeK * Math.sqrt(appeal);
-  s.fee = fee;
-  let standGross = 0;
-  for (const [k, n] of Object.entries(s.stands)) {
-    if (!n) continue;
-    const served = Math.min(1, (n * E.standCapacity) / Math.max(1, s.visitors));
-    standGross += s.visitors * served * E.stands[k][1] * E.stands[k][0];
-  }
-  earn(s.visitors * fee + standGross * E.standMargin);
-
-  // Daily costs; wages, facility upkeep and loan interest monthly.
-  let food = 0;
-  for (const g of s.groups.values()) food += (g.adults + g.babies.length * 0.5) * E.foodPerDay[g.sp.tier];
-  let upkeep = 0;
-  for (const e of s.enclosures) upkeep += E.enclosureUpkeep[e.size];
-  spend(food + upkeep);
-  if (s.day % MONTH === MONTH - 1) {
-    const wages =
-      s.staff.caretaker * E.caretaker[0] + s.staff.janitor * E.janitor[0] + s.staff.guard * E.guard[0] + s.staff.vet * E.vet[0];
-    let fac = s.toilets * E.toilet.upkeep + s.playground * E.playground.upkeep;
-    for (const [k, n] of Object.entries(s.stands)) fac += n * E.stands[k][2];
-    spend(wages + fac + s.loan * E.loanInterest);
-    s.lastMonthProfit = s.month.income - s.month.expense;
-    s.last = s.month;
-    s.month = { income: 0, expense: 0, capex: 0 };
-  }
-
-  // Breeding and transfers of surplus adults.
-  for (const g of s.groups.values()) {
-    g.babies = g.babies.map((a) => a + 1);
-    const grown = g.babies.filter((a) => a >= E.gestationDays[g.sp.tier]).length;
-    g.babies = g.babies.filter((a) => a < E.gestationDays[g.sp.tier]);
-    g.adults += grown;
-    while (g.adults + g.babies.length > E.groupCap - 1 && g.adults > 2 && grown) {
-      g.adults--;
-      s.stars += Math.ceil(g.sp.tier / 2);
-      s.rep = Math.min(100, s.rep + 2);
-      break;
+function choreList() {
+  const out = [];
+  for (const p of enclosuresOf(state)) {
+    const residents = state.animals.filter((a) => a.enclosure === p.id);
+    const c = p.care;
+    if (residents.length) {
+      const need = dailyNeed(state, p);
+      if (Object.entries(need).some(([f, n]) => (c.feeder[f] ?? 0) < n)) out.push({ kind: 'feed', enclosure: p.id });
+      if (c.water < 70 || c.waterQuality < 60) out.push({ kind: 'water', enclosure: p.id });
+      for (const a of residents) if (a.illness?.severity === 'mild') out.push({ kind: 'medicine', enclosure: p.id, animal: a.id });
     }
-    const total = g.adults + g.babies.length;
-    if (g.adults >= 2 && s.happiness >= 0.7 && total < E.groupCap && s.day - g.lastBirth >= E.gestationDays[g.sp.tier]) {
-      g.babies.push(0);
-      g.lastBirth = s.day;
-      addXp(E.birthXp);
-      if (!s.firstBirth.has(g.sp.name)) {
-        s.firstBirth.add(g.sp.name);
-        s.stars += E.firstBirthStars;
-        if (s.firstBirth.size === 1) log(`first birth (${g.sp.name})`);
+    if (c.broken || c.fence < 40) out.push({ kind: 'repair', enclosure: p.id });
+    for (const serial of c.poop) out.push({ kind: 'poop', enclosure: p.id, serial });
+    if (c.cleanliness < 70) out.push({ kind: 'clean', enclosure: p.id });
+  }
+  // Food and water everywhere first, then medicine, repairs, poop and cleaning.
+  const order = ['feed', 'water', 'medicine', 'repair', 'poop', 'clean'];
+  return out.sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind));
+}
+
+function doChores(keeperPoints, rounds) {
+  let keeper = keeperPoints;
+  let staff = (sim.caretakers * CARETAKER.points) / rounds;
+  let left = 0;
+  for (const c of choreList()) {
+    const pts = POINTS[c.kind];
+    if (c.kind === 'medicine') {
+      const a = state.animals.find((b) => b.id === c.animal);
+      const can = a && canMedicate(state, a);
+      if (can && !can.ok && can.reason === 'no-medicine') buyMedicine(state, can.medicine, 1);
+    }
+    if (keeper >= pts) {
+      if (profile.skip && chance(`skip:${c.kind}`) < profile.skip) continue;
+      const r = doChore(state, c, state.clock.minute);
+      keeper -= pts;
+      if (r.ok) events(gainXp(state, r.xp, 'chore'));
+    } else if (staff >= pts) {
+      doChore(state, c, state.clock.minute);
+      staff -= pts;
+    } else left += pts;
+  }
+  return left;
+}
+
+/** Finds coins for something that can't wait (food, the vet): stars first, then the bank. */
+function ensureCash(amount) {
+  if (state.coins >= amount) return true;
+  const stars = Math.min(state.stars, Math.ceil((amount - state.coins) / ECONOMY.starToCoins));
+  if (stars > 0) {
+    exchangeStars(state, stars);
+    sim.exchanged = (sim.exchanged ?? 0) + stars;
+  }
+  if (state.coins >= amount) return true;
+  const room = loanLimit(state) - (state.loan ?? 0);
+  const ask = Math.min(room, Math.ceil((amount - state.coins + 500) / ECONOMY.loanStep) * ECONOMY.loanStep);
+  if (ask > 0 && borrow(state, ask).ok && !sim.borrowed) {
+    sim.borrowed = true;
+    log('first loan');
+  }
+  return state.coins >= amount;
+}
+
+// ---- Vet, food, staff -------------------------------------------------------------------------------------------------
+
+function careForIll() {
+  for (const a of state.animals) {
+    if (!a.illness || a.illness.severity === 'mild') continue;
+    if (state.vetCalls.some((c) => c.animal === a.id)) continue;
+    if (a.illness.nextCheck != null && state.clock.minute < a.illness.nextCheck) continue;
+    ensureCash(ECONOMY.vetBase + ECONOMY.vetPerTier * BY_ID[a.species].tier);
+    callVet(state, a, state.clock.minute);
+  }
+}
+
+function stockFood() {
+  const need = zooFoodNeed(state);
+  for (const [food, n] of Object.entries(need)) {
+    const have = state.store.food[food] ?? 0;
+    if (have >= n * 4) continue;
+    let want = Math.min(storeRoom(state), Math.ceil(n * 8 - have));
+    const up = storeUpgrade(state);
+    if (want < n * 2 && up && state.level >= up.level && canAfford(up.price)) {
+      upgradeStore(state);
+      want = Math.min(storeRoom(state), Math.ceil(n * 8 - have));
+    }
+    if (want > 0 && ensureCash(want * ECONOMY.foodPrices[food])) buyFood(state, food, want);
+  }
+}
+
+function hireCaretakers(left) {
+  if (left > 4 && state.coins > CARETAKER.wage * 2 + reserve() * 0.5) {
+    sim.caretakers++;
+    if (sim.caretakers === 1) log('first caretaker (stand-in)');
+  }
+}
+
+// ---- Animals and enclosures -------------------------------------------------------------------------------------------
+
+const BY_ID = Object.fromEntries(SPECIES.map((s) => [s.id, s]));
+const owned = () => new Set(state.animals.map((a) => a.species));
+const target = (sp) => Math.max(2, NEEDS[sp].group[0]);
+/** The group the player keeps: a little above the minimum, so there's room for babies to grow up. */
+const keep = (sp) => Math.min(NEEDS[sp].group[1], Math.max(target(sp) + 1, 3));
+/** The smallest enclosure that holds a group of the species with room for babies. */
+const sizeFor = (sp) => ['S', 'M', 'L', 'XL'].find((s) => ENCLOSURE_SIZES[s] ** 2 >= NEEDS[sp].space * (target(sp) + 2)) ?? 'XL';
+
+/** The best unlocked species the zoo doesn't have yet. */
+function wantedSpecies() {
+  const have = owned();
+  const homes = new Set(enclosuresOf(state).filter((p) => state.animals.some((a) => a.enclosure === p.id)).map((p) => p.id));
+  const planned = new Set(enclosuresOf(state).filter((p) => !homes.has(p.id) && p.plan).map((p) => p.plan));
+  return SPECIES.filter((s) => NEEDS[s.id] && isUnlocked(state, 'species', s.id) && !have.has(s.id) && !planned.has(s.id)).sort((a, b) => b.tier - a.tier || speciesLevel(b.id) - speciesLevel(a.id));
+}
+
+/** Buys what the market has for the zoo's empty or short-handed enclosures. */
+function stockAnimals() {
+  const m = marketOf(state);
+  for (const p of enclosuresOf(state)) {
+    const residents = state.animals.filter((a) => a.enclosure === p.id);
+    const sp = residents[0]?.species ?? p.plan;
+    if (!sp) continue;
+    const need = target(sp) - residents.filter((a) => a.species === sp).length;
+    if (need <= 0) continue;
+    const sexes = new Set(residents.filter((a) => a.species === sp).map((a) => a.sex));
+    for (const l of m.listings) {
+      if (l.bought || l.species !== sp) continue;
+      if (sexes.size === 1 && sexes.has(l.sex) && need <= 1) continue;
+      if (!canAfford(l.price)) continue;
+      const r = buyListing(state, l.id, p.id);
+      if (r.ok) {
+        events(r.events);
+        if (BY_ID[sp].tier >= 3 && !sim.tier3) {
+          sim.tier3 = true;
+          log(`first tier 3+ species (${BY_ID[sp].name})`);
+        }
+        sexes.add(l.sex);
+        break;
       }
     }
   }
-
-  // Stars and XP from care, goals and the yearly events.
-  if (animals && s.happiness >= E.happyThreshold && s.day % E.happyStarEvery === 0) s.stars++;
-  if (s.day === 5) earn(E.tutorialCoins);
-  if (s.day > 0 && s.day % E.goalEvery === 0) {
-    s.stars += E.goalStars;
-    addXp(E.goalXp(s.level));
-  }
-  if (s.day > 0 && s.day % E.yearDays === 0) {
-    if (s.happiness >= 0.8 && s.litterCov >= 0.9) [s.inspection, s.stars] = [90, s.stars + 5];
-    else if (s.happiness >= 0.65) [s.inspection, s.stars] = [70, s.stars + 2];
-    else [s.inspection] = [40, spend(500)];
-    addXp(75);
-    if (s.rep >= 60) {
-      s.stars += 7;
-      addXp(150);
-    }
-  }
-
-  // Reputation drifts toward its target by at most 1 a day.
-  const hasFood = s.stands.coffee + s.stands.hotdog + s.stands.restaurant > 0;
-  const toiletsOk = s.toilets >= Math.ceil(s.visitors / E.toilet.per);
-  const visitorHappy =
-    40 + 10 * (s.stands.drink > 0) + 10 * hasFood + 10 * toiletsOk + 10 + 10 * (s.playground + s.stands.souvenir > 0);
-  const variety = 100 * (1 - Math.exp(-s.groups.size / 25));
-  const repTarget =
-    0.4 * s.happiness * 100 + 0.25 * visitorHappy + 0.15 * variety + 0.1 * s.litterCov * 100 + 0.1 * s.inspection;
-  s.rep += Math.max(-1, Math.min(1, repTarget - s.rep));
-
-  // Loans.
-  if (s.coins < 0) {
-    s.loan += -s.coins + 500;
-    s.coins = 500;
-  } else if (s.loan && s.coins > s.loan + 3 * reserve()) {
-    s.coins -= s.loan;
-    s.loan = 0;
-  }
-
-  decide(animalWork, careCap, litterWork);
-  s.day++;
 }
 
-// ---- The player's choices ----------------------------------------------------------------------------------------
-
-function hire(role, wage) {
-  if (s.coins - 2 * wage < reserve() * 0.5) return false;
-  s.staff[role]++;
-  if (s.staff[role] === 1) log(`first ${role}`);
-  return true;
+let net = null;
+/** The first spot in unlocked land where an enclosure fits, searching outward from the gate. */
+function findSpot(item) {
+  net = buildPathNetwork(map, state.plots, state.placements);
+  const gate = state.placements.find((p) => p.kind === 'entrance-gate');
+  const spots = [];
+  for (const i of state.plots) {
+    const { px, pz } = plotCoords(i);
+    for (let z = pz * 24; z < pz * 24 + 24; z += 2) for (let x = px * 24; x < px * 24 + 24; x += 2) spots.push({ x, z, d: Math.hypot(x - gate.x, z - gate.z) });
+  }
+  spots.sort((a, b) => a.d - b.d);
+  for (const s of spots) {
+    for (const rot of [0, 1, 2, 3]) {
+      const r = checkPlace(state, map, item, { x: s.x, z: s.z, rot }, net);
+      if (r.ok) return { x: s.x, z: s.z, rot };
+      if (r.reason === 'stars' || r.reason === 'coins' || r.reason === 'level') return null;
+    }
+  }
+  return 'no-room';
 }
 
-// The highest-tier unlocked species we don't own yet that we can stock soon.
-function pickSpecies() {
-  const owned = ownedNames();
-  const open = catalogue.filter((sp) => !owned.has(sp.name) && E.tierUnlock[sp.tier] <= s.level);
-  const affordable = open.filter((sp) => 2 * E.animalPrice[sp.tier] <= s.coins + Math.max(0, s.lastMonthProfit));
-  return affordable.sort((a, b) => b.tier - a.tier)[0] ?? null;
+function expand() {
+  // Every enclosure stocked (or waiting for the market) first.
+  const empty = enclosuresOf(state).filter((p) => !state.animals.some((a) => a.enclosure === p.id));
+  for (const p of empty) if (!p.plan) {
+    const sp = wantedSpecies().find((s) => fitOf(state, s.id, p.id).fit === 'good');
+    if (sp) p.plan = sp.id;
+  }
+  if (empty.length) return;
+  // The best species the zoo can afford to house and stock now.
+  const price = (x) => ECONOMY.enclosureCoins[sizeFor(x.id)] + target(x.id) * speciesPrice(x.id);
+  const sp = wantedSpecies().find((x) => canAfford(price(x)));
+  if (!sp) return;
+  const item = { kind: 'enclosure', size: sizeFor(sp.id), biome: sp.biome };
+  const cost = enclosureCost(state, item.size);
+  if (state.stars < cost.stars) return;
+  const spot = findSpot(item);
+  if (spot === 'no-room') {
+    const plot = buyablePlots(state.plots).sort((a, b) => Math.abs(plotCoords(a).px - 4.5) + plotCoords(b).pz - (Math.abs(plotCoords(b).px - 4.5) + plotCoords(a).pz))[0];
+    if (plot != null && state.stars >= plotCost(state).stars) buyPlot(state, plot);
+    return;
+  }
+  if (!spot) return;
+  const r = placeItem(state, map, item, spot, net);
+  if (r.ok) r.placement.plan = sp.id;
 }
 
-function decide(animalWork, careCap, litterWork) {
-  // Staff: keep the keeper's own load at or below their capacity.
-  if (animalWork - careCap > E.keeperPoints) hire('caretaker', E.caretaker[0]);
-  const janitorCap = s.staff.janitor * E.janitor[1];
-  const unattended = litterWork - janitorCap - Math.max(0, E.keeperPoints - Math.max(0, animalWork - careCap));
-  if (unattended > E.janitorAtLitter) hire('janitor', E.janitor[0]);
-  if (s.visitors >= 100 && s.staff.guard < Math.ceil(s.enclosures.length / 6)) hire('guard', E.guard[0]);
-  const animals = animalCount();
-  if (animals >= 25 && s.staff.vet < Math.ceil(animals / E.vetAnimals)) hire('vet', E.vet[0]);
-
-  // Basic visitor facilities first.
-  const v = s.visitors;
-  const wantToilets = v > 40 ? Math.ceil(v / E.toilet.per) : 0;
-  if (s.toilets < wantToilets && canAfford(E.toilet.cost)) {
-    buy(E.toilet.cost);
-    s.toilets++;
-  }
-  const standWants = [
-    ['drink', v > 0 ? Math.ceil(v / E.standCapacity) : 0],
-    ['coffee', v > 60 ? Math.ceil(v / E.standCapacity) : 0],
-    ['hotdog', v > 100 ? Math.ceil(v / E.standCapacity) : 0],
-  ];
-  for (const [k, want] of standWants) {
-    if (s.stands[k] < want && canAfford(E.stands[k][3])) {
-      buy(E.stands[k][3]);
-      s.stands[k]++;
-      if (k === 'drink' && s.stands[k] === 1) log('first stand');
+/** Equipment the residents enjoy or need for the temperature. */
+function equip() {
+  for (const p of enclosuresOf(state)) {
+    const residents = state.animals.filter((a) => a.enclosure === p.id);
+    if (!residents.length) continue;
+    const wants = new Set();
+    for (const a of residents) {
+      for (const d of drivers(state, a, state.clock.minute)) {
+        if (d.note === 'driver.enrichment.missing') wants.add(d.params.item);
+        if (d.note === 'driver.temperature.cold' && d.score < 70) wants.add('heater');
+        if (d.note === 'driver.temperature.hot' && d.score < 70) wants.add('cooler');
+        if (d.note === 'driver.water.pool') wants.add('pool');
+      }
+    }
+    for (const id of wants) {
+      const c = checkEquipment(state, p, id);
+      if (c.ok && canAfford(c.cost)) addEquipment(state, p, id);
+    }
+    // A feeder and a water point for every four animals or so.
+    for (const id of ['water', 'feeder']) {
+      const have = kitOf(state, p).filter((e) => e === id).length;
+      if (have < Math.ceil(residents.length / 4) && checkEquipment(state, p, id).ok && canAfford(ECONOMY.equipmentPrices[id])) addEquipment(state, p, id);
     }
   }
+}
 
-  // Animals: fill empty enclosures with a breeding pair; give lone animals a partner.
-  for (const e of s.enclosures) if (!e.species) e.species = pickSpecies();
-  for (const e of s.enclosures) {
-    if (!e.species || s.groups.has(e.species.name)) continue;
-    const price = E.animalPrice[e.species.tier];
-    if (canAfford(2 * price)) {
-      buy(2 * price);
-      s.groups.set(e.species.name, { sp: e.species, adults: 2, babies: [], lastBirth: s.day });
-      addXp(E.newSpeciesXp + E.newSpeciesXpPerTier * e.species.tier);
-      if (e.species.tier >= 3 && !s.events.some((x) => x.what.startsWith('first tier 3')))
-        log(`first tier 3+ species (${e.species.name})`);
-    }
+/** Breeding on while a group is below the size the player keeps, off once it's there (the panel's toggle). */
+function planBreeding() {
+  for (const p of enclosuresOf(state)) {
+    const residents = state.animals.filter((a) => a.enclosure === p.id);
+    const sp = residents[0]?.species;
+    if (!sp) continue;
+    const on = residents.filter((a) => a.species === sp).length < keep(sp);
+    for (const a of residents) a.breeding = on;
   }
-  for (const g of s.groups.values()) {
-    if (g.adults === 1 && canAfford(E.animalPrice[g.sp.tier])) {
-      buy(E.animalPrice[g.sp.tier]);
-      g.adults++;
-    }
-  }
+}
 
-  // New enclosure (stars) once every enclosure is stocked: the best species we can stock soon.
-  const allStocked = s.enclosures.every((e) => e.species && s.groups.has(e.species.name));
-  if (allStocked) {
-    const pick = pickSpecies();
-    if (pick) {
-      const plotsNeeded = Math.max(0, Math.ceil((s.enclosures.length + 1) / E.enclosuresPerPlot) - 1);
-      if (s.plots < plotsNeeded) {
-        const cost = Math.round(E.plotStars * (1 + E.plotGrowth * s.plots));
-        if (s.stars >= cost) {
-          s.stars -= cost;
-          s.plots++;
-        }
-      } else {
-        const size = sizeForTier(pick.tier);
-        const cost = Math.round(E.enclosureStars[size] * (1 + E.enclosureGrowth * s.enclosures.length));
-        if (s.stars >= cost && canAfford(E.enclosureCoins[size] + 2 * E.animalPrice[pick.tier])) {
-          s.stars -= cost;
-          buy(E.enclosureCoins[size]);
-          s.enclosures.push({ size, species: pick });
-        }
+/** Surplus animals go to partner zoos (stars and reputation) when an enclosure gets crowded or a group too big. */
+function transferSurplus() {
+  for (const p of enclosuresOf(state)) {
+    const residents = state.animals.filter((a) => a.enclosure === p.id);
+    const needed = residents.reduce((s, a) => s + NEEDS[a.species].space, 0);
+    const sp = residents[0]?.species;
+    const big = sp && residents.filter((a) => a.species === sp).length > keep(sp);
+    if (needed <= groundOf(state, p) && !big) continue;
+    const stage = (a) => lifeStage(a, state.clock.minute);
+    const young = residents.filter((a) => canPart(state, a.id).ok).sort((x, y) => Number(stage(x) !== 'juvenile') - Number(stage(y) !== 'juvenile') || y.bornMinute - x.bornMinute);
+    let count = residents.filter((a) => a.species === sp).length;
+    for (const a of young) {
+      if (count <= keep(sp)) break;
+      // Keep a breeding pair.
+      const same = state.animals.filter((b) => b.enclosure === p.id && b.species === a.species && b.sex === a.sex && b !== a && lifeStage(b, state.clock.minute) !== 'baby');
+      if (!same.length) continue;
+      const r = transferAnimal(state, a.id);
+      if (r.ok) {
+        sim.transfers = (sim.transfers ?? 0) + 1;
+        count--;
       }
     }
   }
+}
 
-  // Exchange stars the player can't use soon (more than two enclosures' worth) when coins are the bottleneck.
-  const nextEnclosure = Math.round(E.enclosureStars.L * (1 + E.enclosureGrowth * s.enclosures.length));
-  const spare = s.stars - 2 * nextEnclosure;
-  if (spare > 0 && s.coins < 2 * reserve() + 2 * E.animalPrice[Math.min(8, topTier() + 1)]) {
-    s.stars -= spare;
-    s.coins += spare * E.starToCoins;
-    s.exchanged = (s.exchanged ?? 0) + spare;
-  }
-
-  // Extras once the basics are covered.
-  const extras = [
-    ['icecream', v > 150 ? Math.ceil(v / E.standCapacity) : 0],
-    ['souvenir', v > 200 ? Math.ceil(v / E.standCapacity) : 0],
-    ['restaurant', v > 400 ? Math.ceil(v / E.standCapacity / 2) : 0],
-  ];
-  for (const [k, want] of extras) {
-    if (s.stands[k] < want && canAfford(E.stands[k][3] * 2)) {
-      buy(E.stands[k][3]);
-      s.stands[k]++;
+/** A player works toward the active goals they can act on directly. */
+function pursueGoals() {
+  for (const g of state.progress.goals) {
+    if (g.kind === 'fund' && isUnlocked(state, 'conservation') && canAfford(projectCost(state))) fundProject(state, ECONOMY.projects[(sim.funded = (sim.funded ?? 0) + 1) % ECONOMY.projects.length].id);
+    if (g.kind === 'breed') for (const a of state.animals) if (a.species === g.params.species) a.breeding = true;
+    if (g.kind === 'upgrade') {
+      const p = enclosuresOf(state).filter((q) => (q.upgrade ?? 0) < g.target && upgradeCost(state, q) != null).sort((a, b) => upgradeCost(state, a) - upgradeCost(state, b))[0];
+      if (p && canAfford(upgradeCost(state, p))) upgradeEnclosure(state, p);
     }
   }
-  if (v > 150 && !s.playground && canAfford(E.playground.cost * 2)) {
-    buy(E.playground.cost);
-    s.playground = 1;
-  }
-  if (!E.sinks) return;
+}
 
-  // Habitat upgrades: the cheapest one first, once next expansion is funded.
-  const owned = ownedNames();
-  const nextSp = catalogue
-    .filter((sp) => !owned.has(sp.name) && E.tierUnlock[sp.tier] <= s.level)
-    .sort((a, b) => b.tier - a.tier)[0];
-  const expansion = nextSp ? E.enclosureCoins[sizeForTier(nextSp.tier)] + 2 * E.animalPrice[nextSp.tier] : 0;
-  const upgradable = s.enclosures
-    .filter((e) => e.species && (e.quality ?? 0) < 3)
-    .map((e) => ({ e, cost: E.enclosureCoins[e.size] * E.habitatCostMult[e.quality ?? 0] }))
+function money() {
+  // Exchange spare stars when coins are the bottleneck.
+  const next = enclosureCost(state, 'L').stars;
+  const spare = state.stars - 2 * next;
+  const sp = wantedSpecies()[0];
+  const wanted = sp ? ECONOMY.enclosureCoins[sizeFor(sp.id)] + target(sp.id) * speciesPrice(sp.id) : 0;
+  const lastMonth = state.ledger.months.at(-1);
+  const losing = lastMonth && total(lastMonth.income) < total(lastMonth.expenses);
+  if (spare > 0 && (state.coins < 2 * reserve() + wanted || losing)) {
+    exchangeStars(state, spare);
+    sim.exchanged = (sim.exchanged ?? 0) + spare;
+  }
+  // Borrow when broke; repay when flush.
+  if (state.coins < 0) {
+    const r = borrow(state, Math.min(loanLimit(state) - state.loan, Math.ceil((-state.coins + 500) / 500) * 500));
+    if (r.ok && !sim.borrowed) {
+      sim.borrowed = true;
+      log('first loan');
+    }
+  } else if (state.loan && state.coins > state.loan + 3 * reserve()) repay(state, state.loan);
+  if (!SINKS) return;
+  // Habitat upgrades: the cheapest one, once the next expansion is funded.
+  const up = enclosuresOf(state)
+    .filter((p) => state.animals.some((a) => a.enclosure === p.id) && upgradeCost(state, p) != null)
+    .map((p) => ({ p, cost: upgradeCost(state, p) }))
     .sort((a, b) => a.cost - b.cost)[0];
-  if (upgradable && canAfford(upgradable.cost + expansion)) {
-    buy(upgradable.cost);
-    upgradable.e.quality = (upgradable.e.quality ?? 0) + 1;
-    s.upgrades = (s.upgrades ?? 0) + 1;
+  if (up && canAfford(up.cost + wanted)) {
+    upgradeEnclosure(state, up.p);
+    sim.upgrades = (sim.upgrades ?? 0) + 1;
   }
-
-  // Conservation projects soak up anything beyond six months of costs plus the next expansion.
-  const project = E.conservationCost * s.level;
-  while (s.coins - project > 6 * reserve() + expansion) {
-    buy(project);
-    s.conservation = (s.conservation ?? 0) + project;
-    s.rep = Math.min(100, s.rep + E.conservationRep);
+  // Conservation soaks up anything beyond six months of costs and the next expansion.
+  if (isUnlocked(state, 'conservation')) {
+    while (state.coins - projectCost(state) > 6 * monthlyCosts() + wanted) {
+      const r = fundProject(state, ECONOMY.projects[(sim.funded ?? 0) % ECONOMY.projects.length].id);
+      if (!r.ok) break;
+      sim.funded = (sim.funded ?? 0) + 1;
+    }
   }
 }
 
-// ---- Run and report ----------------------------------------------------------------------------------------------
+// ---- Events from the core ---------------------------------------------------------------------------------------------
+
+const MARKS = new Set([2, 4, 7, 15, 20, 32, 50]);
+function events(list) {
+  for (const e of list) {
+    if (e.type === 'level' && MARKS.has(e.level)) log(`level ${e.level}`);
+    if (e.type === 'born' && !sim.born) {
+      sim.born = true;
+      const mum = state.animals.find((a) => a.id === e.mother);
+      log(`first birth (${BY_ID[mum?.species]?.name ?? '?'})`);
+    }
+    if (e.type === 'tutorial-done') log('tutorial done');
+    const xp = e.type === 'xp' ? e.xp : e.type === 'goal-done' || e.type === 'award' || e.type === 'new-species' ? e.xp : 0;
+    if (xp) (sim.xp ??= {})[e.type === 'xp' ? e.why : e.type] = ((sim.xp ??= {})[e.type === 'xp' ? e.why : e.type] ?? 0) + xp;
+    if (e.type === 'died' && e.preventable) sim.deaths = (sim.deaths ?? 0) + 1;
+    if (e.type === 'ill' || e.type === 'worse') (sim.ill ??= {})[`${e.type}:${e.illness}:${e.severity ?? ''}`] = ((sim.ill ??= {})[`${e.type}:${e.illness}:${e.severity ?? ''}`] ?? 0) + 1;
+  }
+}
+
+// ---- The tutorial, done the way a player does it in the first minutes --------------------------------------------
+
+function tutorial() {
+  const pen = state.placements.find((p) => p.id === state.tutorial.enclosure);
+  const sheep = state.animals.find((a) => a.id === state.tutorial.sheep);
+  Object.assign(state.keeper, { x: pen.x + 3, z: pen.z + 3 });
+  for (const serial of [...pen.care.poop]) doChore(state, { kind: 'poop', enclosure: pen.id, serial }, state.clock.minute);
+  for (const kind of ['clean', 'feed', 'water']) events(gainXp(state, doChore(state, { kind, enclosure: pen.id }, state.clock.minute).xp, 'chore'));
+  sheep.name = 'Dolly';
+  events(gainXp(state, doChore(state, { kind: 'medicine', enclosure: pen.id, animal: sheep.id }, state.clock.minute).xp ?? 0, 'chore'));
+  const empty = state.placements.find((p) => p.kind === 'enclosure' && p.id !== pen.id);
+  for (const l of marketOf(state).listings.filter((x) => x.species === 'domestic-goat')) events(buyListing(state, l.id, empty.id).events ?? []);
+  // A ram for the ewe, so the sheep can breed too.
+  setPrice(state, profile.price);
+  events(runHourEvents([]));
+}
+const runHourEvents = (list) => list;
+
+// ---- Run ----------------------------------------------------------------------------------------------------------------
 
 const checkpoints = [
   [10, 'L2, sheep healthy, goat bought'],
@@ -492,54 +463,93 @@ const checkpoints = [
   [4800, 'L50 between 80 and 100 h'],
   [6000, 'L50, everything unlocked'],
 ];
-for (const h of [args.until].flat().filter(Boolean)) checkpoints.push([h * 60, 'long run']);
+const until = Number(args.until ?? 100) * 60;
+const marks = checkpoints.filter(([m]) => m <= until);
+if (until > marks.at(-1)?.[0]) marks.push([until, 'long run']);
 
 const fmt = (n) => (Math.abs(n) >= 10000 ? `${Math.round(n / 1000)}k` : Math.round(n).toLocaleString('en'));
 const time = (min) => (min < 60 ? `${min} min` : `${+(min / 60).toFixed(1)} h`);
 const rows = [];
 let ci = 0;
-const endDay = checkpoints.at(-1)[0] / MIN_PER_DAY;
-while (s.day <= endDay) {
-  simulateDay();
-  if (ci < checkpoints.length && s.day * MIN_PER_DAY >= checkpoints[ci][0]) {
-    const st = s.staff;
+const t0 = performance.now();
+
+tutorial();
+if (state.flags.tutorial === 'active') events(endTutorial(state, 'skipped'));
+
+while (ci < marks.length) {
+  const h = hour() + 1;
+  state.clock.minute = h * MINUTES_PER_HOUR;
+  const ev = runHour(state, h);
+  events(ev);
+  const inDay = h % HOURS_PER_DAY;
+  if (inDay === 7 || inDay === 12 || inDay === 17) {
+    careForIll();
+    stockFood();
+    const left = doChores(profile.keeperPoints / 3, 3);
+    if (inDay === 17) hireCaretakers(left);
+  }
+  if (inDay === 9) {
+    equip();
+    stockAnimals();
+    expand();
+    transferSurplus();
+    planBreeding();
+    pursueGoals();
+    money();
+  }
+  if (inDay === 0 && (h / HOURS_PER_DAY) % DAYS_PER_MONTH === 0) {
+    spend(state, 'wages', sim.caretakers * CARETAKER.wage);
+    // --trace prints every month: the books, the zoo and why animals died.
+    if (args.trace) {
+      const m = state.ledger.months.at(-1);
+      const causes = {};
+      for (const r of state.remembered) causes[r.cause] = (causes[r.cause] ?? 0) + 1;
+      console.log(`${time(Math.round(playMinutes()))}\tL${state.level}\tcoins ${Math.round(state.coins)}\tloan ${state.loan}\tstars ${state.stars}\tanimals ${state.animals.length}\tin ${m ? JSON.stringify(m.income) : ''}\tout ${m ? JSON.stringify(m.expenses) : ''}\tdied ${JSON.stringify(causes)}\tfood ${JSON.stringify(state.store.food)}`);
+    }
+  }
+  if (playMinutes() >= marks[ci][0]) {
+    const last = state.ledger.months.at(-1) ?? { income: {}, expenses: {} };
+    const encl = enclosuresOf(state);
     rows.push([
-      time(checkpoints[ci][0]),
-      s.level,
-      s.enclosures.length,
-      s.groups.size,
-      animalCount(),
-      topTier(),
-      `${st.caretaker}/${st.janitor}/${st.guard}/${st.vet}`,
-      fmt(s.visitors),
-      fmt(s.last.income),
-      fmt(s.last.expense),
-      fmt(s.last.capex),
-      fmt(s.coins),
-      fmt(s.stars),
-      Math.round(s.rep),
-      fmt(s.exchanged ?? 0),
-      s.upgrades ?? 0,
-      fmt(s.conservation ?? 0),
-      `${Math.round(s.happiness * 100)}%`,
-      checkpoints[ci][1],
+      time(marks[ci][0]),
+      state.level,
+      encl.length,
+      owned().size,
+      state.animals.length,
+      Math.max(0, ...state.animals.map((a) => BY_ID[a.species].tier)),
+      sim.caretakers,
+      fmt(state.ledger.days.at(-1)?.visitors ?? 0),
+      fmt(total(last.income)),
+      fmt(total(last.expenses)),
+      fmt(state.coins),
+      fmt(state.stars),
+      Math.round(state.reputation),
+      fmt(sim.exchanged ?? 0),
+      sim.upgrades ?? 0,
+      sim.funded ?? 0,
+      `${Math.round(state.animals.reduce((s, a) => s + a.stats.happiness, 0) / Math.max(1, state.animals.length))}%`,
+      state.progress.happyDays,
+      sim.deaths ?? 0,
+      marks[ci][1],
     ]);
     ci++;
   }
 }
 
-const head = ['Time', 'Lvl', 'Encl', 'Spec', 'Anim', 'Tier', 'Staff C/J/G/V', 'Vis/day', 'Income/mo', 'Running/mo', 'Bought/mo', 'Coins', 'Stars', 'Rep', 'Exch', 'Upgr', 'Conserv', 'Happy', 'Target'];
+const head = ['Time', 'Lvl', 'Encl', 'Spec', 'Anim', 'Tier', 'Care', 'Vis/day', 'Income/mo', 'Spend/mo', 'Coins', 'Stars', 'Rep', 'Exch', 'Upgr', 'Proj', 'Happy', 'HappyDays', 'Deaths', 'Target'];
 const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => String(r[i]).length)));
 const line = (r) => r.map((c, i) => String(c).padEnd(widths[i])).join('  ');
-console.log(`Catalogue: ${catalogue.length} species${args.v1 ? ' (v1)' : ''}; visitors = ${E.visitorK} × Appeal^${E.visitorExp}; happy star every ${E.happyStarEvery} day(s)\n`);
+if (!args.v1) console.log('The real core has the 30 v1 species only, so this is the v1 run (--v1).');
+console.log(`Real core, seed ${SEED}, profile ${args.profile ?? 'good'}; visitors = ${ECONOMY.visitorK} × Appeal^${ECONOMY.visitorExp}; caretakers are a stand-in until M8; no stands yet\n`);
 console.log(line(head));
 console.log(widths.map((w) => '-'.repeat(w)).join('  '));
 rows.forEach((r) => console.log(line(r)));
-
 console.log('\nMilestones:');
-const levelMarks = new Set([2, 4, 7, 15, 20, 32, 50]);
-for (const e of s.events) {
-  const lv = e.what.match(/^level (\d+)$/);
-  if (lv && !levelMarks.has(Number(lv[1]))) continue;
-  console.log(`  ${time(e.day * MIN_PER_DAY).padStart(8)}  ${e.what}`);
+for (const e of sim.log) console.log(`  ${time(Math.round(((e.hour - startHour) / HOURS_PER_DAY) * MIN_PER_DAY)).padStart(8)}  ${e.what}`);
+if (args.trace) {
+  console.log('\nIllnesses:', JSON.stringify(sim.ill));
+  console.log('XP by source:', JSON.stringify(sim.xp), 'goals done:', state.progress.goalsDone, 'active:', JSON.stringify(state.progress.goals.map((g) => [g.kind, g.target, ...goalProgressOf(g)])));
 }
+console.log(`\n(${((performance.now() - t0) / 1000).toFixed(1)} s)`);
+
+export { state, sim, rows, CHORES, appealOf, visitorsPerDay };

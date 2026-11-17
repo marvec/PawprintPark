@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { lifeStage } from '../core/animals.js';
 import { activityOf } from '../core/behaviour.js';
+import { equipmentAt } from '../core/chores.js';
 import { areaOf, equipmentLayout, frameOf, groundOf, headOf, isHouse, kitOf, openSides, partsOf, pilesIn, poolOf, wearOf } from '../core/enclosure.js';
 import { footprintRect } from '../core/paths.js';
 import { hashString } from '../core/rng.js';
@@ -17,7 +18,7 @@ import { animate, buildAnimal, createAnimalMaterial } from '../scene/animals/ind
 import { createAtmosphere } from '../scene/world/atmosphere.js';
 import { buildWorldScene, groundY, TILE } from '../scene/world/index.js';
 import { createWorldMaterials } from '../scene/world/kit.js';
-import { animateKeeper, buildKeeper } from '../scene/world/people.js';
+import { animateKeeper, buildCart, buildKeeper } from '../scene/world/people.js';
 import { paintSignTexture } from '../scene/world/sign.js';
 import { buildTerrain } from '../scene/world/terrain.js';
 
@@ -106,6 +107,10 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
   let builtCare = -1;
   let keeper = buildKeeper(materials);
   scene.add(keeper.group);
+  // The golf cart (it unlocks with a level): the keeper rides it on quick-travel.
+  let cart = buildCart(materials);
+  cart.group.visible = false;
+  scene.add(cart.group);
   let builtRev = -1;
   let builtPlots = -1;
   let builtName = '';
@@ -484,7 +489,17 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     keeper.group.position.set(kx, groundY(map, kx, kz), kz);
     keeper.group.rotation.y = k.facing;
     if (f.walking) walkT += f.dt;
-    animateKeeper(keeper.rig, f.walking ? 'walk' : 'idle', f.walking ? walkT : t);
+    const riding = !!session.travel && session.cart;
+    cart.group.visible = riding;
+    if (riding) {
+      // Seated in the cart, which drives where the keeper goes.
+      cart.group.position.copy(keeper.group.position);
+      cart.group.rotation.y = k.facing;
+      const c = Math.cos(k.facing);
+      const sn = Math.sin(k.facing);
+      keeper.group.position.add(new THREE.Vector3(cart.seat.x * c + cart.seat.z * sn, cart.seat.y - 0.45, -cart.seat.x * sn + cart.seat.z * c));
+      animateKeeper(keeper.rig, 'sit', t);
+    } else animateKeeper(keeper.rig, f.walking ? 'walk' : 'idle', f.walking ? walkT : t);
     // The light follows the clock.
     const hour = hourOf(state.clock.minute);
     if (Math.abs(hour - lastHour) > 0.01) {
@@ -523,6 +538,15 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
    */
   function anchorAt(name) {
     if (name === 'keeper') return keeper.group.position.clone().add(new THREE.Vector3(0, 2.6, 0));
+    if (name.startsWith('feeder:')) {
+      // The enclosure's first feeder (the tutorial points at it).
+      const p = headOf(state, state.placements.find((q) => q.id === Number(name.slice(7))));
+      const at = p ? equipmentAt(state, p, 'feeder')[0] : null;
+      if (!at) return null;
+      const x = at.x * TILE;
+      const z = at.z * TILE;
+      return new THREE.Vector3(x, groundY(map, x, z) + 1.6, z);
+    }
     if (name.startsWith('animal:')) {
       const a = animals.get(Number(name.slice(7)));
       if (!a || !a.group.visible) return null;
@@ -549,9 +573,10 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       world = null;
     }
     terrain.dispose();
-    scene.remove(atmosphere.group, keeper.group, animalGroup);
+    scene.remove(atmosphere.group, keeper.group, cart.group, animalGroup);
     atmosphere.dispose();
     keeper.group.traverse((o) => o.isMesh && o.geometry.dispose());
+    cart.group.traverse((o) => o.isMesh && o.geometry.dispose());
     materials.dispose();
     animalMaterial.dispose();
   }
@@ -589,6 +614,9 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       scene.add(atmosphere.group);
       keeper = buildKeeper(materials);
       scene.add(keeper.group);
+      cart = buildCart(materials);
+      cart.group.visible = false;
+      scene.add(cart.group);
       scene.add(overlay);
       scene.add(animalGroup);
       buildWorld();

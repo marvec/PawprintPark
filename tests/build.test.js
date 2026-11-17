@@ -16,6 +16,8 @@ const SAVANNA_M = { kind: 'enclosure', size: 'M', biome: 'african-savanna' };
 function setup(stars = 200) {
   const state = createWorld({ seed: SEED });
   state.stars = stars;
+  // Every biome open: these tests are about building; levels have their own (economy.test.js).
+  state.level = 50;
   return state;
 }
 function firstSpot(state, item, want = (r) => r.ok, rot = 0) {

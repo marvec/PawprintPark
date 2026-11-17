@@ -5,6 +5,7 @@
 
 import { CARE, ILLNESSES } from '../data/animals.js';
 import { ECONOMY } from '../data/economy.js';
+import { spend } from './ledger.js';
 import { tierOf } from './animals.js';
 import { MINUTES_PER_DAY, MINUTES_PER_HOUR } from './time.js';
 
@@ -99,7 +100,7 @@ export function canCallVet(state, a) {
 export function callVet(state, a, minute) {
   const can = canCallVet(state, a);
   if (!can.ok) return can;
-  state.coins -= can.cost;
+  spend(state, 'vet', can.cost);
   const arrive = minute + ECONOMY.vetDelayHours * MINUTES_PER_HOUR;
   state.vetCalls.push({ animal: a.id, arrive });
   return { ok: true, cost: can.cost, arrive };

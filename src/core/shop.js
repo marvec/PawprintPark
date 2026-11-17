@@ -5,13 +5,17 @@
 import { EQUIPMENT, FOODS, MEDICINES } from '../data/animals.js';
 import { ECONOMY } from '../data/economy.js';
 import { equipmentSlots, headOf, isHouse, kitOf, partsOf, poolIn, slotsOf } from './enclosure.js';
+import { storeRoom } from './economy.js';
+import { spend } from './ledger.js';
+import { equipmentLevel, isUnlocked } from './progression.js';
 
-/** Food in a portion pack: `count` portions of one food. */
+/** Food in a portion pack: `count` portions of one food, if the storehouse has room. */
 export function buyFood(state, food, count) {
   if (!FOODS.includes(food) || !(count > 0)) return { ok: false, reason: 'unknown' };
   const cost = ECONOMY.foodPrices[food] * count;
+  if (storeRoom(state) < count) return { ok: false, reason: 'store-full', cost, room: storeRoom(state) };
   if (state.coins < cost) return { ok: false, reason: 'coins', cost };
-  state.coins -= cost;
+  spend(state, 'food', cost);
   state.store.food[food] = (state.store.food[food] ?? 0) + count;
   return { ok: true, cost };
 }
@@ -20,18 +24,19 @@ export function buyMedicine(state, id, count = 1) {
   if (!MEDICINES.includes(id) || !(count > 0)) return { ok: false, reason: 'unknown' };
   const cost = ECONOMY.medicinePrice * count;
   if (state.coins < cost) return { ok: false, reason: 'coins', cost };
-  state.coins -= cost;
+  spend(state, 'vet', cost);
   state.store.medicine[id] = (state.store.medicine[id] ?? 0) + count;
   return { ok: true, cost };
 }
 
 /**
  * Whether a piece of equipment can go into an enclosure. A joined enclosure's places add up.
- * @returns {{ ok: true, cost: number } | { ok: false, reason: 'unknown' | 'house' | 'full' | 'has-pool' | 'coins', cost: number }}
+ * @returns {{ ok: true, cost: number } | { ok: false, reason: 'unknown' | 'locked' | 'house' | 'full' | 'has-pool' | 'coins', cost: number, level?: number }}
  */
 export function checkEquipment(state, p, id) {
   const cost = ECONOMY.equipmentPrices[id] ?? 0;
   if (!p || p.kind !== 'enclosure' || !EQUIPMENT.includes(id)) return { ok: false, reason: 'unknown', cost };
+  if (!isUnlocked(state, 'equipment', id)) return { ok: false, reason: 'locked', cost, level: equipmentLevel(id) };
   // The Reptile House has its tanks; equipment goes into enclosures and the aviary.
   if (isHouse(p)) return { ok: false, reason: 'house', cost };
   if (kitOf(state, p).length >= slotsOf(state, p)) return { ok: false, reason: 'full', cost };
@@ -44,7 +49,7 @@ export function checkEquipment(state, p, id) {
 export function addEquipment(state, p, id) {
   const check = checkEquipment(state, p, id);
   if (!check.ok) return check;
-  state.coins -= check.cost;
+  spend(state, 'equipment', check.cost);
   const part = partsOf(state, p).find((q) => q.equipment.length < equipmentSlots(q)) ?? p;
   part.equipment.push(id);
   return check;
@@ -67,7 +72,7 @@ export function upgradeEnclosure(state, part) {
   const cost = upgradeCost(state, p);
   if (cost == null) return { ok: false, reason: 'max' };
   if (state.coins < cost) return { ok: false, reason: 'coins', cost };
-  state.coins -= cost;
+  spend(state, 'building', cost);
   p.upgrade = (p.upgrade ?? 0) + 1;
   return { ok: true, cost, level: p.upgrade };
 }

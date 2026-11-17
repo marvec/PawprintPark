@@ -5,28 +5,37 @@
 
 import { ENCLOSURE_SIZES } from '../data/world.js';
 import { careShopSection } from './care.js';
+import { animalsSection, conservationSection } from './economy.js';
 import { icon, starIcon } from './icons.js';
 import { ago, btn, coins, esc, num, placeName, sheet, stars } from './widgets.js';
 
 /** Why a build or sale is refused, for the ghost tag and the bar. */
 export const reasonText = (ctx, reason) => ctx.t(`build.reason.${reason}`);
 
-/** The shop's sections so far, in the mockup's order; "Get stars" opens its own dialog. */
-export const SHOP_SECTIONS = ['food', 'medicine', 'enclosures', 'equipment'];
-const SECTION_ICONS = { food: 'food', medicine: 'pill', enclosures: 'grid', equipment: 'wrench' };
+/**
+ * The shop's sections in the mockup's order (PRD §11.5); "Get stars" opens its own dialog. Facilities and decorations
+ * are built from milestone 8, so their tabs show but are disabled until then.
+ */
+export const SHOP_SECTIONS = ['animals', 'food', 'medicine', 'enclosures', 'equipment', 'facilities', 'decorations', 'conservation'];
+export const SHOP_LATER = ['facilities', 'decorations'];
+const SECTION_ICONS = { animals: 'heart', food: 'food', medicine: 'pill', enclosures: 'grid', equipment: 'wrench', facilities: 'home', decorations: 'leaf', conservation: 'shield' };
 
 /**
- * The shop: Food and Medicine for the storehouse, Enclosures (pick a biome, then a size, which starts build mode; or
- * buy land), Equipment for an enclosure, and "Get stars". The other sections arrive with their systems.
+ * The shop: Animals (the market), Food and Medicine for the storehouse, Enclosures (pick a biome, then a size, which
+ * starts build mode; or buy land), Equipment for an enclosure, Conservation, and "Get stars". Biomes still locked
+ * show the level they open at.
  * @param {{ biome: string, biomes: string[], sizes: { size: string, stars: number, coins: number, short: string | null }[],
  *   plot: { stars: number, buyable: number, short: string | null }, coins: number, stars: number }} m
  * @param {string} [section]
  * @param {ReturnType<typeof import('./model.js').careShopModel>} [care]
+ * @param {{ market: ReturnType<typeof import('./model.js').marketModel>, conservation: ReturnType<typeof import('./model.js').conservationModel> }} [more]
  */
-export function shopScreen(ctx, m, section = 'enclosures', care = null) {
+export function shopScreen(ctx, m, section = 'enclosures', care = null, more = null) {
+  const locks = m.biomeLocks ?? {};
   const biomes = m.biomes
-    .map((id) => `<button type="button" class="biome-chip" data-act="biome" data-arg="${id}" aria-pressed="${id === m.biome}"><span class="swatch b-${id}"></span>${ctx.t(`biome.${id}`)}</button>`)
+    .map((id) => `<button type="button" class="biome-chip" data-act="biome" data-arg="${id}" aria-pressed="${id === m.biome}" ${locks[id] ? 'aria-disabled="true"' : ''}><span class="swatch b-${id}"></span>${ctx.t(`biome.${id}`)}${locks[id] ? `<span class="lock">${icon('lock', { size: 14 })}${ctx.t('ui.unlocksAt', { level: locks[id] })}</span>` : ''}</button>`)
     .join('');
+  const biomeLocked = !!locks[m.biome];
   const item = ({ title, sub, art, price, act, arg, short }) =>
     `<li class="item ${short ? 'short' : ''}"><button type="button" class="item-btn" data-act="${act}" data-arg="${arg}">
       <span class="item-art">${art}</span><span class="item-text"><b>${title}</b><small>${sub}</small>${short ? `<small class="short-of">${ctx.t(`build.reason.${short}`)}</small>` : ''}</span>
@@ -40,7 +49,7 @@ export function shopScreen(ctx, m, section = 'enclosures', care = null) {
         price: `${stars(ctx, e.stars)}${coins(ctx, e.coins)}`,
         act: 'build',
         arg: e.size,
-        short: e.short,
+        short: biomeLocked ? 'level' : e.short,
       }),
     )
     .join('');
@@ -55,7 +64,7 @@ export function shopScreen(ctx, m, section = 'enclosures', care = null) {
   });
   const sections = care ? SHOP_SECTIONS : ['enclosures'];
   const tab = `<nav class="shop-tabs" role="tablist">${sections
-    .map((id) => `<button type="button" role="tab" class="tab" data-act="shop-section" data-arg="${id}" aria-selected="${id === section}">${icon(SECTION_ICONS[id], { size: 18 })}<span>${ctx.t(`shop.section.${id}`)}</span></button>`)
+    .map((id) => `<button type="button" role="tab" class="tab" data-act="shop-section" data-arg="${id}" aria-selected="${id === section}" ${SHOP_LATER.includes(id) ? `disabled title="${ctx.t('hud.comingSoon')}"` : ''}>${icon(SECTION_ICONS[id], { size: 18 })}<span>${ctx.t(`shop.section.${id}`)}</span></button>`)
     .join('')}
     <button type="button" role="tab" class="tab" data-go="stars" aria-selected="false">${icon('sparkle', { size: 18 })}<span>${ctx.t('shop.section.stars')}</span></button></nav>`;
   const body =
@@ -64,21 +73,17 @@ export function shopScreen(ctx, m, section = 'enclosures', care = null) {
       <h4>${ctx.t('shop.enclosures.size')}</h4><ul class="items grid sizes">${sizes}</ul>
       <p class="hint">${icon('grid', { size: 14 })}${ctx.t('shop.enclosures.joining')}</p>
       <h4>${ctx.t('shop.land')}</h4><ul class="items">${plot}</ul>`
-      : careShopSection(ctx, section, care);
+      : section === 'animals' && more
+        ? animalsSection(ctx, more.market)
+        : section === 'conservation' && more
+          ? conservationSection(ctx, more.conservation)
+          : careShopSection(ctx, section, care);
   return sheet(ctx, {
     title: ctx.t('hud.shop'),
     cls: 'full shop',
     icon: icon('shop'),
     body: `${tab}<div class="shop-body"><div class="balance">${coins(ctx, m.coins)} ${stars(ctx, m.stars)}</div>${body}</div>`,
   });
-}
-
-/** "Get stars": free packs for now (PRD §11.6; the M3 decision). The exchange to coins comes with the economy. */
-export function starsScreen(ctx, m) {
-  const packs = m.packs
-    .map((n, i) => `<li><button type="button" class="pack p${i}" data-act="stars" data-arg="${n}"><span class="pack-stars">${starIcon(i === 2 ? 48 : i ? 40 : 32)}</span><b>${ctx.t('stars.pack', { count: num(ctx, n) })}</b><span class="pack-name">${ctx.t(`stars.pack.${i}`)}</span><span class="btn primary">${ctx.t('stars.free.button')}</span></button></li>`)
-    .join('');
-  return `<div class="modal-back"></div>${sheet(ctx, { title: ctx.t('stars.title'), cls: 'center stars-dialog', icon: starIcon(24), body: `<div class="callout">${icon('info')}<span>${ctx.t('stars.free')}</span></div><ul class="packs">${packs}</ul>` })}`;
 }
 
 /**

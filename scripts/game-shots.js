@@ -2,8 +2,9 @@
 // zoo, walking, the overview, build mode with the ghost, picking an enclosure, buying land, night, and the shop, pause
 // menu and slot picker, into docs/game/m04/. `--set=m05`: animals and care (a hungry animal and its alert, a chore
 // under way, poop and a dirty enclosure, a sick animal, a baby, the details panel…, and joining two enclosures) into
-// docs/game/m05/. Both check
-// that a saved zoo reloads identically.
+// docs/game/m05/. `--set=m06`: economy and progression (each tutorial step, the shop and the market, the statistics
+// page, prices, goals, achievements and awards, a tip, a level-up and its ribbon cutting, selling an animal, the golf
+// cart) into docs/game/m06/. Each set checks that a saved zoo reloads identically.
 //
 //   PORT=5428 bun run dev &                      (the dev server for agents and tools)
 //   bun scripts/game-shots.js [base-url] [--set=m05] [--only=desktop,phone] [--shots=walk,build]
@@ -81,7 +82,46 @@ const M05 = [
   { name: 'joined-panel', run: `__pawprint.enclosurePanel(${PEN})`, frames: 4 },
 ];
 
-const SHOTS = { m04: M04, m05: M05 }[set];
+/**
+ * Milestone 6: the neglected-sheep tutorial step by step on seed 7 (the sheep's pen is 3, the empty one 4, the sheep
+ * 5), then a few weeks of play for the books, the shop, the statistics, goals and a level-up.
+ */
+const EMPTY = 4;
+const pen = `__pawprint.state().placements.find((p) => p.id === ${PEN})`;
+const M06 = [
+  { name: 'tut-walk', run: `(() => { __pawprint.newZoo(7, 'Pawprint Park'); __pawprint.time('10:00'); __pawprint.game.session.setSpeed(0); __pawprint.view('keeper'); return __pawprint.steps(); })()`, frames: 30 },
+  { name: 'tut-clean', run: `(() => { __pawprint.enter(${PEN}); __step(2); __pawprint.game.render(); return __pawprint.steps(); })()`, frames: 30 },
+  { name: 'tut-feed', run: `(() => { __pawprint.care(${PEN}, { piles: 0, cleanliness: 100 }); __pawprint.game.session.progress(); __pawprint.game.render(); return __pawprint.steps(); })()`, frames: 30 },
+  { name: 'tut-name', run: `(() => { const p = ${pen}; p.care.feeder = { hay: 2 }; p.care.fedAt = __pawprint.state().clock.minute; p.care.water = 100; __pawprint.game.session.progress(); __pawprint.game.render(); return __pawprint.steps(); })()`, frames: 30 },
+  { name: 'tut-treat', run: `(() => { __pawprint.game.session.rename(${S}, 'Dolly'); __pawprint.game.session.progress(); __pawprint.panel(${S}, 'care'); return __pawprint.steps(); })()`, frames: 6 },
+  { name: 'tut-goat', run: `(() => { __pawprint.state().animals.find((a) => a.id === ${S}).illness = null; __pawprint.game.session.progress(); __pawprint.game.show('hud'); __pawprint.game.render(); return __pawprint.steps(); })()`, frames: 6 },
+  { name: 'shop-animals', run: `__pawprint.open('shop', 'animals')`, frames: 4 },
+  { name: 'market', run: `__pawprint.open('market', 0)`, frames: 4 },
+  // The goats are the zoo's first new species: their XP reaches level 2. That card waits for its own shot.
+  { name: 'tut-fee', run: `(() => { document.querySelector('[data-act="buy-animal"]').click(); __pawprint.buy(1, ${EMPTY}); const g = __pawprint.game.g; g.held = g.levelQueue.splice(0); __pawprint.game.show('hud'); __pawprint.open('stats', 'money'); return __pawprint.steps(); })()`, frames: 4 },
+  { name: 'prices', run: `__pawprint.open('prices', 1)`, frames: 4 },
+  { name: 'tut-done', run: `(() => { document.querySelector('[data-act="set-price"]').click(); __pawprint.game.show('hud'); __pawprint.game.g.tipAfter = 1e12; return __pawprint.state().flags.tutorial; })()`, frames: 6 },
+  { name: 'levelup', run: `(() => { const g = __pawprint.game.g; g.levelQueue.push(...(g.held ?? [])); __pawprint.game.show('hud'); __step(1); return [__pawprint.state().level, g.screen]; })()`, frames: 6 },
+  { name: 'ribbon', run: `(() => { document.querySelector('[data-act="ribbon"], [data-act="levelup-ok"]').click(); return __pawprint.game.g.screen; })()`, frames: 6 },
+  { name: 'tip', run: `(() => { document.querySelector('[data-act="ribbon-cut"]')?.click(); __pawprint.game.show('hud'); return __pawprint.tip('goals'); })()`, frames: 4 },
+  { name: 'goals', run: `(() => { document.querySelector('[data-act="tip-ok"]')?.click(); __pawprint.game.g.tipAfter = 1e12; __pawprint.open('goals', 'goals'); return __pawprint.state().progress.goals.map((g) => g.kind); })()`, frames: 4 },
+  { name: 'stats-money', run: `(() => { __pawprint.game.show('hud'); __pawprint.game.g.tipAfter = 1e12; __pawprint.tutorial(false); for (let d = 0; d < 21; d++) { const st = __pawprint.state(); for (const p of st.placements.filter((q) => q.kind === 'enclosure')) { p.care.feeder = { hay: 6 }; p.care.fedAt = st.clock.minute; p.care.water = 100; p.care.waterQuality = 100; p.care.cleanliness = 100; p.care.poop = []; } __pawprint.hours(24); } __pawprint.game.g.levelQueue.length = 0; __pawprint.open('stats', 'money'); return __pawprint.economy(); })()`, frames: 4 },
+  { name: 'stats-visitors', run: `__pawprint.open('stats', 'visitors')`, frames: 4 },
+  { name: 'stats-reputation', run: `__pawprint.open('stats', 'reputation')`, frames: 4 },
+  { name: 'stats-food', run: `__pawprint.open('stats', 'food')`, frames: 4 },
+  { name: 'stats-welfare', run: `__pawprint.open('stats', 'welfare')`, frames: 4 },
+  { name: 'stats-staff', run: `__pawprint.open('stats', 'staff')`, frames: 4 },
+  { name: 'shop-conservation', run: `(() => { __pawprint.game.show('hud'); __pawprint.xp(0, { level: 7 }); __pawprint.game.g.levelQueue.length = 0; __pawprint.coins(20000); return __pawprint.open('shop', 'conservation'); })()`, frames: 4 },
+  { name: 'shop-food', run: `__pawprint.open('shop', 'food')`, frames: 4 },
+  { name: 'shop-enclosures', run: `(() => { __pawprint.game.g.biome = 'aviary'; return __pawprint.open('shop', 'enclosures'); })()`, frames: 4 },
+  { name: 'stars', run: `(() => { __pawprint.game.show('hud'); __pawprint.stars(30); return __pawprint.open('stars'); })()`, frames: 4 },
+  { name: 'sell', run: `(() => { __pawprint.game.show('hud'); const lamb = __pawprint.addAnimal('domestic-sheep', { enclosure: ${PEN}, sex: 'male', years: 1, name: 'Pip' }); return __pawprint.open('part', 'transfer:' + lamb.id); })()`, frames: 4 },
+  { name: 'achievements', run: `(() => { __pawprint.game.show('hud'); __pawprint.game.session.progress(); return __pawprint.open('goals', 'achievements'); })()`, frames: 4 },
+  { name: 'awards', run: `(() => { const st = __pawprint.state(); Object.assign(st.progress.year, { days: 84, happiness: 84 * 82, visitors: 84 * 60, cleanliness: 84 * 92 }); __pawprint.goals(true); __pawprint.game.g.levelQueue.length = 0; return __pawprint.open('goals', 'awards'); })()`, frames: 4 },
+  { name: 'cart', run: `(() => { __pawprint.game.show('hud'); __pawprint.xp(0, { level: 8 }); __pawprint.game.g.levelQueue.length = 0; __pawprint.game.g.tipAfter = 1e12; __pawprint.game.session.setSpeed(0); __pawprint.enter(${PEN}); __pawprint.travel(${EMPTY}); __step(20); return __pawprint.game.session.cart; })()`, frames: 4 },
+];
+
+const SHOTS = { m04: M04, m05: M05, m06: M06 }[set];
 
 
 mkdirSync(out, { recursive: true });
@@ -157,7 +197,7 @@ for (const [device, d] of Object.entries(DEVICES)) {
       // GPU memory stays flat while things are built and sold again and again (measured after a warm-up, so
       // one-off uploads such as shader-side textures don't count).
       const cycle = () => {
-        __pawprint.build('S', 'polar');
+        __pawprint.build('S', 'farmyard');
         __pawprint.place();
         __step(2);
         g.session.sell(st().placements.at(-1).id);
@@ -206,7 +246,7 @@ for (const [device, d] of Object.entries(DEVICES)) {
       out.contextLoss = await __pawprint.loseContext();
       return out;
     })()`);
-    console.log(`${device}: checks ${JSON.stringify(checks)}`);
+    console.log(`${device}: checks ${JSON.stringify(checks)}${page.errors.length ? `  (page errors: ${page.errors.join(' | ')})` : ''}`);
     page.close();
   } finally {
     chrome.kill();
@@ -254,6 +294,7 @@ async function connect() {
   await send('Page.enable');
   const evalIn = async (expression) => {
     const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (r.error) throw new Error(`${expression.slice(0, 80)}…: ${r.error.message}`);
     if (r.result?.exceptionDetails) throw new Error(`${expression}: ${r.result.exceptionDetails.exception?.description ?? r.result.exceptionDetails.text}`);
     return r.result?.result?.value;
   };

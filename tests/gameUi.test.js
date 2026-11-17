@@ -1,6 +1,6 @@
-// The game's UI (milestones 4 and 5): the HUD shell, the screens and the care screens render from the world state
-// with every string in the table, in English and long text; the view models; the light following the clock; the
-// world view's GPU memory being freed when it is rebuilt.
+// The game's UI (milestones 4–6): the HUD shell, the screens, the care screens and the economy and progression
+// screens render from the world state with every string in the table, in English and long text; the view models; the
+// light following the clock; the world view's GPU memory being freed when it is rebuilt.
 
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
@@ -15,8 +15,9 @@ import { renderHud } from '../src/ui/hud.js';
 import { dayOfPlay, hudModel, plotsModel, shopModel, slotRows } from '../src/ui/model.js';
 import {
   buildScreen, cameraButtons, controlsScreen, nameScreen, overviewHint, pauseScreen, plotDialog, plotTags, sellDialog,
-  shopScreen, slotsScreen, starsScreen,
+  shopScreen, slotsScreen,
 } from '../src/ui/screens.js';
+import { starsDialog } from '../src/ui/economy.js';
 
 const map = generateMap(7);
 
@@ -40,7 +41,7 @@ function renderAll(t, { long = false, touch = false } = {}) {
     renderHud(ctx, { disabled: ['alerts', 'stats', 'zoopedia'], skipNight: false }),
     renderHud(ctx, { parts: 'top', skipNight: null }),
     shopScreen(ctx, shopModel(state, 'polar')),
-    starsScreen(ctx, { packs: [25, 100, 500] }),
+    starsDialog(ctx, { packs: [25, 100, 500], stars: 12, exchange: 5, rate: 100 }),
     buildScreen(ctx, { mode: 'place', item: { biome: 'polar', size: 'L' }, cost: enclosureCost(state, 'L'), check: { ok: true } }),
     ...['path', 'stars', 'cut-off', 'no-path'].map((reason) => buildScreen(ctx, { mode: 'place', item: { biome: 'coast', size: 'S' }, cost: enclosureCost(state, 'S'), check: { ok: false, reason } })),
     buildScreen(ctx, { mode: 'move', place: pen, check: { ok: true } }),
@@ -199,6 +200,7 @@ describe('the world view frees what it drops', () => {
     const first = view.world.group;
     // Build something: the world is rebuilt on the next update, and the old one's meshes are freed.
     let placed = null;
+    session.state.level = 50;
     for (let z = map.start.z0; z < map.start.z1 && !placed; z += 2) {
       for (let x = map.start.x0; x < map.start.x1 && !placed; x += 2) {
         const r = session.place({ kind: 'enclosure', size: 'S', biome: 'polar' }, { x, z, rot: 0 });
@@ -321,5 +323,120 @@ describe('care screens (milestone 5)', async () => {
     expect(m.drivers.map((d) => d.id)).toEqual(expect.arrayContaining(['space', 'biome', 'social', 'enrichment', 'cleanliness', 'temperature', 'visitors', 'personality', 'treat']));
     const html = care.animalScreen(ctx, m, 'overview');
     for (const s of ['Happiness', 'Health', 'Hunger', 'Thirst', 'Domestic sheep', 'Adult', 'Rename']) expect(html).toContain(s);
+  });
+});
+
+describe('economy and progression screens (milestone 6)', async () => {
+  const eco = await import('../src/ui/economy.js');
+  const model = await import('../src/ui/model.js');
+  const { createAnimal } = await import('../src/core/animals.js');
+  const { runHours } = await import('../src/core/zoo.js');
+  const { fillGoals, yearAwards } = await import('../src/core/goals.js');
+  const { addXp } = await import('../src/core/progression.js');
+  const { careShopSection } = await import('../src/ui/care.js');
+  const YEAR = 84 * 1440;
+
+  /** A zoo a few weeks in, with goals, achievements, an award and a zoo-born lamb; every M6 screen rendered. */
+  function renderEconomy(t, long = false, layout = 'desktop') {
+    const session = createSession(createWorld({ seed: 7 }), { map });
+    const st = session.state;
+    const ctx = { t, long, layout, touch: false, data: { zoo: hudModel(st), alerts: [], goals: model.goalsModel(st) } };
+    const out = [];
+    // The tutorial with its pointer, and the shop during it.
+    out.push(eco.tutorialPanel(ctx, model.goalsModel(st), { anchor: 'feeder:3', label: 'tutorial.here' }));
+    out.push(shopScreen(ctx, shopModel(st, 'polar'), 'animals', model.careShopModel(st, null), { market: model.marketModel(st), conservation: model.conservationModel(st) }));
+    const goat = model.marketModel(st).listings[0];
+    out.push(eco.marketDialog(ctx, model.listingModel(st, goat.id)));
+    // After the tutorial: weeks of play, a lamb, goals, an award.
+    session.skipTutorial();
+    const sheep = st.animals[0];
+    const ram = createAnimal(st, { species: 'domestic-sheep', sex: 'male', enclosure: sheep.enclosure, bornMinute: st.clock.minute - 4 * YEAR, name: 'Bramble' });
+    createAnimal(st, { species: 'domestic-sheep', sex: 'female', enclosure: sheep.enclosure, bornMinute: st.clock.minute - YEAR / 2, parents: [sheep.id, ram.id], origin: 'born', name: 'Pip' });
+    runHours(st, 24 * 30);
+    st.loan = 1000;
+    fillGoals(st);
+    Object.assign(st.progress.year, { days: 84, happiness: 84 * 85, visitors: 84 * 60, cleanliness: 84 * 95 });
+    yearAwards(st, 1);
+    st.level = 7;
+    ctx.data = { zoo: hudModel(st), alerts: [], goals: model.goalsModel(st) };
+    out.push(renderHud(ctx, {}));
+    for (const section of ['animals', 'conservation', 'enclosures', 'food', 'equipment']) {
+      out.push(shopScreen(ctx, shopModel(st, 'coast'), section, model.careShopModel(st, sheep.enclosure), { market: model.marketModel(st), conservation: model.conservationModel(st) }));
+    }
+    out.push(careShopSection(ctx, 'food', model.careShopModel(st, null)));
+    out.push(eco.starsDialog(ctx, { packs: [25, 100, 500], stars: st.stars, exchange: 3, rate: 100 }));
+    // Anyone still here after the unattended month (the ram may not be).
+    const adult = createAnimal(st, { species: 'domestic-sheep', sex: 'male', enclosure: sheep.enclosure, bornMinute: st.clock.minute - 3 * YEAR, name: 'Clover' });
+    expect(ram.id).toBeGreaterThan(0);
+    for (const how of ['sell', 'transfer']) out.push(eco.partDialog(ctx, model.partModel(ctx, st, adult.id, how)));
+    const baby = createAnimal(st, { species: 'domestic-sheep', sex: 'male', enclosure: sheep.enclosure, bornMinute: st.clock.minute, origin: 'born' });
+    out.push(eco.partDialog(ctx, model.partModel(ctx, st, baby.id, 'sell')));
+    for (const tab of eco.STATS_TABS) out.push(eco.statsScreen(ctx, model.statsModel(st), tab));
+    for (const step of [0, 2, 4]) out.push(eco.pricesDialog(ctx, model.pricesModel(st), step));
+    for (const tab of eco.GOALS_TABS) out.push(eco.goalsSheet(ctx, model.goalsModel(st), model.recordsModel(st), tab));
+    for (const id of ['goals', 'market', 'joining', 'upgrade', 'storehouse', 'exchange', 'loan', 'transfer', 'conservation', 'cart']) out.push(eco.tipCard(ctx, { id, icon: 'flag' }));
+    for (const level of [2, 4, 8, 50]) {
+      const events = [];
+      const s2 = createWorld({ seed: 7 });
+      s2.level = level - 1;
+      s2.xp = 0;
+      events.push(...addXp(s2, 1e6).filter((e) => e.level === level));
+      const lu = events[0] ?? { level, stars: 2, unlocks: [] };
+      out.push(eco.levelUpDialog(ctx, lu));
+    }
+    out.push(eco.ribbonDialog(ctx, { biome: 'wetland', species: ['chilean-flamingo'] }), eco.ribbonDialog(ctx, { biome: 'aviary', species: [] }));
+    return out.join('\n');
+  }
+
+  test('every economy screen renders with every string in the table and no empty placeholders', () => {
+    for (const long of [false, true]) {
+      for (const layout of ['desktop', 'phone']) {
+        const { t, missing } = strict(long);
+        const html = renderEconomy(t, long, layout);
+        expect([...missing]).toEqual([]);
+        expect(html).not.toMatch(/\{[a-z]+\}/i);
+        expect(html).not.toContain('undefined');
+        expect(html).not.toContain('NaN');
+      }
+    }
+  }, 60000);
+
+  test('the HUD shows the real level, XP and reputation; the tutorial lists its seven steps with Skip', () => {
+    const st = createWorld({ seed: 7 });
+    st.level = 3;
+    st.xp = 40;
+    st.reputation = 47.6;
+    const m = hudModel(st);
+    expect([m.level, m.xp, m.xpNext, m.reputation]).toEqual([3, 40, 165, 48]);
+    const { t } = strict();
+    const ctx = { t, long: false, layout: 'desktop', touch: false, data: null };
+    const panel = eco.tutorialPanel(ctx, model.goalsModel(st), null);
+    expect(panel.match(/<li/g).length).toBe(7);
+    expect(panel).toContain('data-act="skip-tutorial"');
+    expect(panel).toContain('1,000');
+  });
+
+  test('the shop has every section; locked biomes and equipment show their level; facilities and decorations wait', () => {
+    const st = createWorld({ seed: 7 });
+    const { t } = strict();
+    const ctx = { t, long: false, layout: 'desktop', touch: false, data: null };
+    const html = shopScreen(ctx, shopModel(st, 'polar'), 'enclosures', model.careShopModel(st, null), { market: model.marketModel(st), conservation: model.conservationModel(st) });
+    for (const id of ['animals', 'food', 'medicine', 'enclosures', 'equipment', 'facilities', 'decorations', 'conservation']) expect(html).toContain(`data-arg="${id}"`);
+    expect(html).toMatch(/data-arg="facilities"[^>]*disabled/);
+    expect(html).toContain('Level 4');
+    const eq = careShopSection(ctx, 'equipment', model.careShopModel(st, 3));
+    expect(eq).toContain('Level 6');
+  });
+
+  test('the price slider is a 0–4 range with a prediction for the step shown', () => {
+    const st = createWorld({ seed: 7 });
+    st.reputation = 50;
+    const { t } = strict();
+    const ctx = { t, long: false, layout: 'desktop', touch: false, data: null };
+    const html = eco.pricesDialog(ctx, model.pricesModel(st), 0);
+    expect(html).toContain('type="range"');
+    expect(html).toContain('min="0" max="4"');
+    expect(html).toContain('more visitors');
+    expect(eco.pricesDialog(ctx, model.pricesModel(st), 4)).toContain('fewer visitors');
   });
 });

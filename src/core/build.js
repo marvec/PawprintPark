@@ -8,6 +8,8 @@ import { BIOMES, ENCLOSURE_SIZES } from '../data/world.js';
 import { buildPathNetwork, canPlace } from './paths.js';
 import { buyablePlots, plotStarCost, unlockPlot } from './plots.js';
 import { newId } from './state.js';
+import { earn, spend } from './ledger.js';
+import { biomeLevel, isUnlocked } from './progression.js';
 
 /**
  * A shop item that goes on the grid. Only enclosures so far; facilities and decorations come with their systems.
@@ -15,7 +17,7 @@ import { newId } from './state.js';
  * @typedef {{ x: number, z: number, rot: 0 | 1 | 2 | 3 }} Spot
  * @typedef {{ stars: number, coins: number }} Cost
  * @typedef {'off-map' | 'locked' | 'water' | 'steep' | 'overlap' | 'path' | 'no-path' | 'stars' | 'coins' | 'fixed'
- *   | 'occupied' | 'cut-off' | 'unknown' | 'not-buyable' | 'joined'} Refusal
+ *   | 'occupied' | 'cut-off' | 'unknown' | 'not-buyable' | 'joined' | 'level'} Refusal
  */
 
 export const V1_BIOMES = BIOMES.filter((b) => b.v1).map((b) => b.id);
@@ -56,6 +58,8 @@ export const candidateFor = (item, spot, id = -1) => ({ id, kind: item.kind, siz
 export function checkPlace(state, map, item, spot, network = buildPathNetwork(map, state.plots, state.placements)) {
   const cost = enclosureCost(state, item.size);
   if (!isBuildItem(item)) return { ok: false, reason: 'unknown', cost };
+  // Biomes open with levels (economy.md §5).
+  if (!isUnlocked(state, 'biome', item.biome)) return { ok: false, reason: 'level', cost, level: biomeLevel(item.biome) };
   const fit = canPlace(map, state.plots, state.placements, candidateFor(item, spot), network);
   if (!fit.ok) return { ok: false, reason: fit.reason, cost };
   const short = shortOf(state, cost);
@@ -71,7 +75,7 @@ export function placeItem(state, map, item, spot, network) {
   const check = checkPlace(state, map, item, spot, network);
   if (!check.ok) return { ok: false, reason: check.reason };
   state.stars -= check.cost.stars;
-  state.coins -= check.cost.coins;
+  spend(state, 'building', check.cost.coins);
   const placement = {
     ...candidateFor(item, spot, newId(state)),
     ...(item.kind === 'enclosure' ? { name: null, care: newCare(), equipment: [...STARTING_EQUIPMENT], upgrade: 0 } : {}),
@@ -136,7 +140,7 @@ export function sellPlacement(state, map, id) {
   const info = sellInfo(state, map, id);
   if (!info.ok) return info;
   state.placements = state.placements.filter((q) => q.id !== id);
-  state.coins += info.refund;
+  earn(state, 'refunds', info.refund);
   return info;
 }
 

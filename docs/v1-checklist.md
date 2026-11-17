@@ -19,9 +19,9 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 
 | ✓ | Requirement | M | Proof |
 |---|---|---|---|
-| [ ] | Chores earn XP; happy animals and goals earn stars; visitors pay coins | 6 | |
-| [ ] | Coins buy food, equipment, staff and facilities; stars buy enclosures and land | 6 | |
-| [ ] | Levels unlock species, equipment and buildings | 6 | |
+| [x] | Chores earn XP; happy animals and goals earn stars; visitors pay coins | 6 | `economy.test.js › XP and levels › the keeper’s chores earn small XP…`; `economy.test.js › the clock’s work… › the happy-zoo star comes on days every animal is happy`; `economy.test.js › goals… › always 3 active goals…`; `economy.test.js › the books › visitors pay tickets during opening hours…` |
+| [x] | Coins buy food, equipment, staff and facilities; stars buy enclosures and land | 6 | `economy.test.js › the books › every purchase lands in the books…`; `build.test.js › costs › enclosures cost stars…`; `› plots › a plot next to the zoo can be bought with stars…`. Staff and facilities are bought from M8 |
+| [x] | Levels unlock species, equipment and buildings | 6 | `economy.test.js › XP and levels › levels unlock species tiers, biomes and equipment…`; `docs/game/m06/levelup-desktop.jpg`, `shop-enclosures-desktop.jpg` (locked biomes). Facilities (buildings) carry unlock levels in `economy.js`; they show from M8 |
 | [ ] | Staff take over chores; the keeper can always step in | 8 | |
 
 ## §2 Time
@@ -39,7 +39,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | The game pauses automatically while a full-screen menu is open on a phone | 4 | `bun scripts/game-shots.js` checks `shopPauses` (phone: true, desktop: false) and `menuPauses`; `docs/game/m04/shop-phone.jpg` |
 | [x] | Visitors leave in the evening; animals sleep at night and nocturnal species are active | 5 | `care.test.js › behaviour (PRD §6.9) › animals sleep at night; nocturnal ones are active at night and sleep by day`; `docs/game/m05/night-desktop.jpg`. Visitors come in M8 |
 | [ ] | Only staff with staff quarters work night shifts | 8 | |
-| [ ] | Wages and loan interest are charged monthly | 6 | |
+| [x] | Wages and loan interest are charged monthly | 6 | `economy.test.js › the books › loan interest is charged monthly (PRD §2, §11.4)`; wages go through the same monthly step once staff exist (M8; the simulation charges its stand-in caretakers there) |
 
 ## §3 World and map
 
@@ -54,7 +54,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | The player names the zoo ("Pawprint Park" by default) | 1 | `state.test.js › a new zoo › starts with 2,000 Z, the default name and the start plots` (core); naming UI: `docs/game/m04/new-zoo-desktop.jpg` |
 | [x] | The world scene: terrain, water, trees, rocks, plots and paths drawn from the world state | 4 | `gameUi.test.js › the world view frees what it drops › …`; `docs/game/m04/overview-desktop.jpg`, `placed-desktop.jpg` |
 | [x] | The new-zoo flow asks for the name; the name shows on the entrance sign and in awards | 4 | `docs/game/m04/new-zoo-desktop.jpg`, `build-desktop.jpg` (the sign); `__pawprint.newZoo(seed, name)`. Awards come with achievements (M6) |
-| [ ] | Land plots are bought with stars | 6 | |
+| [x] | Land plots are bought with stars | 6 | `build.test.js › plots › a plot next to the zoo can be bought with stars, and then built on`; `docs/game/m04/land-desktop.jpg` |
 | [ ] | The entrance gate can be decorated | 8 | |
 
 ## §4 The keeper, camera and controls
@@ -64,7 +64,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | A 3/4 camera follows the keeper; zooming out gives the overview; rotation in 90° steps | 4 | `src/game/camera.js`; `docs/game/m04/walk-desktop.jpg`, `overview-desktop.jpg`; `__pawprint.view('overview' | 'left' | 'right')` |
 | [x] | Movement by WASD/arrows, an on-screen joystick, and tap/click to walk | 4 | `session.test.js › the keeper › …` (walls, sliding, routes, walking to a spot); `docs/game/m04/walk-phone.jpg` (joystick); `__pawprint.walk(x, z)` |
 | [x] | Quick-travel to alerts, listed animals and enclosures | 5 | `session.travelTo` (2.5× walk); alert feed, "Go to" list (T) and "Go there" in the panels; `docs/game/m05/hungry-desktop.jpg`, `travel-desktop.jpg`; `__pawprint.travel(id)` |
-| [ ] | An unlockable golf cart makes the keeper faster | 6 | |
+| [x] | An unlockable golf cart makes the keeper faster | 6 | `economy.test.js › moving animals and the golf cart › the golf cart unlocks with a level and makes quick-travel faster`; `docs/game/m06/cart-desktop.jpg` |
 | [x] | Chores: walk up and press E, Space, click or tap; a 1–2 s progress ring | 5 | `care.test.js › chores and the keeper (PRD §4) › every chore takes one to two seconds`; `docs/game/m05/chore-desktop.jpg`, `chore-phone.jpg` (ring on the action button); `__pawprint.chore(true)` |
 | [x] | Chores: fill feeder, fill water, pick up poop, clean, give medicine, pet/brush/treat, repair fence | 5 | `care.test.js › chores and the keeper › the feeder and the water point are filled from beside them…`; `› enclosures… › animals leave poop piles…`, `› fences wear down…`, `› personality and interaction › petting gives a boost…`, `› illness and the vet › mild: the keeper gives medicine…` |
 | [x] | Build mode from the overview: pick a shop item, ghost preview shows valid spots | 4 | `build.test.js › placing › …`; `docs/game/m04/shop-desktop.jpg`, `build-desktop.jpg`, `build-invalid-desktop.jpg`, `placed-desktop.jpg`; `__pawprint.build(size, biome)` |
@@ -76,7 +76,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | ✓ | Requirement | M | Proof |
 |---|---|---|---|
 | [x] | Enclosure sizes S (6×6), M (10×10), L (14×14), XL (20×20) | 1 | `src/data/world.js` `ENCLOSURE_SIZES`; `paths.test.js › automatic paths › a new enclosure gets a route…` (M footprint) |
-| [ ] | Enclosures are bought with stars as biome + size, then placed and rotated | 6 | |
+| [x] | Enclosures are bought with stars as biome + size, then placed and rotated | 6 | `build.test.js › costs › enclosures cost stars…`, `› placing › a valid spot builds…`; `economy.test.js › XP and levels › levels unlock… (biomes by level)`; `docs/game/m04/build-desktop.jpg`, `docs/game/m06/shop-enclosures-desktop.jpg` |
 | [x] | Adjacent enclosures of the same biome can be joined into one (and split again) | 5 | Milestone 5b. `joining.test.js` (which can join, one enclosure for care, needs, chores and the keeper, splitting, refusals, saves); `worldScene.test.js › enclosures › a joined enclosure has no fence where its parts meet…`; `gameUi.test.js › care screens › build mode offers Join and Split…`; `docs/game/m05/join-select-*.jpg`, `join-pick-*.jpg`, `joined-*.jpg`, `joined-animals-*.jpg`, `joined-panel-*.jpg`; `docs/mockups/world/joined-{high,low}.jpg`; `__pawprint.join(a, b)`, `.split(id)` |
 | [x] | The 8 v1 biomes, each drawn distinctly | 2 | `docs/mockups/world/biome-*-{high,low}.jpg`; `worldScene.test.js › enclosures › every v1 biome builds, with a spot for each resident` |
 | [x] | The Reptile & Amphibian House is a building with indoor tanks | 5 | Built in M2 (`worldScene.test.js › enclosures › every v1 biome builds…`); its fixed 28 °C indoors: `care.test.js › needs… › temperature…`; no extra equipment (`care.reason.house`) |
@@ -101,12 +101,12 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | Details panel: personality, illness history, breeding status, parents (family tree) | 5 | `docs/game/m05/sick-desktop.jpg`, `baby-panel-desktop.jpg`; `__pawprint.panel(id, 'care')` |
 | [x] | Details panel: compatibility (good with, neutral, never with) | 5 | `care.test.js › fights and death › species that must never share fight…` (`compatibility`); the About tab |
 | [ ] | Details panel: fact card and link to the Zoopedia | 11 | |
-| [ ] | Details panel actions: rename, toggle breeding, move, sell, transfer | 6 | |
+| [x] | Details panel actions: rename, toggle breeding, move, sell, transfer | 6 | `economy.test.js › moving animals… › an animal moves to another enclosure…`; `economy.test.js › the market, selling and transfers › selling pays…`; `docs/game/m06/tut-treat-desktop.jpg` (Move, Sell, Partner zoo), `sell-desktop.jpg` |
 | [x] | N portions per day of the species' diet type; feeder shows portions vs need (3/4) | 5 | `care.test.js › the four stats… › animals eat their portions from the feeder; the feeder shows portions against today's need (3/4)` |
 | [x] | Overfeeding for several days raises illness risk | 5 | `care.test.js › the four stats… › eating well above the need for several days brings overfeeding` |
 | [x] | Uneaten food goes stale, then rots after about 2 days; rotten food causes food poisoning | 5 | `care.test.js › the four stats… › food goes stale after a day and rots after two…` |
 | [x] | Water points drain and get dirty; dirty water causes illness | 5 | `care.test.js › the four stats… › water points drain and get dirty; dirty water makes animals ill` |
-| [ ] | Food is bought and kept in the storehouse, which has an upgradable capacity; stored food expires slowly | 6 | |
+| [x] | Food is bought and kept in the storehouse, which has an upgradable capacity; stored food expires slowly | 6 | `economy.test.js › the storehouse and conservation › the storehouse has a capacity that upgrades with levels and coins; food spoils slowly`; `docs/game/m06/shop-food-desktop.jpg` |
 | [x] | The keeper and caretakers take food from the storehouse | 5 | `care.test.js › the four stats… › filling the feeder takes food from the storehouse…`; shop Food and Medicine (`docs/game/m05/shop-food-desktop.jpg`). Caretakers in M8 |
 | [x] | About 12 named illnesses, each mild, serious or critical | 5 | `care.test.js › illness and the vet (PRD §6.5) › there are 12 illnesses…` |
 | [x] | Illness causes: dirt, rotten food, overfeeding, visitor feeding, fights, temperature, old age, chance | 5 | `care.test.js › illness and the vet › heat and cold, old age, fights and plain bad luck…` and the dirt, rot, water and overfeeding tests. Visitor feeding (`bad-snack`) is defined; visitors cause it from M8 |
@@ -119,7 +119,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | Lineage recorded; inbreeding has a health penalty and a UI warning; market animals bring new bloodlines | 5 | `care.test.js › breeding… › breeding close relatives harms the babies' health, and the UI can warn about it` |
 | [x] | Newborns get a name prompt with a suggested name; male, female and baby versions | 5 | `care.test.js › breeding… › a pregnancy lasts the species' gestation; the litter is born with parents, names and baby looks`; `docs/game/m05/baby-name-desktop.jpg`, `baby-desktop.jpg` |
 | [x] | Deaths from old age, critical illness, or fights; a respectful notice; the Remembered list | 5 | `care.test.js › fights and death (PRD §6.7) › …`; `docs/game/m05/death-desktop.jpg`; Remembered in the pause menu |
-| [ ] | Reputation drops for preventable deaths, not for old age | 6 | |
+| [x] | Reputation drops for preventable deaths, not for old age | 6 | `economy.test.js › visitors, prices and reputation › preventable deaths cost reputation for a year; old age doesn’t` |
 | [x] | 1–2 traits per animal changing behaviour, needs and visitor appeal | 5 | `care.test.js › personality and interaction (PRD §6.8) › one or two traits…`; greedy: `› the four stats… › hunger and thirst drain…`; shy, social, lazy, playful, grumpy, curious in `drivers` and `activityOf`. Visitor appeal in M8 |
 | [x] | Pet, brush or treat tame species (boost with cooldown, hearts); dangerous ones only via a feeding chute | 5 | `care.test.js › personality and interaction › tame animals are petted and brushed…`; `› petting gives a boost and hearts, then a cooldown` |
 | [x] | Animations for every body plan: idle, walk, run, eat, drink, sleep, play, mating hearts | 5 | `care.test.js › behaviour (PRD §6.9) › …`; the four built poses driven by `activityOf` (run = a faster walk, drink = eat at the water point, play = dashes around the toy); `docs/game/m05/baby-desktop.jpg`, `night-desktop.jpg`. See Decisions |
@@ -152,35 +152,35 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 
 | ✓ | Requirement | M | Proof |
 |---|---|---|---|
-| [ ] | All economy numbers in one file, with simulation tests | 6 | |
-| [ ] | ZooCoins with their symbol; income and spending categories from §11.1 | 6 | |
-| [ ] | Stars from level-ups, goals, first births, awards, inspections and the happy-zoo day bonus | 6 | |
-| [ ] | Stars exchange for coins at a fixed rate; never the other way | 6 | |
-| [ ] | 5-step price sliders with a live visitor prediction, by touch and arrow keys | 6 | |
-| [ ] | The fair price rises with reputation and star animals; neglect lowers it | 6 | |
-| [ ] | Reputation 0–100 as paw icons, from welfare, visitors, variety, cleanliness, deaths and inspections | 6 | |
-| [ ] | Bank loan with monthly interest; the limit grows with zoo value | 6 | |
-| [ ] | The game never ends; a broke zoo can always recover | 6 | |
-| [ ] | Shop sections: animals, food, medicine, enclosures & land, equipment, facilities, decorations, conservation, stars | 6 | |
-| [ ] | The "Get stars" dialog adds stars for free; no payments | 6 | |
-| [ ] | Selling animals (price from rarity, age, health, happiness) and transferring them (stars, reputation) | 6 | |
-| [ ] | The market refreshes weekly; bred animals can be sold | 6 | |
-| [ ] | Statistics page: visitors and happiness, income and expenses (12-month charts), reputation, staff workload, food stock, welfare | 6 | |
+| [x] | All economy numbers in one file, with simulation tests | 6 | `src/data/economy.js`; `economy.test.js › one economy file (economy.md) › …` (both); `economy.test.js › the pacing simulation on the real core › bun run sim plays the real core…`; `bun run sim` (economy.md §7) |
+| [x] | ZooCoins with their symbol; income and spending categories from §11.1 | 6 | `economy.test.js › the books › income and expenses go into categories…`; `docs/game/m06/stats-money-desktop.jpg` |
+| [x] | Stars from level-ups, goals, first births, awards, inspections and the happy-zoo day bonus | 6 | `economy.test.js › XP and levels › XP fills levels…`, `› the keeper’s chores… (first birth)`; `economy.test.js › goals… › always 3 active goals…`, `› yearly awards…`; `economy.test.js › the clock’s work… › the happy-zoo star…`. Inspections come in M9 |
+| [x] | Stars exchange for coins at a fixed rate; never the other way | 6 | `economy.test.js › loans, the exchange and a broke zoo › stars exchange for 100 Z each; coins never buy stars`; `docs/game/m06/stars-desktop.jpg` |
+| [x] | 5-step price sliders with a live visitor prediction, by touch and arrow keys | 6 | `gameUi.test.js › economy and progression screens (milestone 6) › the price slider is a 0–4 range…`; `economy.test.js › visitors, prices and reputation › the 5-step slider predicts…`; `docs/game/m06/prices-desktop.jpg`. Stand prices come with the stands (M8) |
+| [x] | The fair price rises with reputation and star animals; neglect lowers it | 6 | `economy.test.js › visitors, prices and reputation › visitors = 12 × Appeal^0.5… the fair fee rises with appeal and reputation`; see Decisions (M6) |
+| [x] | Reputation 0–100 as paw icons, from welfare, visitors, variety, cleanliness, deaths and inspections | 6 | `economy.test.js › visitors, prices and reputation › reputation heads for welfare, visitors, variety, cleanliness and inspections…`; `docs/game/m06/stats-reputation-desktop.jpg`; the HUD's paws |
+| [x] | Bank loan with monthly interest; the limit grows with zoo value | 6 | `economy.test.js › loans, the exchange and a broke zoo › the bank lends up to 5,000 + 20% of the zoo’s value…`; `economy.test.js › the books › loan interest is charged monthly…` |
+| [x] | The game never ends; a broke zoo can always recover | 6 | `economy.test.js › loans, the exchange and a broke zoo › the game never ends…` |
+| [x] | Shop sections: animals, food, medicine, enclosures & land, equipment, facilities, decorations, conservation, stars | 6 | `gameUi.test.js › economy and progression screens (milestone 6) › the shop has every section…`; `docs/game/m06/shop-animals-desktop.jpg`, `shop-food-desktop.jpg`, `shop-enclosures-desktop.jpg`, `shop-conservation-desktop.jpg`, `stars-desktop.jpg`. Facilities and decorations open in M8 (their tabs are there, disabled) |
+| [x] | The "Get stars" dialog adds stars for free; no payments | 6 | `docs/game/m04/` (M4); `docs/game/m06/stars-desktop.jpg` (with the exchange) |
+| [x] | Selling animals (price from rarity, age, health, happiness) and transferring them (stars, reputation) | 6 | `economy.test.js › the market, selling and transfers › selling pays base × condition × age × 0.6…`; `docs/game/m06/sell-desktop.jpg` |
+| [x] | The market refreshes weekly; bred animals can be sold | 6 | `economy.test.js › the market… › listings come from the seed and the week, refresh weekly…`, `› babies stay with their mothers… bred animals can be sold`; `docs/game/m06/shop-animals-desktop.jpg`, `market-desktop.jpg` |
+| [x] | Statistics page: visitors and happiness, income and expenses (12-month charts), reputation, staff workload, food stock, welfare | 6 | `gameUi.test.js › economy and progression screens (milestone 6) › every economy screen renders…`; `docs/game/m06/stats-money-desktop.jpg`, `stats-visitors-desktop.jpg`, `stats-reputation-desktop.jpg`, `stats-staff-desktop.jpg`, `stats-food-desktop.jpg`, `stats-welfare-desktop.jpg`. The staff tab shows the work per role and the keeper until staff exist (M8) |
 | [ ] | Landmarks: 15–20 showpieces, 50k–500k Z, unlocked by level, capped happiness bonus | 8 | |
 | [ ] | Conservation projects: 1,000 Z × level, reputation, a fact card, the conservation wall | 8 | |
-| [ ] | Locked "Coming soon" silhouettes for species not yet built in the market (§8) | 6 | |
+| [x] | Locked "Coming soon" silhouettes for species not yet built in the market (§8) | 6 | `economy.test.js › the market… › listings come from the seed and the week…` (locked and coming); `docs/game/m06/shop-animals-desktop.jpg` |
 
 ## §12 Progression
 
 | ✓ | Requirement | M | Proof |
 |---|---|---|---|
-| [ ] | Keeper chores earn small XP; staff work doesn't; births, new species, goals, awards and inspections earn more | 6 | |
-| [ ] | Levels unlock species tiers, equipment, facilities, biomes and staff upgrades | 6 | |
-| [ ] | Level-up celebration: confetti, fanfare, unlock card; a new biome gets a ribbon-cutting | 6 | |
-| [ ] | A level cap once everything is unlocked; endless play after | 6 | |
-| [ ] | Always 3 active goals giving stars and XP, replaced to fit the zoo | 6 | |
-| [ ] | A permanent achievements list | 6 | |
-| [ ] | Yearly zoo awards with stars and a trophy at the entrance | 6 | |
+| [x] | Keeper chores earn small XP; staff work doesn't; births, new species, goals, awards and inspections earn more | 6 | `economy.test.js › XP and levels › the keeper’s chores earn small XP; births, new species and goals earn more`; `economy.test.js › goals… › yearly awards…`. Staff (M8) use `doChore` without `gainXp`; inspections in M9 |
+| [x] | Levels unlock species tiers, equipment, facilities, biomes and staff upgrades | 6 | `economy.test.js › XP and levels › levels unlock species tiers, biomes and equipment…`; facility levels are in `economy.js` (`FACILITIES_OPEN` from M8); staff upgrades come with staff (M8) |
+| [x] | Level-up celebration: confetti, fanfare, unlock card; a new biome gets a ribbon-cutting | 6 | `docs/game/m06/levelup-desktop.jpg`, `ribbon-desktop.jpg`; `__pawprint.levelUp(level)`. The fanfare comes with the audio (M11) |
+| [x] | A level cap once everything is unlocked; endless play after | 6 | `economy.test.js › XP and levels › a level cap at 50; XP still counts after it (endless play)` |
+| [x] | Always 3 active goals giving stars and XP, replaced to fit the zoo | 6 | `economy.test.js › goals… › always 3 active goals that fit the zoo…`, `› the same zoo gets the same goals`; `docs/game/m06/goals-desktop.jpg` |
+| [x] | A permanent achievements list | 6 | `economy.test.js › goals… › achievements are earned once and stay on the list`; `docs/game/m06/achievements-desktop.jpg` |
+| [x] | Yearly zoo awards with stars and a trophy at the entrance | 6 | `economy.test.js › goals… › yearly awards grade the year: stars, 150 XP and a trophy each`; `docs/game/m06/awards-desktop.jpg`. The trophy shows in the Awards tab; the 3D trophy at the entrance waits for a mockup (Problems) |
 
 ## §13 Events
 
@@ -207,10 +207,10 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 
 | ✓ | Requirement | M | Proof |
 |---|---|---|---|
-| [ ] | Tutorial: walk to the sheep, clean, feed and water, name it, treat it, buy a goat, set the entrance fee | 6 | |
-| [ ] | Tutorial reward 1,000 Z, also when skipped; the tutorial can be skipped | 6 | |
-| [ ] | One-off tips when later features unlock | 6 | |
-| [x] | HUD: coins, stars, level and XP, date and time, speed, reputation, buttons for alerts, shop, stats, Zoopedia, menu | 4 | `gameUi.test.js › game screens › the HUD shows the new zoo…`; `docs/game/m04/walk-desktop.jpg`, `walk-phone.jpg` (level, XP and reputation are placeholders until M6) |
+| [x] | Tutorial: walk to the sheep, clean, feed and water, name it, treat it, buy a goat, set the entrance fee | 6 | `economy.test.js › the tutorial › a new zoo runs the neglected-sheep tutorial…`, `› doing each step ticks it…`; `docs/game/m06/tut-walk-desktop.jpg`, `tut-clean-…`, `tut-feed-…`, `tut-name-…`, `tut-treat-…`, `tut-goat-…`, `tut-fee-…`, `tut-done-…` |
+| [x] | Tutorial reward 1,000 Z, also when skipped; the tutorial can be skipped | 6 | `economy.test.js › the tutorial › doing each step ticks it; the last one pays 1,000 Z…`, `› skipping pays the 1,000 Z all the same, once` |
+| [x] | One-off tips when later features unlock | 6 | `economy.test.js › goals… › one-off tips appear when their feature unlocks, and only once`; `docs/game/m06/tip-desktop.jpg` |
+| [x] | HUD: coins, stars, level and XP, date and time, speed, reputation, buttons for alerts, shop, stats, Zoopedia, menu | 4 | `gameUi.test.js › game screens › the HUD shows the new zoo…`; `docs/game/m04/walk-desktop.jpg`, `walk-phone.jpg` (level, XP and reputation are real since M6: `gameUi.test.js › economy and progression screens (milestone 6) › the HUD shows the real level, XP and reputation…`) |
 | [x] | The alert feed warns before things become critical; tapping an alert quick-travels there | 5 | `care.test.js › alerts and warnings (PRD §6.2, §15.2) › alerts warn before things become critical, and point at the place`; `docs/game/m05/hungry-desktop.jpg` |
 
 ## §16 Audio
@@ -535,6 +535,74 @@ The milestone 5b decisions below await review.
 - **The enclosure panel** (M5b): a line under the title gives the ground in m², and for a joined enclosure its parts
   ("Joined from 2 enclosures (Small + Small) · 288 m²").
 
+The milestone 6 decisions below await review.
+
+- **The economy file** (M6): every number is in `src/data/economy.js` and matches economy.md, which now explains
+  the new ones: per-species animal prices inside the tier bands, unlock levels for biomes (Farmyard 1, Savanna 2,
+  Wetland 3, Polar and the Reptile House 4, Asian Jungle 5, Coast 6, Aviary 8), equipment (shelter 2, climbing frame
+  3, chute and pool 4, heater and cooler 6), facilities (for M8), the golf cart (8), conservation (6) and four
+  storehouse upgrades (3, 7, 12, 20); goals, achievements and awards. A species needs its tier's level and its biome's.
+- **Pacing on the real core** (M6, PRD §21): `bun run sim` now plays the real zoo. Results and gaps are in
+  economy.md §7: the first 10 hours meet the targets except the first tier 3 species (4.9 h instead of 1 h); later,
+  levels run about 20% late and the big species wait on coins. Not tuned yet: staff and stands (M8) change both, so
+  the numbers stay as economy.md had them until the M8 rerun (see Problems).
+- **The care fixes the simulation found** (M6): an animal that eats one portion a day used to eat whenever it fell
+  below 60% and so ate about 2.5 portions a day, which counted as overfeeding; now only snacks (eating when not
+  hungry, from an overflowing feeder or greed) count. Topping up a feeder now freshens it by portions (before, food
+  topped up every day still went rotten two days after the first fill). Both changed what M5 approved.
+- **Visitors before M8** (M6): the whole crowd is a count: economy.md's visitors a day, a tenth arriving each open
+  hour and paying the fee at the gate. Visitor happiness is 60 plus the price step until visitors get needs (M8);
+  the last inspection counts as 50 until inspections (M9); every day is sunny until weather (M9).
+- **The fair price** (M6, PRD §11.2): economy.md's 4 + 0.15 × √Appeal, times a small reputation factor (0.9 at
+  reputation 0, 1.1 at 100, exactly economy.md's fee at 50), so the fee rises with reputation as the PRD says. Appeal
+  carries rare animals and happiness, so neglect lowers it. Fees are whole coins.
+- **Prices** (M6): there was no prices screen in the mockup. The entrance fee's slider is a dialog built from the
+  approved parts (the settings slider, the price rows): 5 steps from very cheap to expensive, a live prediction of
+  visitors a day and the change against now, and every step's fee and visitors. It opens from the statistics page's
+  Money tab ("Set prices") and the tutorial's last step; touch, mouse and the arrow keys move it, Enter sets it.
+- **Reputation** (M6): starts at 30 (the neglected zoo). Welfare is each animal's happiness or health, whichever is
+  lower. Conservation projects and transfers add their reputation at once and keep it in the target for a year,
+  fading, so the daily drift doesn't take it back. In debt the target is 15 lower; that's the "reputation sinks" of
+  PRD §11.4.
+- **Bankruptcy** (M6): coins can go below zero (upkeep and interest still come); buying stops; the zoo recovers by
+  exchanging stars, selling or transferring animals, or borrowing (500 Z steps, from the Money tab). Staff leaving
+  comes with staff (M8).
+- **The market** (M6): 8 listings a week (a week is 7 days, the same as a month), weighted toward common species,
+  plus the next two species to unlock and one species not built yet, as silhouettes ("Coming soon", with its level).
+  Listing names come from a seeded shuffle, none twice a week. During the tutorial the first two listings are a goat
+  pair. Buying asks which enclosure, each with its fit (good, another biome, never, Reptile House only); "never" and
+  the wrong side of the Reptile House are refused. Market animals are juveniles (10% dearer) or adults.
+- **Moving, selling, transferring** (M6): the animal panel's Move, Sell and Partner zoo buttons now work. Babies
+  can't leave their mothers and the tutorial's sheep stays while the tutorial runs. Zoo-born animals old enough to
+  leave are listed in the shop's Animals section with Sell and Transfer.
+- **The shop** (M6): every section from the mockup is there; Facilities and Decorations are disabled ("Coming soon")
+  until M8 builds them. Locked biomes, equipment and storehouse upgrades show "Level N". The storehouse upgrade sits in
+  the Food section. The Conservation section opens at level 6. "Get stars" now has the exchange (a stepper, then
+  "Get N Z").
+- **Free star packs** (M6, PRD §21): still free and unlimited, as M3 decided. Not changed.
+- **Goals** (M6): three at once, picked by the seed from what fits the zoo (owning, breeding and opening a biome
+  most often), never two of a kind; 3–5 stars and 60 + 10 × level XP each. A goal still open after 21 days makes way
+  for a new one: in the simulation, goals out of reach (a monthly profit, reputation 90) otherwise blocked all three
+  slots for hours.
+- **Achievements and awards** (M6): 20 achievements; four yearly awards (welfare, visitors, conservation,
+  cleanliness) with bronze, silver and gold by the year's averages. Both live in the goals sheet (G), whose tabs are
+  Goals, Achievements and Awards; the HUD's level button opens the achievements.
+- **The tutorial** (M6): its seven steps (from the M3 mockup) in a panel top left while it runs, each ticked as
+  soon as it's true, in any order; the panel highlights the first not done. A pointer marks the sheep's pen, her
+  feeder or the sheep; for the goat and the fee the Shop or Statistics button in the dock glows. Skip pays the same
+  1,000 Z. Animals stay alive while it runs (M5).
+- **Tips** (M6): ten one-off tips (goals, the market, joining, upgrades, the storehouse, the exchange, a loan, the
+  transfer, conservation, the golf cart), each once, when its feature unlocks; never during the first seconds of a
+  session or while the keeper is busy.
+- **Level-ups** (M6): several level-ups at once show as one card (the last level, all the stars, every unlock). A new
+  biome's "Great!" leads to its ribbon cutting, whose button opens the shop's Enclosures section on that biome. The
+  fanfare comes with the audio (M11).
+- **The golf cart** (M6): at level 8 quick-travel goes by cart, 1.6× faster, with the keeper seated (the approved M2
+  cart model). Walking stays on foot.
+- **XP** (M6): the keeper's chores give the XP in `CHORES` (economy.md §5); the toast shows it ("+2 XP"). Staff (M8)
+  will use the same chores without XP.
+
+
 ## Problems
 
 - **Trees are never culled** (M2): each tree part is one instanced mesh over the whole map, so every tree is
@@ -549,3 +617,16 @@ The milestone 5b decisions below await review.
   "Decisions to review" (M5b).
 - **Escapes through broken fences** (M5): fences break now, but escapes are PRD §13.2. Proposed: M9 (events) lets
   animals out through a broken fence.
+- **Trophies at the entrance** (M6, PRD §12.4): awards are won and their trophies listed in the goals sheet's Awards
+  tab, but a 3D trophy at the entrance is a new visual without an approved mockup. Proposed change: add trophies (and
+  a trophy shelf by the gate) to the M7 people and buildings mockup next to the conservation wall, and place them in M8.
+- **Pacing gaps on the real core** (M6, economy.md §7): (1) the first tier 3 species at 4.9 hours instead of 1 hour,
+  and the expensive species later than planned, because income is tickets only until stands exist; (2) levels about
+  20% late after 5 hours because goals finish about every 39 days instead of every 6; (3) stars pile up and get
+  exchanged because a well-run zoo is happy almost every day. Proposed change: rerun after M8 adds stands and staff;
+  if the gaps stay, raise goal XP or the visitor constant, and consider the happy-zoo star every second day (economy.md
+  §4.1 tried it once).
+- **GPU memory in build mode on the phone** (M6): over six build-and-sell cycles the phone's geometry count rose from
+  37 to 42 and textures from 9 to 11, still rising by one a cycle at the end (`docs/game/m06/README.md`); the desktop
+  stepped once (46 → 47) and stayed flat, as in M5. Proposed change: find what build mode keeps per cycle on the phone
+  layout (portraits for the shop's silhouettes and the level-up card are the new candidates) before M10's memory work.

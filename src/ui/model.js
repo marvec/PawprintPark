@@ -1,6 +1,6 @@
 // View models for the game's UI: plain data from the world state for the HUD and the screens. Pure, so the HUD's
-// numbers are tested without a DOM. Level, XP, reputation and the weather are placeholders until their systems
-// arrive (milestones 6 and 9); the temperature follows the months (core/time.js).
+// numbers are tested without a DOM. The weather is a placeholder until milestone 9; the temperature follows the
+// months (core/time.js).
 
 import { warningsOf } from '../core/alerts.js';
 import { ageYears, compatibilityLists, familyOf, lifeStage } from '../core/animals.js';
@@ -12,27 +12,39 @@ import { canCallVet, canMedicate } from '../core/illness.js';
 import { drivers, feltTemperature } from '../core/needs.js';
 import { checkEquipment, upgradeCost } from '../core/shop.js';
 import { EQUIPMENT, FOODS, MEDICINES, NEEDS } from '../data/animals.js';
-import { ECONOMY } from '../data/economy.js';
+import { ECONOMY, xpToNext } from '../data/economy.js';
 import { speciesName } from './widgets.js';
+import { SPECIES } from '../data/species.js';
+
+const SPECIES_BY_ID = Object.fromEntries(SPECIES.map((sp) => [sp.id, sp]));
 import { enclosureCost, enclosureNumber, plotCost, shortOf, SIZES, V1_BIOMES } from '../core/build.js';
 import { buyablePlots } from '../core/plots.js';
-import { calendarOf, isNight, START_MINUTE, temperatureAt } from '../core/time.js';
+import { calendarOf, DAYS_PER_MONTH, isNight, START_MINUTE, temperatureAt } from '../core/time.js';
+import {
+  appealOf, canFund, fairFee, loanLimit, priceStep, pricePrediction, projectCost, reputationTarget, storeCapacity,
+  storeUpgrade, storeUsed, zooFoodNeed,
+} from '../core/economy.js';
+import { achievementsOf, goalProgress, tutorialActive, tutorialSteps } from '../core/goals.js';
+import { bredForSale, canPart, fitOf, marketOf } from '../core/market.js';
+import { biomeLevel, equipmentLevel, isUnlocked, progressOf } from '../core/progression.js';
+import { total } from '../core/ledger.js';
+import { enclosuresOf } from '../core/care.js';
 
-/** XP from a level to the next, as in the mockup's curve (economy.md §5): 30 × level^1.55. */
-export const xpToNext = (level) => Math.round(30 * level ** 1.55);
+export { xpToNext };
 
 
-/** What the HUD shows. */
+/** What the HUD shows. At the level cap the XP bar stays full. */
 export function hudModel(state) {
   const level = state.level ?? 1;
+  const cap = level >= ECONOMY.levelCap;
   return {
     name: state.name,
     level,
-    xp: state.xp ?? 0,
+    xp: cap ? xpToNext(level) : Math.floor(state.xp ?? 0),
     xpNext: xpToNext(level),
-    coins: state.coins,
+    coins: Math.round(state.coins),
     stars: state.stars,
-    reputation: state.reputation ?? 50,
+    reputation: Math.round(state.reputation ?? 50),
     minute: state.clock.minute,
     speed: state.clock.speed,
     weather: isNight(state.clock.minute) ? 'moon' : 'sun',
@@ -43,13 +55,14 @@ export function hudModel(state) {
 /** Days since the zoo opened, from 1 (the slot picker's "Day 3"). */
 export const dayOfPlay = (state) => calendarOf(state.clock.minute).dayIndex - calendarOf(START_MINUTE).dayIndex + 1;
 
-/** The shop's Enclosures section for a biome. */
+/** The shop's Enclosures section for a biome; biomes still locked carry their level. */
 export function shopModel(state, biome) {
   const plot = plotCost(state);
   return {
     biome,
     biomes: V1_BIOMES,
-    coins: state.coins,
+    biomeLocks: Object.fromEntries(V1_BIOMES.filter((b) => !isUnlocked(state, 'biome', b)).map((b) => [b, biomeLevel(b)])),
+    coins: Math.round(state.coins),
     stars: state.stars,
     sizes: SIZES.map((size) => {
       const cost = enclosureCost(state, size);
@@ -253,8 +266,171 @@ export function careShopModel(state, enclosureId) {
     medicine: MEDICINES.map((id) => ({ id, price: ECONOMY.medicinePrice, stock: state.store.medicine[id] ?? 0 })),
     enclosure: p ? { id: p.id, place: placeOf(state, p.id) } : null,
     equipment: EQUIPMENT.map((id) => {
+      const locked = isUnlocked(state, 'equipment', id) ? 0 : equipmentLevel(id);
       const check = p ? checkEquipment(state, p, id) : { ok: false, reason: 'pick', cost: ECONOMY.equipmentPrices[id] };
-      return { id, price: ECONOMY.equipmentPrices[id], ok: check.ok, reason: check.ok ? null : check.reason };
+      return { id, price: ECONOMY.equipmentPrices[id], ok: check.ok, reason: check.ok ? null : check.reason, locked };
     }),
+    store: { used: storeUsed(state), capacity: storeCapacity(state), upgrade: storeUpgrade(state), level: state.level ?? 1 },
+  };
+}
+
+// ---- Economy and progression (milestone 6) --------------------------------------------------------------------------
+
+/** The shop's Animals section: this week's listings, locked silhouettes, and animals born here that can leave. */
+export function marketModel(state) {
+  const m = marketOf(state);
+  return {
+    refreshDays: m.refreshDays,
+    coins: Math.round(state.coins),
+    listings: m.listings.map((l) => ({ ...l, short: !l.bought && state.coins < l.price })),
+    locked: m.locked,
+    bred: bredForSale(state),
+  };
+}
+
+/** Every enclosure with how well a species would fit there, the best first (`except` leaves one out). */
+export function placesFor(state, species, except = null) {
+  return enclosuresOf(state)
+    .filter((p) => p.id !== except)
+    .map((p) => {
+      const residents = state.animals.filter((a) => a.enclosure === p.id);
+      const f = fitOf(state, species, p.id);
+      return { id: p.id, place: placeOf(state, p.id), biome: p.biome, fit: f.fit, with: f.with ?? null, species: residents[0]?.species ?? null, count: residents.length };
+    })
+    .sort((a, b) => Number(a.fit !== 'good') - Number(b.fit !== 'good') || Number(b.species === species) - Number(a.species === species) || a.count - b.count);
+}
+
+/** Moving an animal: the enclosures it could go into, and the one picked. */
+export function moveModel(ctx, state, id, place = null) {
+  const a = state.animals.find((b) => b.id === id);
+  if (!a) return null;
+  const places = placesFor(state, a.species, a.enclosure);
+  const ok = (x) => x.fit !== 'never' && x.fit !== 'house';
+  const pick = places.find((x) => x.id === place && ok(x)) ?? places.find(ok) ?? null;
+  return { id, name: animalName(ctx, a), species: a.species, places, place: pick?.id ?? null };
+}
+
+/**
+ * One listing in detail, and the enclosures it could go into with how well it fits there. `place` is the enclosure
+ * picked so far; without one the best fit is picked (the empty enclosure during the tutorial).
+ */
+export function listingModel(state, id, place = null) {
+  const l = marketOf(state).listings.find((x) => x.id === id);
+  if (!l) return null;
+  const n = NEEDS[l.species];
+  const places = placesFor(state, l.species);
+  const ok = (x) => x.fit !== 'never' && x.fit !== 'house';
+  const pick = places.find((x) => x.id === place && ok(x)) ?? places.find(ok) ?? null;
+  const species = SPECIES_BY_ID[l.species];
+  return {
+    ...l,
+    biome: species?.biome,
+    group: n.group,
+    space: n.space,
+    newBloodline: !state.animals.some((a) => a.species === l.species && a.origin !== 'market'),
+    places,
+    place: pick?.id ?? null,
+    short: state.coins < l.price,
+  };
+}
+
+/** Selling or transferring an animal: what it brings, or why it can't leave. */
+export function partModel(ctx, state, id, how) {
+  const a = state.animals.find((b) => b.id === id);
+  if (!a) return null;
+  const can = canPart(state, id);
+  return { id, how, name: animalName(ctx, a), species: a.species, ok: can.ok, reason: can.ok ? null : can.reason, price: can.price, stars: can.stars, rep: can.rep };
+}
+
+/** The tutorial (while it runs) and the active goals, as the HUD and the goals sheet show them. */
+export function goalsModel(state) {
+  const level = state.level ?? 1;
+  const xp = ECONOMY.goalXp + ECONOMY.goalXpPerLevel * level;
+  return {
+    tutorial: tutorialActive(state) ? tutorialSteps(state) : null,
+    tutorialReward: ECONOMY.tutorialReward,
+    active: tutorialActive(state)
+      ? []
+      : progressOf(state).goals.map((g) => {
+          const [have, need] = goalProgress(state, g);
+          return { key: `goal.${g.kind}`, params: { ...g.params, count: g.params.count ?? need }, progress: [have, need], stars: g.stars, xp, done: have >= need };
+        }),
+  };
+}
+
+/** The achievements list and the trophies won at the yearly awards. */
+export function recordsModel(state) {
+  const pr = progressOf(state);
+  return {
+    achievements: achievementsOf(state).map((a) => ({ id: a.id, have: a.have, count: a.count, earned: a.earned != null })),
+    awards: [...pr.awards].reverse(),
+    goalsDone: pr.goalsDone,
+  };
+}
+
+/** The entrance fee's slider: the fee and the predicted visitors at each step, against today's. */
+export function pricesModel(state) {
+  return { step: priceStep(state), fair: fairFee(state), steps: pricePrediction(state), appeal: Math.round(appealOf(state)) };
+}
+
+/** Work points a day each role has to do (economy.md §3.3), for the workload rows. */
+function workload(state) {
+  const animals = state.animals.length;
+  const encl = enclosuresOf(state).length;
+  const visitors = state.ledger.days.at(-1)?.visitors ?? 0;
+  return [
+    { role: 'caretaker', work: Math.round(animals * 2.5 + encl * 1.5), capacity: 0, staff: 0 },
+    { role: 'janitor', work: Math.round(visitors / 25), capacity: 0, staff: 0 },
+    { role: 'guard', work: encl, capacity: 0, staff: 0, unit: 'enclosures' },
+    { role: 'vet', work: animals, capacity: 0, staff: 0, unit: 'animals' },
+  ];
+}
+
+/**
+ * The statistics page (PRD §11.8): the last 12 months' books, the last 4 weeks' visitors, reputation and its drivers,
+ * the workload, the food stock and the animals' welfare.
+ */
+export function statsModel(state) {
+  const l = state.ledger;
+  const minute = state.clock.minute;
+  const monthIndex = Math.floor(calendarOf(minute).dayIndex / DAYS_PER_MONTH);
+  // The closed months and this one so far, oldest first.
+  const months = [...l.months.map((m) => ({ ...m })), { index: monthIndex, ...l.month, reputation: Math.round(state.reputation), current: true }].slice(-12);
+  const rep = reputationTarget(state, minute);
+  const need = zooFoodNeed(state);
+  const happy = state.animals.filter((a) => a.stats.happiness >= ECONOMY.happyThreshold).length;
+  const unhappy = state.animals.filter((a) => a.stats.happiness < 40).length;
+  return {
+    months: months.map((m) => ({ index: m.index, month: (m.index % 12) + 1, income: m.income, expenses: m.expenses, reputation: m.reputation, current: !!m.current, in: total(m.income), out: total(m.expenses) })),
+    days: [...l.days, { day: -1, visitors: l.today.visitors, happiness: null, today: true }].slice(-28),
+    reputation: Math.round(state.reputation),
+    target: Math.round(rep.target),
+    drivers: rep.drivers,
+    workload: workload(state),
+    food: Object.keys(need).map((id) => ({ id, stock: state.store.food[id] ?? 0, perDay: need[id] })),
+    store: { used: storeUsed(state), capacity: storeCapacity(state) },
+    welfare: {
+      happy,
+      ok: state.animals.length - happy - unhappy,
+      unhappy,
+      sick: state.animals.filter((a) => a.illness).length,
+      pregnant: state.animals.filter((a) => a.pregnancy).length,
+    },
+    loan: { amount: state.loan ?? 0, limit: loanLimit(state), rate: Math.round(ECONOMY.loanInterest * 100), step: ECONOMY.loanStep },
+    fee: { step: priceStep(state), fair: fairFee(state) },
+    coins: Math.round(state.coins),
+  };
+}
+
+/** The shop's Conservation section (PRD §11.9): every project, how often it was funded, and the price now. */
+export function conservationModel(state) {
+  const pr = progressOf(state);
+  const can = canFund(state, ECONOMY.projects[0].id);
+  return {
+    locked: isUnlocked(state, 'conservation') ? 0 : ECONOMY.conservationUnlock,
+    cost: projectCost(state),
+    short: !can.ok && can.reason === 'coins',
+    funded: Object.values(pr.projects).reduce((a, b) => a + b, 0),
+    projects: ECONOMY.projects.map((p) => ({ ...p, funded: pr.projects[p.id] ?? 0 })),
   };
 }

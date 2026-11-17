@@ -14,7 +14,7 @@ import { callVet, canMedicate, fallIll, fatal, medicate, vetCost, vetVisit, wors
 import { drivers, feltTemperature, happinessTarget } from '../src/core/needs.js';
 import { createRng } from '../src/core/rng.js';
 import { addEquipment, buyFood, buyMedicine, checkEquipment, upgradeCost, upgradeEnclosure } from '../src/core/shop.js';
-import { createWorld, deserialize, serialize } from '../src/core/state.js';
+import { createWorld, deserialize, SAVE_VERSION, serialize } from '../src/core/state.js';
 import { DAYS_PER_YEAR, MINUTES_PER_DAY, temperatureAt } from '../src/core/time.js';
 import { CARE, ILLNESS_IDS, ILLNESSES, MEDICINES, NEEDS, TRAITS } from '../src/data/animals.js';
 import { ECONOMY } from '../src/data/economy.js';
@@ -33,6 +33,9 @@ function zoo(seed = 11) {
   const home = s.placements.find((p) => p.id === sheep.enclosure);
   Object.assign(home.care, { cleanliness: 100, poop: [], water: 100, waterQuality: 100, fence: 100 });
   s.store.food.hay = 500;
+  // Everything unlocked and a big storehouse: these tests are about care, not progression (economy.test.js).
+  s.level = 50;
+  s.store.level = 20;
   s.coins = 100000;
   return { s, sheep, home, empty: s.placements.find((p) => p.kind === 'enclosure' && p.id !== sheep.enclosure) };
 }
@@ -753,7 +756,7 @@ describe('saves', () => {
     expect(home.equipment).toEqual(['feeder', 'water']);
     expect(loaded.animals[0].traits.length).toBeGreaterThan(0);
     expect(loaded.store.food.hay).toBe(ECONOMY.startingFood.hay);
-    expect(loaded.version).toBe(2);
+    expect(loaded.version).toBe(SAVE_VERSION);
     // And it runs.
     loaded.flags.tutorial = 'done';
     expect(() => run(loaded, 48)).not.toThrow();

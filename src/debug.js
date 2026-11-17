@@ -10,6 +10,11 @@ import { createAnimal, lifeStage } from './core/animals.js';
 import { die } from './core/care.js';
 import { fallIll } from './core/illness.js';
 import { headOf, partsOf } from './core/enclosure.js';
+import { addXp } from './core/progression.js';
+import { fillGoals, tutorialSteps, yearAwards } from './core/goals.js';
+import { marketOf } from './core/market.js';
+import { appealOf, reputationTarget, visitorsPerDay, zooValue, loanLimit } from './core/economy.js';
+import { unlocksAt } from './core/progression.js';
 
 const DEV_MARKER = 'pawprint-dev-helpers';
 
@@ -294,10 +299,92 @@ export function attach({ game, renderer }) {
       if (b != null) game.setJoinTarget(b);
       return { target: game.g.joinTo, check: game.g.joinCheck };
     },
+    // ---- Economy and progression (milestone 6) ----
+    /** Adds XP (level-ups show their card); with `level`, jumps straight to that level instead. */
+    xp(n = 100, { level = null } = {}) {
+      const st = game.session.state;
+      const events = level != null ? ((st.level = Math.max(1, level - 1)), (st.xp = 0), addXp(st, 1e9).filter((e) => e.level <= level)) : addXp(st, n);
+      if (level != null) {
+        st.level = level;
+        st.xp = 0;
+      }
+      game.events(events);
+      game.render();
+      return { level: st.level, xp: st.xp };
+    },
+    /** Shows the level-up card for a level (as if just reached), without changing the zoo. */
+    levelUp(level = 2) {
+      game.g.levelQueue.push({ type: 'level', level, stars: 2 + Math.floor(level / 10), unlocks: unlocksAt(level) });
+      game.render();
+      return unlocksAt(level);
+    },
+    /** Sets reputation (0–100). */
+    reputation(n = 60) {
+      game.session.state.reputation = n;
+      game.render();
+      return reputationTarget(game.session.state);
+    },
+    /** The economy at a glance: appeal, visitors a day, fee step, reputation and its target, value, loan. */
+    economy() {
+      const st = game.session.state;
+      return { appeal: appealOf(st), visitors: visitorsPerDay(st), step: st.prices.entrance, reputation: st.reputation, target: reputationTarget(st).target, value: zooValue(st), loan: st.loan, limit: loanLimit(st), month: st.ledger.month };
+    },
+    /** The tutorial's steps, done or not. */
+    steps: () => tutorialSteps(game.session.state).map((x) => `${x.done ? '✓' : '·'} ${x.id}`),
+    /** Skips the tutorial (with its reward), as the Skip button does. */
+    skipTutorial() {
+      game.events(game.session.skipTutorial());
+      game.render();
+      return game.session.state.flags.tutorial;
+    },
+    /** This week's market. */
+    market: () => marketOf(game.session.state),
+    /** Buys listing `i` (index) into an enclosure. */
+    buy(i = 0, enclosure) {
+      const l = marketOf(game.session.state).listings[i];
+      const r = game.session.buyAnimal(l.id, enclosure);
+      if (r.ok) game.events(r.events);
+      game.render();
+      return r.ok ? r.animal : r;
+    },
+    /** Opens a screen with its state: `market` (listing i), `part` (`sell:id`), `stats` (tab), `prices`, `goals` (tab), `stars`, `shop` (section). */
+    open(screen, arg) {
+      const g = game.g;
+      if (screen === 'market') {
+        const l = marketOf(game.session.state).listings[arg ?? 0];
+        g.listing = l.id;
+        g.listingPlace = null;
+      } else if (screen === 'part') {
+        const [how, id] = String(arg).split(':');
+        g.part = { how, id: Number(id) };
+      } else if (screen === 'stats') g.statsTab = arg ?? 'money';
+      else if (screen === 'goals') g.goalsTab = arg ?? 'goals';
+      else if (screen === 'prices') g.feeStep = arg ?? game.session.state.prices.entrance;
+      else if (screen === 'shop') g.shopSection = arg ?? 'animals';
+      else if (screen === 'stars') g.exchange = Math.max(1, Math.min(5, game.session.state.stars));
+      game.show(screen);
+      return g.screen;
+    },
+    /** Fills the goals now, and runs the year's awards (`awards(true)`). */
+    goals(awards = false) {
+      const st = game.session.state;
+      const events = [...fillGoals(st), ...(awards ? yearAwards(st, Math.floor(st.clock.minute / (84 * 1440))) : [])];
+      game.events(events);
+      game.render();
+      return st.progress.goals;
+    },
+    /** Shows a one-off tip now (an id from core/goals.js TIPS), or the next one due. */
+    tip(id = null) {
+      const g = game.g;
+      g.tip = id ? { id, icon: 'sparkle' } : null;
+      g.tipAfter = 0;
+      game.show(id ? 'tip' : 'hud');
+      return g.tip;
+    },
     /** GPU memory and draw calls, to check that rebuilding the world doesn't leak. */
     memory: () => ({ ...renderer.renderer.info.memory, calls: renderer.renderer.info.render.calls, triangles: renderer.renderer.info.render.triangles }),
   });
-  console.info('Pawprint Park game helpers: __pawprint.{ newZoo(seed, name), time(when), build(size, biome), place(), land(), view(what), walk(x, z), stars(n), coins(n), save(), snapshot(), loaded(), loseContext(), memory(), state(), game, animals(), addAnimal(species, o), stats(id, v), ill(id, illness, severity), care(id, v), store(food, medicine), chore(start), alerts(), travel(to), enter(id), panel(id, tab), enclosurePanel(id), breed(id, days), hours(n), tutorial(on), die(id, cause), join(a, b), split(id), parts(id), joinMode(a, b) }');
+  console.info('Pawprint Park game helpers: __pawprint.{ newZoo(seed, name), time(when), build(size, biome), place(), land(), view(what), walk(x, z), stars(n), coins(n), save(), snapshot(), loaded(), loseContext(), memory(), state(), game, animals(), addAnimal(species, o), stats(id, v), ill(id, illness, severity), care(id, v), store(food, medicine), chore(start), alerts(), travel(to), enter(id), panel(id, tab), enclosurePanel(id), breed(id, days), hours(n), tutorial(on), die(id, cause), join(a, b), split(id), parts(id), joinMode(a, b), xp(n, { level }), levelUp(level), reputation(n), economy(), steps(), skipTutorial(), market(), buy(i, enclosure), open(screen, arg), goals(awards), tip(id) }');
 }
 
 console.info('Pawprint Park dev helpers: __pawprint.{ mockup(), worldMockup(query), uiMockup(query), world(seed), map(seed), slots(), saveNew(seed) }, __step(frames)');

@@ -125,8 +125,10 @@ export function tickHour(state, hour) {
       const fresh = freshness(care, minute);
       care.feeder[n.food] = have - 1;
       if (feederEmpty(care)) care.fedAt = null;
+      // Eating while not hungry (an overflowing feeder, a greedy animal) is a snack; snacks every day overfeed. A
+      // small eater's portion fills it up whenever it eats, so counting every portion would overfeed it for nothing.
+      if (s.food >= CARE.eatBelow) a.ate++;
       s.food = clamp(s.food + 100 / n.portions);
-      a.ate++;
       a.lastAte = minute;
       if (fresh === 'rotten' && rng.next() < CARE.rottenIllness) push(events, fallIll(a, 'food-poisoning', minute));
       else if (fresh === 'stale') s.happiness = clamp(s.happiness - 2);
@@ -229,7 +231,7 @@ export function tickDay(state, day) {
     const n = NEEDS[a.species];
     const rng = rngFor(state, 'day', a.id, day);
     // Overfeeding: eating well above the need for several days running.
-    a.overfed = a.ate >= n.portions * CARE.overfedShare ? a.overfed + 1 : 0;
+    a.overfed = a.ate >= Math.max(1, n.portions * CARE.snackShare) ? a.overfed + 1 : 0;
     a.ate = 0;
     if (!a.illness && a.overfed >= CARE.overfedDays && rng.next() < CARE.overfedIllness) push(events, fallIll(a, 'overfeeding', minute));
     push(events, healDaily(a, rng, minute));

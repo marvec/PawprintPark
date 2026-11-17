@@ -162,8 +162,13 @@ export const CARE = {
   dirtyWaterBelow: 40,
   dirtyWaterIllness: 0.06,
   rottenIllness: 0.3,
-  /** Days of eating at least `overfedShare` of the need before overfeeding can start, and its chance per day. */
+  /**
+   * A feeder holding more than `overfedShare` of the day's need tempts animals to snack. Days with snacks of at least
+   * `snackShare` of the daily portions (at least one) for `overfedDays` running can bring overfeeding, at
+   * `overfedIllness` a day.
+   */
   overfedShare: 1.5,
+  snackShare: 0.5,
   overfedDays: 3,
   overfedIllness: 0.35,
   /** Degrees outside the comfort range before heatstroke or frostbite can start, and the chance per hour. */
