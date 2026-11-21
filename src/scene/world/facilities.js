@@ -65,7 +65,7 @@ export function addCoffeeStand(kits) {
   awning(kits, 3, 2.35, front, [0x8a5a3a, 0xf4e8cf]);
   const sm = kits.smooth;
   sm.add(cyl(0.5, 0.36, 0.7, 14), PROP_COLORS.white, { y: top + 0.45 }, S);
-  sm.add(cyl(0.44, 0.44, 0.04, 14), 0x6a3a1e, { y: top + 0.78 }, S);
+  sm.add(cyl(0.44, 0.44, 0.04, 14), 0x6a3a1e, { y: top + 0.81 }, S);
   sm.add(new THREE.TorusGeometry(0.2, 0.06, 6, 12), PROP_COLORS.white, { x: 0.52, y: top + 0.45, rz: 0 }, S);
   sm.add(cyl(0.7, 0.7, 0.06, 16), PROP_COLORS.white, { y: top + 0.1 }, S);
   for (const [x, y] of [[-0.12, 1.05], [0.12, 1.3], [-0.05, 1.55]]) sm.add(sph(0.12, 8, 6), 0xf7f7f7, { x, y: top + y, sz: 0.5 }, S);
@@ -237,7 +237,7 @@ export function addShowArena(kits) {
   const r0 = 5.2;
   // The pool and its stage at the back; the curved stand opens to the front so visitors come in from the path.
   k.add(cyl(4.2, 4.4, 0.6, 24), 0xd8e6ea, { y: 0.3, z: -3.6, sz: 0.65 });
-  kits.water.add(cyl(3.8, 3.8, 0.1, 24), PROP_COLORS.water, { y: 0.55, z: -3.6, sz: 0.62 });
+  kits.water.add(cyl(3.8, 3.8, 0.06, 24), PROP_COLORS.water, { y: 0.63, z: -3.6, sz: 0.62 });
   k.add(box(5.4, 0.8, 1.6), 0xf7f3ea, { y: 0.4, z: -6.4 });
   k.add(box(5.6, 3.2, 0.4), 0x3a8ac8, { y: 2.2, z: -7.3 });
   k.add(cyl(0.12, 0.12, 0.7, 6), 0xf2c23c, { x: -1.5, y: 1.15, z: -6.2 });
@@ -386,7 +386,7 @@ export function addDecoration(kits, id, rng = createRng(11)) {
   else if (id === 'bird-bath') {
     k.add(cyl(0.15, 0.25, 0.9, 8), PROP_COLORS.stone, { y: 0.45 });
     k.add(cyl(0.5, 0.25, 0.2, 10), PROP_COLORS.stone, { y: 1.0 });
-    kits.water.add(cyl(0.42, 0.42, 0.04, 10), PROP_COLORS.water, { y: 1.08 });
+    kits.water.add(cyl(0.42, 0.42, 0.04, 10), PROP_COLORS.water, { y: 1.12 });
     sm.add(sph(0.08, 8, 6), 0x5a8ad0, { x: 0.35, y: 1.2, sz: 1.3 }, S);
   } else if (id === 'statue-lion') {
     plinth(k, 1.2);
@@ -421,10 +421,10 @@ function plinth(k, w) {
 export function addFountain(kits, { r = 1.5 } = {}) {
   const k = kits.solid;
   k.add(cyl(r, r + 0.1, 0.5, 14), PROP_COLORS.stone, { y: 0.25 });
-  kits.water.add(cyl(r - 0.15, r - 0.15, 0.06, 14), PROP_COLORS.water, { y: 0.45 });
+  kits.water.add(cyl(r - 0.15, r - 0.15, 0.06, 14), PROP_COLORS.water, { y: 0.53 });
   k.add(cyl(0.18, 0.25, 1.3, 8), PROP_COLORS.stone, { y: 0.9 });
   k.add(cyl(r * 0.45, r * 0.2, 0.25, 12), PROP_COLORS.stone, { y: 1.55 });
-  kits.water.add(cyl(r * 0.4, r * 0.4, 0.05, 12), PROP_COLORS.water, { y: 1.66 });
+  kits.water.add(cyl(r * 0.4, r * 0.4, 0.05, 12), PROP_COLORS.water, { y: 1.7 });
   kits.water.add(cyl(0.06, 0.16, 0.7, 8), 0xc8eef4, { y: 2.0 });
   kits.water.add(cyl(r * 0.45, r * 0.55, 1.1, 14, 1), 0xc8eef4, { y: 1.1 });
 }

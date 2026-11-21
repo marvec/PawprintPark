@@ -151,6 +151,18 @@ function plinth(kits, w, h = 1.2, color = PROP_COLORS.stone) {
 /** A round paved patch. */
 const pave = (kits, r, color = 0xe8dcc4) => kits.solid.add(cyl(r, r, 0.08, 20), color, { y: 0.04 });
 
+/** `n` water jets around a basin: each rises from radius `rr` at height `y` and arcs inward `2 × reach` into the pool. */
+function addJets(kits, n, rr, y, reach, turn) {
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + turn;
+    const c = rr - reach;
+    kits.water.add(new THREE.TorusGeometry(reach, 0.035, 4, 8, Math.PI), 0xc8eef4, { x: Math.sin(a) * c, y, z: Math.cos(a) * c, ry: a - Math.PI / 2 });
+  }
+}
+
+/** The centre of the elephant fountain's water arc, which leaves the statue's trunk tip and falls into the pool. */
+const TRUNK_ARC = { y: 1.5, z: 1.35 };
+
 /** @type {Record<string, (kits: PieceKits, ctx: { rng: ReturnType<typeof createRng>, statue: Function }) => void>} */
 const LANDMARK_BUILDERS = {
   'clock-tower': (kits) => {
@@ -234,16 +246,13 @@ const LANDMARK_BUILDERS = {
       kits.solid.add(box(0.5, 0.1, 0.5), 0xd0c4a8, { x: Math.sin(a) * 5.3, y: 0.09, z: Math.cos(a) * 5.3, ry: a });
     }
     kits.solid.add(cyl(3.2, 3.4, 0.7, 20), PROP_COLORS.stone, { y: 0.35 });
-    kits.water.add(cyl(3.0, 3.0, 0.08, 20), PROP_COLORS.water, { y: 0.65 });
+    kits.water.add(cyl(3.0, 3.0, 0.06, 20), PROP_COLORS.water, { y: 0.73 });
     kits.solid.within({ y: 0.5 }, () => kits.water.within({ y: 0.5 }, () => addFountain(kits, { r: 1.8 })));
     kits.solid.add(cyl(0.12, 0.16, 1.0, 8), PROP_COLORS.stone, { y: 3.0 });
     kits.solid.add(cyl(0.6, 0.25, 0.2, 10), PROP_COLORS.stone, { y: 3.5 });
     kits.water.add(cyl(0.05, 0.12, 1.0, 8), 0xc8eef4, { y: 4.1 });
     // Jets around the rim.
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      kits.water.add(cyl(0.03, 0.08, 1.4, 6), 0xc8eef4, { x: Math.sin(a) * 2.5, y: 1.2, z: Math.cos(a) * 2.5, rx: Math.cos(a) * -0.5, rz: Math.sin(a) * 0.5 });
-    }
+    addJets(kits, 8, 2.8, 0.76, 0.45, 0);
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
       kits.solid.within({ x: Math.sin(a) * 4.6, z: Math.cos(a) * 4.6, ry: a + Math.PI }, () => {
@@ -272,13 +281,23 @@ const LANDMARK_BUILDERS = {
   'observation-tower': (kits) => {
     const k = kits.solid;
     const h = 10;
-    for (const x of [-1.6, 1.6]) for (const z of [-1.6, 1.6]) k.add(box(0.3, h, 0.3), PROP_COLORS.woodDark, { x, y: h / 2 });
-    for (let y = 2; y < h; y += 2.5) {
-      for (const [x, z, w, d] of [[0, -1.6, 3.4, 0.15], [0, 1.6, 3.4, 0.15], [-1.6, 0, 0.15, 3.4], [1.6, 0, 0.15, 3.4]]) k.add(box(w, 0.15, d), PROP_COLORS.wood, { x, y, z });
-      k.add(box(4.4, 0.12, 0.12), PROP_COLORS.wood, { y: y - 1.2, z: 1.6, rz: 0.55 });
+    for (const x of [-1.6, 1.6]) for (const z of [-1.6, 1.6]) k.add(box(0.3, h, 0.3), PROP_COLORS.woodDark, { x, y: h / 2, z });
+    // Four storeys: a ring of beams at each floor, a diagonal brace across each storey's east and west sides, and a
+    // flight of stairs inside from one floor's landing to the next, turning back at every floor.
+    const storey = h / 4;
+    const brace = Math.atan2(storey, 3.2);
+    const run = 2.6;
+    const slope = Math.atan2(storey, run);
+    for (let i = 0; i < 4; i++) {
+      const y0 = i * storey;
+      if (i > 0) {
+        for (const [x, z, w, d] of [[0, -1.6, 3.4, 0.15], [0, 1.6, 3.4, 0.15], [-1.6, 0, 0.15, 3.4], [1.6, 0, 0.15, 3.4]]) k.add(box(w, 0.15, d), PROP_COLORS.wood, { x, y: y0, z });
+        k.add(box(1.9, 0.1, 0.7), PROP_COLORS.woodLight, { y: y0, z: i % 2 ? 1.25 : -1.25 });
+      }
+      const dir = i % 2 ? -1 : 1;
+      for (const x of [-1.6, 1.6]) k.add(box(0.12, 0.12, Math.hypot(3.2, storey)), PROP_COLORS.wood, { x, y: y0 + storey / 2, rx: (x > 0 ? 1 : -1) * dir * brace });
+      k.add(box(0.8, 0.1, Math.hypot(run, storey)), PROP_COLORS.woodLight, { x: dir * 0.5, y: y0 + storey / 2, rx: -dir * slope });
     }
-    // Stairs zig-zagging up the inside.
-    for (let i = 0; i < 4; i++) k.add(box(0.9, 0.1, 3.4), PROP_COLORS.woodLight, { x: (i % 2 ? 0.6 : -0.6), y: 1.2 + i * 2.5, rx: i % 2 ? 0.6 : -0.6 });
     k.add(box(4.6, 0.25, 4.6), PROP_COLORS.woodLight, { y: h });
     for (const [x, z, w, d] of [[0, -2.25, 4.6, 0.08], [0, 2.25, 4.6, 0.08], [-2.25, 0, 0.08, 4.6], [2.25, 0, 0.08, 4.6]]) k.add(box(w, 0.08, d), PROP_COLORS.wood, { x, y: h + 1.0, z });
     for (const x of [-2.2, 2.2]) for (const z of [-2.2, 2.2]) k.add(box(0.14, 2.6, 0.14), PROP_COLORS.woodDark, { x, y: h + 1.3, z });
@@ -382,16 +401,12 @@ const LANDMARK_BUILDERS = {
   'elephant-fountain': (kits, { statue }) => {
     pave(kits, 4.8);
     kits.solid.add(cyl(4.0, 4.2, 0.8, 20), PROP_COLORS.stone, { y: 0.4 });
-    kits.water.add(cyl(3.8, 3.8, 0.08, 20), PROP_COLORS.water, { y: 0.74 });
+    kits.water.add(cyl(3.8, 3.8, 0.06, 20), PROP_COLORS.water, { y: 0.83 });
     kits.solid.add(box(2.6, 1.0, 1.6), PROP_COLORS.stoneDark, { y: 0.8, z: -0.6 });
     statue('asian-elephant', 'bronze', { y: 1.3, z: -0.6, s: 0.9, ry: 0 });
     // The water arc from its trunk into the pool.
-    const arc = new THREE.TorusGeometry(1.4, 0.07, 5, 14, Math.PI * 0.85);
-    kits.water.add(arc, 0xc8eef4, { y: 3.0, z: 1.8, ry: Math.PI / 2, rz: 0.2 });
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + 0.5;
-      kits.water.add(cyl(0.03, 0.07, 1.0, 6), 0xc8eef4, { x: Math.sin(a) * 3.2, y: 1.2, z: Math.cos(a) * 3.2, rx: Math.cos(a) * -0.45, rz: Math.sin(a) * 0.45 });
-    }
+    kits.water.add(new THREE.TorusGeometry(0.85, 0.07, 5, 14, Math.PI * 1.3), 0xc8eef4, { y: TRUNK_ARC.y, z: TRUNK_ARC.z, ry: Math.PI / 2 });
+    addJets(kits, 6, 3.5, 0.86, 0.4, 0.5);
   },
   balloon: (kits) => {
     const k = kits.solid;
@@ -405,12 +420,6 @@ const LANDMARK_BUILDERS = {
     k.add(box(1.4, 1.0, 1.4), 0xb58a5c, { y: 6.6 });
     k.add(box(1.5, 0.12, 1.5), 0x8a6446, { y: 7.1 });
     for (const x of [-0.6, 0.6]) for (const z of [-0.6, 0.6]) k.add(cyl(0.02, 0.02, 1.4, 4), 0x6a4a32, { x: x * 1.2, y: 7.7, z: z * 1.2, rx: z * 0.3, rz: -x * 0.3 });
-    // Tethers to the ground anchors.
-    for (const [x, z] of [[-2.8, -2.8], [2.8, -2.8], [-2.8, 2.8], [2.8, 2.8]]) {
-      const len = Math.hypot(x * 0.78, 6.4, z * 0.78);
-      k.add(cyl(0.025, 0.025, len, 4), 0xe8dcc4, { x: x * 0.6, y: 3.25, z: z * 0.6, rx: Math.atan2(z * 0.78, 6.4), rz: -Math.atan2(x * 0.78, 6.4) });
-      k.add(box(0.4, 0.3, 0.4), PROP_COLORS.metal, { x: x * 1.0, y: 0.15, z: z * 1.0 });
-    }
     k.add(box(0.8, 0.9, 0.4), PROP_COLORS.woodDark, { x: 2.4, y: 0.45, z: 2.2 });
   },
   'rainbow-bridge': (kits) => {
@@ -447,7 +456,7 @@ const LANDMARK_BUILDERS = {
     for (const z of [-1, 1]) {
       for (const s of [-1, 1]) k.add(box(0.3, cy * 1.06, 0.3), 0xf7f3ea, { x: s * 1.9, y: cy / 2, z: z * 1.2, rz: s * 0.25, rx: -z * 0.08 });
       kits.metal.add(new THREE.TorusGeometry(r, 0.12, 6, 32), 0xe8402c, { y: cy, z: z * 0.6 });
-      for (let i = 0; i < 16; i++) k.add(box(0.08, r, 0.08), 0xf7f3ea, { y: cy, z: z * 0.6, rz: (i / 16) * Math.PI * 2, x: 0 });
+      for (let i = 0; i < 8; i++) k.add(box(0.08, r * 2, 0.08), 0xf7f3ea, { y: cy, z: z * 0.6, rz: (i / 8) * Math.PI });
     }
     k.add(cyl(0.35, 0.35, 1.6, 10), PROP_COLORS.metal, { y: cy, rx: Math.PI / 2 });
     const colors = [0xe8402c, 0xf2c23c, 0x4aa8c8, 0x5ab06a, 0xf28a2c, 0xb07ad8];
@@ -520,8 +529,10 @@ const LANDMARK_BUILDERS = {
 
 // ---- Trophies and the shelf ----------------------------------------------------------------------------------------
 
-/** A cup's profile for a lathe: foot, stem, bowl. */
+/** A cup's profile for a lathe: foot, stem, bowl, up to the rim. */
 const CUP = [[0, 0], [0.32, 0], [0.32, 0.08], [0.12, 0.14], [0.08, 0.4], [0.16, 0.5], [0.3, 0.62], [0.36, 0.85], [0.38, 1.02], [0.34, 1.04]].map(([x, y]) => new THREE.Vector2(x, y));
+/** The bowl's inside, from the rim down its inner wall to a floor, so the cup isn't see-through from above. */
+const CUP_INSIDE = [[0.34, 1.04], [0.31, 0.98], [0.27, 0.86], [0, 0.86]].map(([x, y]) => new THREE.Vector2(x, y));
 
 /**
  * A trophy, 1.4 m tall at scale 1 (the shelf shrinks them): a cup on a wooden base with the award's emblem on top
@@ -536,9 +547,10 @@ export function addTrophy(kits, award, grade) {
     kits.solid.add(box(0.7, 0.3, 0.7), 0x5a3a2a, { y: 0.15 });
     kits.solid.add(box(0.72, 0.08, 0.72), band, { y: 0.22 });
     kits.metal.add(new THREE.LatheGeometry(CUP, 16), metal, { y: 0.3 }, S);
+    kits.metal.add(new THREE.LatheGeometry(CUP_INSIDE, 16), new THREE.Color(metal).multiplyScalar(0.62).getHex(), { y: 0.3 }, S);
     for (const sx of [-1, 1]) kits.metal.add(new THREE.TorusGeometry(0.17, 0.035, 6, 12, Math.PI), metal, { x: sx * 0.37, y: 1.0, rz: (-sx * Math.PI) / 2 }, S);
     const top = 1.45;
-    kits.metal.add(cyl(0.05, 0.08, 0.14, 8), metal, { y: top - 0.08 }, S);
+    kits.metal.add(cyl(0.05, 0.08, 0.32, 8), metal, { y: top - 0.17 }, S);
     if (award === 'welfare') {
       for (const sx of [-1, 1]) kits.metal.add(sph(0.12), metal, { x: sx * 0.09, y: top + 0.12, sz: 0.6 }, S);
       kits.metal.add(new THREE.ConeGeometry(0.2, 0.24, 12), metal, { y: top - 0.0, rx: Math.PI, sz: 0.6 }, S);

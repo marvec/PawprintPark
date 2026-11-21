@@ -11,7 +11,8 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | 2 | World: terrain, enclosures, props, keeper, weather | approved | Approved 2026-11-08. Page `/mockups/world/`; screenshots and per-tier costs in [mockups/world/](mockups/world/README.md). Review: camera, fences, wear, levels, snow, night, locked land and buildings fine. Changed after review: no lamp at a gate or against a fence; the keeper is 1.8 m; the ground no longer flickers from far away; enclosures grow by joining (PRD §5). |
 | 3 | HUD and UI | approved | Approved 2026-11-09. Page `/mockups/ui/`; screens, URL params and screenshots in [mockups/ui/](mockups/ui/README.md). Review: everything looks good; no changes. |
 | 5b | World: a joined enclosure | approved | Approved 2026-11-17. Page `/mockups/world/?focus=joined`; `docs/mockups/world/joined-{high,low}.jpg`. Not a new look: the approved fences and ground, with the fence between two joined parts taken down (PRD §5, the M2 review's "enclosures grow by joining"). In the game: `docs/game/m05/joined-*.jpg`. |
-| 7 | People and buildings | awaiting review | Page `/mockups/people/`; views, URL params, screenshots and the crowd's cost per tier in [mockups/people/](mockups/people/README.md). Choices to review are under "Decisions to review" (M7). |
+| 7 | People and buildings | awaiting review | Page `/mockups/people/`; views, URL params, screenshots and the crowd's cost per tier in [mockups/people/](mockups/people/README.md). Choices to review are under "Decisions to review" (M7). Review 2026-11-21: landmarks don't need many triangles; that and the M7 Problems go to milestone 7b. |
+| 7b | People and buildings follow-up: lean landmarks, footprints, lamps | not started | Milestone 7b in [milestones.md](milestones.md): the M7 review notes and Problems. |
 
 ---
 
@@ -662,15 +663,18 @@ The milestone 6 decisions below were approved on 2026-11-17.
 - **Trees are never culled** (M2): each tree part is one instanced mesh over the whole map, so every tree is
   drawn every frame, close up too. That is 252k triangles on High and 52k on Low (`docs/mockups/world/README.md`).
   Proposed change: split the scatter into instanced chunks by plot group in M10, as the terrain already is.
+  *Planned 2026-11-21:* milestone 10's prompt now includes it and resolves this entry.
 - **Skinned animals skip frustum culling** (M2): the animal builder sets `frustumCulled = false`. The world
   mockup checks each animal against the camera's frustum itself, which cut the keeper close-up from 1.47M to
   0.37M triangles on High. Proposed change: M10's draw selection does the same check.
+  *Planned 2026-11-21:* milestone 10's prompt now includes it and resolves this entry.
 - **Joining enclosures isn't built** (M5). *Resolved in milestone 5b:* enclosures join and split (`src/core/joining.js`);
   the path rules needed no change, because two footprints can already share a side; the fence builder takes the
   fence down along the shared side; the animal model treats a joined enclosure as one. Its choices are under
   "Decisions to review" (M5b).
 - **Escapes through broken fences** (M5): fences break now, but escapes are PRD §13.2. Proposed: M9 (events) lets
-  animals out through a broken fence.
+  animals out through a broken fence. *Planned 2026-11-21:* milestone 9's prompt builds escapes and resolves this
+  entry.
 - **Trophies at the entrance** (M6, PRD §12.4): awards are won and their trophies listed in the goals sheet's Awards
   tab, but a 3D trophy at the entrance is a new visual without an approved mockup. Proposed change: add trophies (and
   a trophy shelf by the gate) to the M7 people and buildings mockup next to the conservation wall, and place them in M8.
@@ -680,7 +684,8 @@ The milestone 6 decisions below were approved on 2026-11-17.
   20% late after 5 hours because goals finish about every 39 days instead of every 6; (3) stars pile up and get
   exchanged because a well-run zoo is happy almost every day. Proposed change: rerun after M8 adds stands and staff;
   if the gaps stay, raise goal XP or the visitor constant, and consider the happy-zoo star every second day (economy.md
-  §4.1 tried it once).
+  §4.1 tried it once). *Planned 2026-11-21:* milestone 8's prompt reruns the simulation and resolves this entry,
+  tuning `economy.js` if the gaps stay.
 - **GPU memory in build mode on the phone** (M6). *Resolved 2026-11-17, not a leak:* three.js counts a geometry when
   it is first drawn, so things already in the scene that came into view later (a terrain chunk as the camera settled,
   animals the view had hidden outside the camera) raised the count, and more so in the phone's narrow view. Traced
@@ -689,7 +694,15 @@ The milestone 6 decisions below were approved on 2026-11-17.
   (`docs/game/m06/README.md`).
 - **Statues are heavy** (M7): landmark statues are full skinned animal models at the tier's detail. In the crowd
   view on High, the landmarks are 326k triangles with their shadows. Proposed change: M8 builds statues at Low detail
-  and freezes them into plain meshes, so they skip skinning too.
+  and freezes them into plain meshes, so they skip skinning too. *Planned 2026-11-21 (review):* landmarks don't need
+  many triangles. Milestone 7b gives each landmark a budget (8,000 triangles on High, 4,000 on Low, statues
+  included), freezes statues at Low detail, slims the other pieces too, and resolves this entry.
 - **Lamps don't know facilities yet** (M7): the path lamps are placed by the game's rules, which only know
   enclosures and the gate and storehouse. The mockup hides them. Proposed change: M8 adds facilities and landmarks to
-  `FOOTPRINTS`, and the lamps keep clear of them like any placement.
+  `FOOTPRINTS`, and the lamps keep clear of them like any placement. *Planned 2026-11-21:* moved forward to
+  milestone 7b, which moves the footprints, shows the lamps on the mockup again and resolves this entry.
+- **The palm house's front wing reads as a solid block** (M7 art note): the wing in front of the glass dome is
+  solid white. Proposed change: glass with white frames, like the dome. *Planned 2026-11-21:* milestone 7b.
+- **Proposals in the M7 decisions** (the trophy shelf shows the 12 newest; one plaque per project on the
+  conservation wall; the carousel and the landmarks' prices and levels): *Planned 2026-11-21:* milestone 8's prompt
+  builds them as proposed, unless the M7 review changes them.

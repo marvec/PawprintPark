@@ -13,6 +13,7 @@ below, and each ends by stopping so it can be reviewed before the next one start
 | 5b | Joining enclosures (PRD §5), the rest of milestone 5 | code |
 | 6 | Economy, progression, shop, tutorial (PRD §11, §12, §15.1) | code |
 | 7 | **Mockup: people and buildings** (visitors, staff, facilities, landmarks, holidays) | review stop |
+| 7b | **Mockup follow-up: lean landmarks, footprints, lamps** (the M7 review notes and problems) | review stop |
 | 8 | Staff and visitors (PRD §9, §10, §11.9) | code |
 | 9 | Events, seasons, weather, holidays (PRD §13) | code |
 | 10 | Drawing a big zoo (PRD §17.1) | code |
@@ -21,10 +22,10 @@ below, and each ends by stopping so it can be reviewed before the next one start
 
 ## Review gates
 
-- Milestones 2, 3 and 7 build mockups only and stop.
+- Milestones 2, 3, 7 and 7b build mockups only and stop.
 - Iterate on them in normal chat until they look right. Then mark the milestone `approved` in
   `docs/v1-checklist.md` and write any review notes there.
-- The milestones that build those visuals (4 after 2 and 3; 8 after 7) check for the `approved` mark first. If it
+- The milestones that build those visuals (4 after 2 and 3; 8 after 7 and 7b) check for the `approved` mark first. If it
   is missing, they stop.
 - Milestone 11 ends with an audio preview page to listen to.
 - If a milestone is too big for one goal (5, 6 and 8 are the largest), split it: core and tests first, then scene
@@ -369,13 +370,54 @@ Done when:
 Do not build any game systems.
 ```
 
+### Milestone 7b: People and buildings mockup follow-up (review stop)
+
+The milestone-7 review notes and its two Problems, fixed on the mockup before milestone 8 builds anything from it.
+Run it before milestone 8.
+
+```
+Milestone 7b of 12 for Pawprint Park v1: the people and buildings mockup follow-up.
+
+Follow "Rules for every milestone" in docs/milestones.md; work on feature/v1-m07b-people-fixes. Read the M7
+"Decisions to review", the M7 review notes and Problems in docs/v1-checklist.md and docs/mockups/people/README.md
+first. Change the mockup only; build no game systems.
+
+Landmarks are showpieces seen from the game's camera, so they don't need many triangles:
+- give every landmark a triangle budget, statues included: at most 8,000 on High and 4,000 on Low, each with a
+  `bun test` that checks it (the M7 landmarks came to 326k triangles with their shadows on High);
+- statues: build them from the animal builder at Low detail and freeze the posed model into a plain, static mesh
+  (no skeleton, no skinning, culled like any mesh), cached per species and finish so repeated statues share it;
+- the rest of each landmark: fewer segments on spheres, tori, cylinders and lathes, merged parts, no hidden faces;
+  the shapes must still read the same from the game's camera;
+- apply the same pass to facilities, decorations, holiday decorations and trophies, with a budget test for each
+  kind (pick and log the numbers);
+- the palm house's front wing is glass with white frames, not a solid white block.
+
+Footprints and lamps:
+- move facility and landmark footprints (`FACILITY_SIZES`, `LANDMARK_SIZES`) into `FOOTPRINTS` in
+  src/data/world.js, so the path rules and the lamps know them; the mockup's pieces become placements;
+- the path lamps keep clear of every placement and show again on the mockup page (`focus=` views at night).
+
+Done when:
+- `__people.perf()` in the crowd view and per landmark (`landmark=<id>`) is rerun at each tier, and
+  docs/mockups/people/README.md shows the numbers before and after;
+- the screenshots under docs/mockups/people/ are retaken at High and Low (`bun scripts/people-mockup-shots.js`);
+- the M7 Problems "Statues are heavy" and "Lamps don't know facilities yet" are resolved in the checklist; new
+  choices are under "Decisions to review" (M7b), and the M7b row in "Mockup reviews" says "awaiting review";
+- `bun test` passes and `bun run build` succeeds;
+- CLAUDE.md and the tests are updated in the same commit;
+- the work is committed and develop is fast-forwarded;
+- you have stopped and listed what to review.
+```
+
 ### Milestone 8: Staff and visitors
 
 ```
 Milestone 8 of 12 for Pawprint Park v1: staff and visitors.
 
-Follow "Rules for every milestone" in docs/milestones.md. Milestone 7 must be marked approved in
-docs/v1-checklist.md; if not, stop. Apply the review notes recorded there.
+Follow "Rules for every milestone" in docs/milestones.md. Milestones 7 and 7b must be marked approved in
+docs/v1-checklist.md; if not, stop. Apply the review notes recorded there, and the proposals under "Decisions to
+review" (M7, M7b) that the review accepted.
 
 Implement:
 - PRD §9: hiring with a weekly-refreshing list, work quality, speed, wage, work zones, capacity in work points,
@@ -386,12 +428,16 @@ Implement:
 - The facilities, decorations, landmarks (with the capped happiness bonus) and conservation wall from §11.9,
   using the approved visuals.
 - The trophy shelf by the gate showing every zoo award won (PRD §12.4, from `progress.awards`), with the approved
-  trophy visuals.
+  trophy visuals; past 12 trophies it shows the 12 newest.
+- The conservation wall with one pin and one plaque per project funded at least once.
+- The carousel and the landmarks' prices and unlock levels already in `economy.js` (M7).
 
 Done when:
 - core tests cover workload, wages, the crowd model and incident odds;
 - `bun test` passes and `bun run build` succeeds;
-- `bun run sim --v1` is rerun (show any changes against the targets);
+- `bun run sim --v1` is rerun (show any changes against the targets), and the M6 Problem "Pacing gaps on the real
+  core" is resolved: with stands and staff in, either the gaps close or the proposed tuning (goal XP, the visitor
+  constant, the happy-zoo star) is applied in economy.js and economy.md;
 - screenshots show a busy zoo with staff working, visitor emotions, facilities, a landmark and the trophy shelf;
 - the milestone-8 checklist lines are ticked;
 - the work is committed and develop is fast-forwarded;
@@ -408,7 +454,8 @@ Follow "Rules for every milestone" in docs/milestones.md.
 Implement PRD §13:
 - incidents wired to notifications and to the cause shown in the details panel;
 - escapes from broken fences: visitors panic, reputation drops, catch by holding the action button, and dangerous
-  species need a guard or the vet with a tranquilliser;
+  species need a guard or the vet with a tranquilliser (this resolves the M5 Problem "Escapes through broken
+  fences");
 - the yearly welfare inspector with grades, rewards and fines;
 - seasons driving temperature;
 - weather (sun, rain, snow, heat wave) affecting visitor numbers and animal comfort, with heatstroke and
@@ -444,7 +491,10 @@ Implement PRD §17.1:
 - instanced stand-ins per species with an idle bob;
 - overview badges with no animal models;
 - fades instead of popping;
-- sounds only from drawn animals (hook only; audio comes in milestone 11).
+- sounds only from drawn animals (hook only; audio comes in milestone 11);
+- the two M2 Problems: trees and rocks split into instanced chunks by plot group so the camera culls them, and every
+  skinned animal checked against the camera's frustum by the draw selection (the builder turns three's culling
+  off).
 
 Add a debug helper that fills a zoo to economy.md §7's late-game size (1,000+ animals, 100+ staff).
 
@@ -453,7 +503,8 @@ Done when:
 - a perf report from that full zoo at each tier (triangles, draw calls, shadow-pass share) is written to the
   checklist proof;
 - screenshots show near, mid and overview distances;
-- the milestone-10 checklist lines are ticked;
+- the milestone-10 checklist lines are ticked, and the M2 Problems "Trees are never culled" and "Skinned animals
+  skip frustum culling" are resolved;
 - the work is committed and develop is fast-forwarded;
 - you have stopped.
 ```
