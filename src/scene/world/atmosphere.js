@@ -245,8 +245,6 @@ export function createAtmosphere(scene, tier) {
   sun.castShadow = tier.shadows;
   if (tier.shadows) {
     sun.shadow.mapSize.set(tier.shadowMapSize, tier.shadowMapSize);
-    sun.shadow.bias = -0.0005;
-    sun.shadow.normalBias = 0.04;
     sun.shadow.radius = 3;
   }
   const count = tier.particles ?? 4000;
@@ -321,6 +319,11 @@ export function createAtmosphere(scene, tier) {
         s.near = 1;
         s.far = extent * 7;
         s.updateProjectionMatrix();
+        // Biases of about one shadow texel, in metres: enough against acne, and small up close, so things standing on
+        // the ground keep their shadow at their feet instead of looking lifted (a fixed bias grows with the box).
+        const texel = (2 * extent) / tier.shadowMapSize;
+        sun.shadow.bias = -texel / (s.far - s.near);
+        sun.shadow.normalBias = texel * 0.75;
       }
     }
     scene.fog.near = (distance * 0.9 + 40) * state.fogK;

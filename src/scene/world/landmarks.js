@@ -190,8 +190,12 @@ function addJets(kits, n, rr, y, reach, turn) {
   }
 }
 
-/** The centre of the elephant fountain's water arc, which leaves the statue's trunk tip and falls into the pool. */
-const TRUNK_ARC = { y: 1.5, z: 1.35 };
+/**
+ * The elephant fountain's water arc: it leaves the statue's trunk tip (the posed elephant's trunk hangs to 0.43 m above
+ * its feet, 1.75 m in front of its middle; at scale 0.9 on the plinth that is y 1.69, z 0.98), rises and falls into
+ * the pool in front.
+ */
+const TRUNK_ARC = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 1.72, 0.96), new THREE.Vector3(0, 2.8, 1.9), new THREE.Vector3(0, 0.84, 2.9));
 
 /** @type {Record<string, (kits: PieceKits, ctx: { rng: ReturnType<typeof createRng>, statue: Function }) => void>} */
 const LANDMARK_BUILDERS = {
@@ -231,7 +235,8 @@ const LANDMARK_BUILDERS = {
       kits.solid.add(cyl(0.9, 1.0, 0.3, 10), 0x8a6446, { x, y: 0.15, z });
       statue(sp, 'hedge', { x, y: 0.3, z, s, ry }, 600);
     }
-    for (const z of [-3.2, 3.2]) kits.solid.within({ z }, () => kits.smooth.within({ z }, () => addFlowers(kits, rng, 1.4)));
+    // The beds sit on the lawn (its top is 0.12 m), so the two tops don't fight.
+    for (const z of [-3.2, 3.2]) kits.solid.within({ y: 0.06, z }, () => kits.smooth.within({ y: 0.06, z }, () => addFlowers(kits, rng, 1.4)));
   },
   'jungle-gate': (kits, { rng }) => {
     const k = kits.solid;
@@ -438,10 +443,11 @@ const LANDMARK_BUILDERS = {
     pave(kits, 4.8);
     kits.solid.add(cyl(4.0, 4.2, 0.8, 20), PROP_COLORS.stone, { y: 0.4 });
     kits.water.add(cyl(3.8, 3.8, 0.06, 20), PROP_COLORS.water, { y: 0.83 });
-    kits.solid.add(box(2.6, 1.0, 1.6), PROP_COLORS.stoneDark, { y: 0.8, z: -0.6 });
+    // The plinth ends under the front feet, so the trunk hangs free over the water.
+    kits.solid.add(box(2.6, 1.0, 2.0), PROP_COLORS.stoneDark, { y: 0.8, z: -0.6 });
     statue('asian-elephant', 'bronze', { y: 1.3, z: -0.6, s: 0.9, ry: 0 }, 2200);
     // The water arc from its trunk into the pool.
-    kits.water.add(torus(0.85, 0.07, 5, 14, Math.PI * 1.3), 0xc8eef4, { y: TRUNK_ARC.y, z: TRUNK_ARC.z, ry: Math.PI / 2 });
+    kits.water.add(new THREE.TubeGeometry(TRUNK_ARC, around(14), 0.07, 5), 0xc8eef4);
     addJets(kits, 6, 3.5, 0.86, 0.4, 0.5);
   },
   balloon: (kits) => {

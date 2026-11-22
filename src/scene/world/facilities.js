@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { createRng } from '../../core/rng.js';
 import { kindsOf } from '../../data/world.js';
+import { addBeam } from './kit.js';
 import { addBench, addBoulder, addBush, addFlowers, addStorehouse, addTree, PROP_COLORS } from './props.js';
 import { box, capsule, cone, cyl, ico, lathe, octa, sph, torus } from './shapes.js';
 
@@ -140,7 +141,8 @@ export function addRestaurant(kits, rng = createRng(7)) {
 }
 
 function addFlowersAt(kits, rng, x, z) {
-  kits.solid.within({ x, z }, () => kits.smooth.within({ x, z }, () => addFlowers(kits, rng, 0.9)));
+  // Raised onto the terrace's decking (its top is 0.12 m), so the two tops don't fight.
+  kits.solid.within({ x, y: 0.06, z }, () => kits.smooth.within({ x, y: 0.06, z }, () => addFlowers(kits, rng, 0.9)));
 }
 
 // ---- Fun -----------------------------------------------------------------------------------------------------------
@@ -160,8 +162,8 @@ export function addPlayground(kits) {
   k.add(box(0.06, 1.7, 0.06), PROP_COLORS.metal, { x: -2.25, y: 0.85, z: -2.5 });
   k.add(box(0.8, 0.08, 2.6), 0xf2c23c, { x: -2.6, y: 0.95, z: 0.15, rx: 0.62 });
   for (const s of [-1, 1]) k.add(box(0.08, 0.2, 2.6), 0xf2c23c, { x: -2.6 + s * 0.4, y: 1.05, z: 0.15, rx: 0.62 });
-  // Swings: an A-frame with two seats on chains.
-  for (const x of [0.6, 3.4]) for (const s of [-1, 1]) k.add(box(0.12, 2.6, 0.12), 0x4ab06a, { x, y: 1.25, z: -2.3 + s * 0.5, rx: s * 0.2 });
+  // Swings: an A-frame with two seats on chains; each pair of legs stands apart on the sand and meets under the bar.
+  for (const x of [0.6, 3.4]) for (const s of [-1, 1]) addBeam(k, [x, 0, -2.3 + s * 0.7], [x, 2.5, -2.3], 0.12, 0x4ab06a);
   k.add(cyl(0.07, 0.07, 3.0, 6), 0x4ab06a, { x: 2, y: 2.5, z: -2.3, rz: Math.PI / 2 });
   for (const x of [1.4, 2.6]) {
     for (const s of [-1, 1]) k.add(box(0.025, 1.9, 0.025), PROP_COLORS.metal, { x: x + s * 0.22, y: 1.55, z: -2.3 });
@@ -169,8 +171,14 @@ export function addPlayground(kits) {
   }
   // The seesaw.
   k.add(box(0.3, 0.45, 0.3), 0x8a6446, { x: 2.2, y: 0.22, z: 1.3 });
-  k.add(box(3.0, 0.1, 0.3), 0xf28a2c, { x: 2.2, y: 0.5, z: 1.3, rz: 0.18 });
-  for (const s of [-1, 1]) k.add(cyl(0.04, 0.04, 0.35, 5), 0x3a8ac8, { x: 2.2 + s * 1.2, y: 0.75 + s * 0.22, z: 1.3, rz: Math.PI / 2 });
+  k.within({ x: 2.2, y: 0.5, z: 1.3, rz: 0.18 }, () => {
+    k.add(box(3.0, 0.1, 0.3), 0xf28a2c);
+    // A handle in front of each seat: a post with a grip across the plank.
+    for (const s of [-1, 1]) {
+      k.add(box(0.05, 0.3, 0.05), 0x3a8ac8, { x: s * 1.05, y: 0.2 });
+      k.add(cyl(0.035, 0.035, 0.36, 5), 0x3a8ac8, { x: s * 1.05, y: 0.35, rx: Math.PI / 2 });
+    }
+  });
   // A climbing dome of bars.
   sm.add(sph(1.2, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0xf07a5a, { x: -1.6, y: 0.05, z: 2.2 }, S);
   kits.solid.add(ico(1.22, 1), 0xf2a03c, { x: -1.6, y: 0.05, z: 2.2, sy: 0.98 });
@@ -373,21 +381,27 @@ export function addDecoration(kits, id, rng = createRng(11)) {
     sm.add(sph(0.08, 8, 6), 0x5a8ad0, { x: 0.35, y: 1.2, sz: 1.3 }, S);
   } else if (id === 'statue-lion') {
     plinth(k, 1.2);
+    // A standing lion: body, mane and muzzle, four legs on the plinth and a tail curling down its back.
     const C = 0xd8ccb8;
-    sm.add(sph(0.6, 10, 8), C, { y: 2.0, z: -0.15, sz: 1.5, sy: 0.8 }, S);
-    sm.add(sph(0.55, 10, 8), 0xc8b89a, { y: 2.45, z: 0.55 }, S);
-    sm.add(sph(0.33, 10, 8), C, { y: 2.45, z: 0.85 }, S);
+    sm.add(sph(0.55, 10, 8), C, { y: 2.0, z: -0.1, sz: 1.35, sy: 0.75 }, S);
+    sm.add(sph(0.5, 10, 8), 0xc8b89a, { y: 2.4, z: 0.45 }, S);
+    sm.add(sph(0.3, 10, 8), C, { y: 2.38, z: 0.75 }, S);
     for (const s of [-1, 1]) {
-      sm.add(capsule(0.14, 0.5, 3, 8), C, { x: s * 0.3, y: 1.6, z: 0.45 }, S);
-      sm.add(sph(0.1, 6, 4), C, { x: s * 0.2, y: 2.75, z: 0.8 }, S);
+      for (const z of [-0.45, 0.35]) sm.add(cyl(0.12, 0.14, 0.5, 8), C, { x: s * 0.28, y: 1.67, z }, S);
+      sm.add(sph(0.1, 6, 4), C, { x: s * 0.22, y: 2.72, z: 0.6 }, S);
     }
+    sm.add(cyl(0.04, 0.05, 0.65, 5), C, { y: 1.85, z: -0.85, rx: 0.5 }, S);
+    sm.add(sph(0.09, 6, 4), 0xc8b89a, { y: 1.5, z: -1.05 }, S);
   } else if (id === 'statue-elephant') {
     plinth(k, 1.4);
     const C = 0xb8b4ac;
     sm.add(sph(0.75, 10, 8), C, { y: 2.3, sz: 1.3 }, S);
     sm.add(sph(0.48, 10, 8), C, { y: 2.6, z: 0.9 }, S);
-    sm.add(capsule(0.12, 0.7, 3, 8), C, { y: 2.0, z: 1.35, rx: 0.3 }, S);
+    // The trunk grows out of the face and hangs down in front of the plinth, its tip curling forward.
+    sm.add(capsule(0.13, 0.6, 3, 8), C, { y: 2.12, z: 1.32, rx: -0.15 }, S);
+    sm.add(capsule(0.1, 0.18, 2, 8), C, { y: 1.72, z: 1.45, rx: 0.9 }, S);
     for (const s of [-1, 1]) {
+      sm.add(cone(0.06, 0.35, 6), 0xf2ece0, { x: s * 0.2, y: 2.25, z: 1.3, rx: 1.3 }, S);
       sm.add(sph(0.38, 8, 6), C, { x: s * 0.5, y: 2.7, z: 0.8, sx: 0.3 }, S);
       for (const z of [-0.45, 0.45]) sm.add(cyl(0.2, 0.22, 0.75, 8), C, { x: s * 0.4, y: 1.75, z }, S);
     }
@@ -550,11 +564,18 @@ export function addSeasonal(kits, id, rng = createRng(5)) {
     sm.add(sph(0.2, 8, 6), C, { x: 0.85, y: 1.75, sx: 1.4 }, S);
     sm.add(sph(0.06, 6, 4), 0xd8302c, { x: 1.12, y: 1.72 }, S);
     for (const x of [-0.4, 0.4]) for (const z of [-0.15, 0.15]) k.add(cyl(0.05, 0.05, 0.9, 5), C, { x, y: 0.45, z });
+    // Antlers: a beam from the top of the head with a tine forward off its middle.
     for (const s of [-1, 1]) {
-      k.add(cyl(0.025, 0.03, 0.5, 4), 0x8a6446, { x: 0.8, y: 2.1, z: s * 0.15, rx: s * 0.4 });
-      k.add(cyl(0.02, 0.02, 0.25, 4), 0x8a6446, { x: 0.9, y: 2.2, z: s * 0.3, rx: s * 1.2 });
+      addBeam(k, [0.82, 1.88, s * 0.08], [0.7, 2.45, s * 0.32], 0.05, 0x8a6446);
+      addBeam(k, [0.76, 2.17, s * 0.2], [0.98, 2.36, s * 0.26], 0.04, 0x8a6446);
     }
-    for (let i = 0; i < 10; i++) g.add(sph(0.04, 4, 3), 0xfff0b0, { x: -0.5 + i * 0.11, y: 1.42 + Math.sin(i) * 0.05, z: 0.3 });
+    // Fairy lights in a garland along each flank, on the body's surface.
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 10; i++) {
+        const a = 0.55 + Math.sin(i * 1.1) * 0.3;
+        g.add(octa(0.045), 0xfff0b0, { x: -0.45 + i * 0.1, y: 1.1 + Math.sin(a) * 0.31, z: s * Math.cos(a) * 0.31 });
+      }
+    }
   }
 }
 
