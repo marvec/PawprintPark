@@ -12,7 +12,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | 3 | HUD and UI | approved | Approved 2026-11-09. Page `/mockups/ui/`; screens, URL params and screenshots in [mockups/ui/](mockups/ui/README.md). Review: everything looks good; no changes. |
 | 5b | World: a joined enclosure | approved | Approved 2026-11-17. Page `/mockups/world/?focus=joined`; `docs/mockups/world/joined-{high,low}.jpg`. Not a new look: the approved fences and ground, with the fence between two joined parts taken down (PRD §5, the M2 review's "enclosures grow by joining"). In the game: `docs/game/m05/joined-*.jpg`. |
 | 7 | People and buildings | awaiting review | Page `/mockups/people/`; views, URL params, screenshots and the crowd's cost per tier in [mockups/people/](mockups/people/README.md). Choices to review are under "Decisions to review" (M7). Review 2026-11-21: landmarks don't need many triangles; that and the M7 Problems go to milestone 7b. |
-| 7b | People and buildings follow-up: lean landmarks, footprints, lamps | not started | Milestone 7b in [milestones.md](milestones.md): the M7 review notes and Problems. |
+| 7b | People and buildings follow-up: lean landmarks, footprints, lamps | awaiting review | Same page, `/mockups/people/`; triangle budgets, the cost before and after, and the retaken screenshots in [mockups/people/](mockups/people/README.md). Choices to review are under "Decisions to review" (M7b). |
 
 ---
 
@@ -657,6 +657,41 @@ The milestone 6 decisions below were approved on 2026-11-17.
   game's camera; an overflowing bin spills over.
 - **Footprints** (M7): facilities and landmarks have footprints in tiles (`FACILITY_SIZES`, `LANDMARK_SIZES`) from
   1×1 (bin, bench) to 9×8 (the show arena). M8 moves them into `FOOTPRINTS`, so the path rules place them.
+  *Done in M7b:* they are in `FOOTPRINTS` now (see M7b).
+
+### Milestone 7b: people and buildings mockup follow-up
+
+- **Triangle budgets** (M7b), per piece on High and Low, statues included (`PIECE_BUDGETS` in `landmarks.js`, a test
+  per kind; Medium stays within High's):
+  - landmarks 8,000 and 4,000 (the milestone's numbers); the heaviest is now the topiary garden, 6,420 and 3,156;
+  - facilities 3,000 and 2,000 (the show arena with its sea lion is the heaviest, 2,529 and 1,604);
+  - decorations 600 and 400; holiday decorations 800 and 600; trophies 900 and 600;
+  - the trophy shelf 5,000 with its 12 trophies, on every tier (4,470).
+- **Statues** (M7b): the animal builder's Low-detail model (about 2,400–3,700 triangles), posed standing, frozen into
+  a plain mesh (no skeleton, no skinning, culled by its bounds) and thinned with meshoptimizer's simplifier, which
+  ships inside three (`three/examples/jsm/libs`), so there is no new dependency. Each statue asks for its triangles
+  on Low; High gets twice that and Medium one and a half times, capped at the full model: 550 each for the ark's four
+  animals, 600 for each topiary, 700 for the sea lion, 2,200 for the bronze giraffe and elephant, 2,400 for the
+  panda. Geometry is cached per species and count, so the ark's two giraffes share one. The panda keeps its coat
+  (the animal material works without a skeleton). The simplifier's WebAssembly loads asynchronously, so a page
+  awaits `statuesReady` once before building; building itself stays synchronous.
+- **Fewer segments** (M7b): pieces use `shapes.js`, whose round shapes scale their segments with the tier: 0.8 of
+  the asked count on High, 0.65 on Medium, 0.5 on Low, never below 6 (counts of 6 or fewer are shapes of their own:
+  square posts, three-sided cones). The trophies on the shelf use 0.35 on every tier (small, behind glass). An
+  icosahedron of detail 1 drops to 0 below High (the topiary's hedges: 80 faces to 20). The rainbow bridge's steps
+  thin out the same way (16 on the asked count). Faces lying on the ground and facing down are removed.
+- **The palm house's front wing** (M7b): glass walls in a white frame (rails top and bottom, posts along the sides),
+  like the dome; the door stays white.
+- **Footprints and lamps** (M7b): `FOOTPRINTS` holds the gate, the 14 facilities and the 18 landmarks, each with a
+  `group` (`gate`, `facility`, `landmark`); `kindsOf(group)` lists a group in the shop's order and `FACILITIES` and
+  `LANDMARKS` come from it. A placement's `kind` is the facility's or landmark's id (like `storehouse` already was),
+  so the path rules route to their doors with no change. The world scene draws the enclosures, the gate and the
+  storehouse; other facilities and landmarks only take their tiles there (trees and lamps keep clear, lamps keep off
+  their doors), and `buildPiece` draws them. Things that aren't placements in the mockup (trophies, the wall, the
+  shelf, decorations, the plaza's benches) are passed as `reserved` tiles. The lamps show again, and the screenshots
+  add `food-night` and `landmarks-night`.
+- **Open for M8**: decorations, holiday decorations, trophies, the wall and the shelf have no footprints yet. M8
+  decides whether decorations sit on the grid (footprints in `FOOTPRINTS`) or freely between paths.
 
 ## Problems
 
@@ -697,12 +732,18 @@ The milestone 6 decisions below were approved on 2026-11-17.
   and freezes them into plain meshes, so they skip skinning too. *Planned 2026-11-21 (review):* landmarks don't need
   many triangles. Milestone 7b gives each landmark a budget (8,000 triangles on High, 4,000 on Low, statues
   included), freezes statues at Low detail, slims the other pieces too, and resolves this entry.
+  *Resolved in milestone 7b:* statues are frozen, thinned static meshes, and every piece has a budget with a test.
+  The heaviest landmark went from 57,052 triangles on High (the golden ark) to 6,420 (the topiary garden). The cost
+  before and after is in `docs/mockups/people/README.md`.
 - **Lamps don't know facilities yet** (M7): the path lamps are placed by the game's rules, which only know
   enclosures and the gate and storehouse. The mockup hides them. Proposed change: M8 adds facilities and landmarks to
   `FOOTPRINTS`, and the lamps keep clear of them like any placement. *Planned 2026-11-21:* moved forward to
   milestone 7b, which moves the footprints, shows the lamps on the mockup again and resolves this entry.
+  *Resolved in milestone 7b:* facilities and landmarks are in `FOOTPRINTS`, the mockup's pieces are placements, and
+  the lamps show again, clear of every piece (`peopleMockup.test.js › footprints and lamps`).
 - **The palm house's front wing reads as a solid block** (M7 art note): the wing in front of the glass dome is
   solid white. Proposed change: glass with white frames, like the dome. *Planned 2026-11-21:* milestone 7b.
+  *Resolved in milestone 7b:* glass in a white frame (`landmark-glasshouse-*.jpg`).
 - **Proposals in the M7 decisions** (the trophy shelf shows the 12 newest; one plaque per project on the
   conservation wall; the carousel and the landmarks' prices and levels): *Planned 2026-11-21:* milestone 8's prompt
   builds them as proposed, unless the M7 review changes them.

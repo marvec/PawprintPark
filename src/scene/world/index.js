@@ -17,17 +17,22 @@ export { groundY } from './terrain.js';
  * @typedef {import('../../core/paths.js').Placement & import('./enclosures.js').EnclosureLook & { biome?: string }} WorldThing
  */
 
+/** The placements besides enclosures the world scene draws itself. */
+const DRAWN = new Set(['entrance-gate', 'storehouse']);
+
 /**
  * Builds the world.
  * @param {{
  *   map: import('../../core/map.js').GameMap, plots: number[], placements: WorldThing[],
  *   network: { path: Uint8Array }, name: string,
  *   materials: ReturnType<typeof import('./kit.js').createWorldMaterials>, detail?: number,
- *   sign?: (name: string) => THREE.Texture | null, terrain?: ReturnType<typeof buildTerrain>,
+ *   sign?: (name: string) => THREE.Texture | null, terrain?: ReturnType<typeof buildTerrain>, reserved?: number[],
  * }} opts `terrain` reuses terrain built before (it is the slow part, and only changes with the plots); the caller
- *   keeps it and disposes it.
+ *   keeps it and disposes it. `reserved` lists more taken tiles (map indices) for things that aren't placements, which
+ *   trees and lamps keep clear of too. Facilities and landmarks (other than the storehouse) are footprints here: they
+ *   take their tiles and keep lamps off their doors, and `buildPiece` (landmarks.js) draws them.
  */
-export function buildWorldScene({ map, plots, placements, network, name, materials, detail = 1, sign, terrain: reuse }) {
+export function buildWorldScene({ map, plots, placements, network, name, materials, detail = 1, sign, terrain: reuse, reserved = [] }) {
   const group = new THREE.Group();
   group.name = 'world';
   const ground = (x, z) => groundY(map, x, z);
@@ -38,6 +43,7 @@ export function buildWorldScene({ map, plots, placements, network, name, materia
   const n = map.size;
   const occupied = new Uint8Array(n * n);
   for (const p of placements) eachTile(p, (x, z) => x >= 0 && z >= 0 && x < n && z < n && (occupied[z * n + x] = 1));
+  for (const i of reserved) occupied[i] = 1;
   const blocked = (x, z) => x >= 0 && z >= 0 && x < n && z < n && (occupied[z * n + x] === 1 || network.path[z * n + x] === 1);
   const scatter = buildScatter(map, { material: materials.flat, blocked, detail });
   group.add(scatter.group);
@@ -52,6 +58,7 @@ export function buildWorldScene({ map, plots, placements, network, name, materia
   const enclosures = [];
   let gateSign = null;
   for (const p of placements) {
+    if (p.kind !== 'enclosure' && !DRAWN.has(p.kind)) continue;
     const rect = footprintRect(p);
     const f = placementFrame(rect, p.rot);
     const centre = new THREE.Vector3(f.cx, ground(f.cx, f.cz), f.cz);

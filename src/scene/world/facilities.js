@@ -7,33 +7,16 @@
 
 import * as THREE from 'three';
 import { createRng } from '../../core/rng.js';
+import { kindsOf } from '../../data/world.js';
 import { addBench, addBoulder, addBush, addFlowers, addStorehouse, addTree, PROP_COLORS } from './props.js';
+import { box, capsule, cone, cyl, ico, lathe, octa, sph, torus } from './shapes.js';
 
 /** @typedef {import('./props.js').Kits & { glow: ReturnType<typeof import('./kit.js').createKit> }} FacilityKits */
 
-const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-const cyl = (rt, rb, h, seg = 10) => new THREE.CylinderGeometry(rt, rb, h, seg);
-const sph = (r, w = 10, h = 7) => new THREE.SphereGeometry(r, w, h);
 const S = { smooth: true };
 
-/** Facility footprints in tiles (w across the front, d deep). */
-export const FACILITY_SIZES = {
-  bin: { w: 1, d: 1 },
-  bench: { w: 1, d: 1 },
-  toilet: { w: 3, d: 2 },
-  drinks: { w: 2, d: 2 },
-  coffee: { w: 2, d: 2 },
-  'ice-cream': { w: 2, d: 2 },
-  hotdog: { w: 2, d: 2 },
-  restaurant: { w: 5, d: 4 },
-  playground: { w: 5, d: 4 },
-  carousel: { w: 4, d: 4 },
-  souvenir: { w: 3, d: 3 },
-  quarters: { w: 4, d: 3 },
-  'show-arena': { w: 9, d: 8 },
-  storehouse: { w: 4, d: 4 },
-};
-export const FACILITIES = Object.keys(FACILITY_SIZES);
+/** The facilities, in the shop's order; their footprints are in `FOOTPRINTS` (data/world.js). */
+export const FACILITIES = kindsOf('facility');
 
 /** A striped awning over a counter, `w` wide, sloping out to the front. */
 function awning(kits, w, y, z, colors, depth = 1.1) {
@@ -66,7 +49,7 @@ export function addCoffeeStand(kits) {
   const sm = kits.smooth;
   sm.add(cyl(0.5, 0.36, 0.7, 14), PROP_COLORS.white, { y: top + 0.45 }, S);
   sm.add(cyl(0.44, 0.44, 0.04, 14), 0x6a3a1e, { y: top + 0.81 }, S);
-  sm.add(new THREE.TorusGeometry(0.2, 0.06, 6, 12), PROP_COLORS.white, { x: 0.52, y: top + 0.45, rz: 0 }, S);
+  sm.add(torus(0.2, 0.06, 6, 12), PROP_COLORS.white, { x: 0.52, y: top + 0.45, rz: 0 }, S);
   sm.add(cyl(0.7, 0.7, 0.06, 16), PROP_COLORS.white, { y: top + 0.1 }, S);
   for (const [x, y] of [[-0.12, 1.05], [0.12, 1.3], [-0.05, 1.55]]) sm.add(sph(0.12, 8, 6), 0xf7f7f7, { x, y: top + y, sz: 0.5 }, S);
   // Cups on the counter.
@@ -78,8 +61,8 @@ export function addHotdogStand(kits) {
   const { top, front } = kiosk(kits, { wall: 0xf4d86a, roof: 0xc83a2c });
   awning(kits, 3, 2.35, front, [0xd8402c, 0xf7e8a0]);
   const sm = kits.smooth;
-  sm.add(new THREE.CapsuleGeometry(0.32, 1.3, 4, 12), 0xe8b46a, { y: top + 0.3, rz: Math.PI / 2, sy: 1, sz: 0.85 }, S);
-  sm.add(new THREE.CapsuleGeometry(0.2, 1.6, 4, 10), 0xb8442c, { y: top + 0.5, rz: Math.PI / 2 }, S);
+  sm.add(capsule(0.32, 1.3, 4, 12), 0xe8b46a, { y: top + 0.3, rz: Math.PI / 2, sy: 1, sz: 0.85 }, S);
+  sm.add(capsule(0.2, 1.6, 4, 10), 0xb8442c, { y: top + 0.5, rz: Math.PI / 2 }, S);
   for (let i = 0; i < 6; i++) sm.add(sph(0.06, 6, 4), 0xf2c81c, { x: -0.7 + i * 0.28, y: top + 0.7, z: i % 2 ? 0.05 : -0.05 }, S);
 }
 
@@ -103,7 +86,7 @@ export function addIceCreamStand(kits) {
   const { top, front } = kiosk(kits, { wall: 0xf8e0ea, roof: 0xe88ab0 });
   awning(kits, 3, 2.35, front, [0xf08ab0, 0xf7f3ea]);
   const sm = kits.smooth;
-  sm.add(new THREE.ConeGeometry(0.4, 1.1, 12), 0xd8a05a, { y: top + 0.6, rx: Math.PI }, S);
+  sm.add(cone(0.4, 1.1, 12), 0xd8a05a, { y: top + 0.6, rx: Math.PI }, S);
   for (const [y, c, x] of [[1.2, 0xf7e8c8, 0], [1.5, 0xf08aa0, 0.06], [1.78, 0x8a5a3a, -0.04]]) sm.add(sph(0.38, 12, 8), c, { x, y: top + y }, S);
   sm.add(sph(0.08, 6, 4), 0xd8302c, { y: top + 2.12 }, S);
 }
@@ -145,7 +128,7 @@ export function addRestaurant(kits, rng = createRng(7)) {
     k.add(cyl(0.55, 0.55, 0.06, 10), PROP_COLORS.white, { x, y: 0.8, z });
     k.add(cyl(0.05, 0.05, 0.75, 6), PROP_COLORS.metal, { x, y: 0.42, z });
     k.add(cyl(0.035, 0.035, 2.3, 5), PROP_COLORS.metal, { x, y: 1.3, z });
-    k.add(new THREE.ConeGeometry(1.25, 0.5, 8), umbrellas[i], { x, y: 2.4, z });
+    k.add(cone(1.25, 0.5, 8), umbrellas[i], { x, y: 2.4, z });
     for (const s of [-1, 1]) {
       k.add(box(0.42, 0.06, 0.42), PROP_COLORS.wood, { x: x + s * 0.85, y: 0.48, z });
       k.add(box(0.42, 0.45, 0.06), PROP_COLORS.wood, { x: x + s * 0.85, y: 0.72, z: z - 0.2 });
@@ -171,7 +154,7 @@ export function addPlayground(kits) {
   // The slide: a tower with a roof, a ladder and a chute.
   k.add(box(1.4, 0.12, 1.4), PROP_COLORS.woodLight, { x: -2.6, y: 1.6, z: -1.6 });
   for (const x of [-3.2, -2.0]) for (const z of [-2.2, -1.0]) k.add(box(0.12, 2.9, 0.12), 0x3a8ac8, { x, y: 1.45, z });
-  k.add(new THREE.ConeGeometry(1.1, 0.8, 4), 0xe8402c, { x: -2.6, y: 3.3, z: -1.6, ry: Math.PI / 4 });
+  k.add(cone(1.1, 0.8, 4), 0xe8402c, { x: -2.6, y: 3.3, z: -1.6, ry: Math.PI / 4 });
   for (let i = 0; i < 5; i++) k.add(box(0.7, 0.06, 0.1), PROP_COLORS.woodDark, { x: -2.6, y: 0.3 + i * 0.3, z: -2.5 - i * 0.02 });
   k.add(box(0.06, 1.7, 0.06), PROP_COLORS.metal, { x: -2.95, y: 0.85, z: -2.5 });
   k.add(box(0.06, 1.7, 0.06), PROP_COLORS.metal, { x: -2.25, y: 0.85, z: -2.5 });
@@ -189,8 +172,8 @@ export function addPlayground(kits) {
   k.add(box(3.0, 0.1, 0.3), 0xf28a2c, { x: 2.2, y: 0.5, z: 1.3, rz: 0.18 });
   for (const s of [-1, 1]) k.add(cyl(0.04, 0.04, 0.35, 5), 0x3a8ac8, { x: 2.2 + s * 1.2, y: 0.75 + s * 0.22, z: 1.3, rz: Math.PI / 2 });
   // A climbing dome of bars.
-  sm.add(new THREE.SphereGeometry(1.2, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0xf07a5a, { x: -1.6, y: 0.05, z: 2.2 }, S);
-  kits.solid.add(new THREE.IcosahedronGeometry(1.22, 1), 0xf2a03c, { x: -1.6, y: 0.05, z: 2.2, sy: 0.98 });
+  sm.add(sph(1.2, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0xf07a5a, { x: -1.6, y: 0.05, z: 2.2 }, S);
+  kits.solid.add(ico(1.22, 1), 0xf2a03c, { x: -1.6, y: 0.05, z: 2.2, sy: 0.98 });
   // A spring rider: a little green frog.
   k.add(cyl(0.06, 0.06, 0.4, 5), PROP_COLORS.metal, { x: 0.6, y: 0.25, z: 2.4 });
   sm.add(sph(0.35), 0x5ab84a, { x: 0.6, y: 0.65, z: 2.4, sx: 0.8, sz: 1.2 }, S);
@@ -210,7 +193,7 @@ export function addCarousel(kits) {
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2;
     const c = i % 2 ? 0xe8402c : 0xf7f3ea;
-    k.add(new THREE.CylinderGeometry(0.05, 3.5, 1.3, 3, 1, false, a, (Math.PI * 2) / n), c, { y: 4.3 });
+    k.add(cyl(0.05, 3.5, 1.3, 3, 1, false, a, (Math.PI * 2) / n), c, { y: 4.3 });
     sm.add(sph(0.22, 8, 5), i % 2 ? 0xf2c23c : 0x4aa8c8, { x: Math.sin(a + Math.PI / n) * 3.4, y: 3.55, z: Math.cos(a + Math.PI / n) * 3.4, sy: 1.3 }, S);
   }
   k.add(cyl(3.5, 3.5, 0.3, n), 0x3a8ac8, { y: 3.65 });
@@ -224,7 +207,7 @@ export function addCarousel(kits) {
     const z = Math.cos(a) * 2.2;
     const y = 1.2 + (i % 2) * 0.35;
     k.add(cyl(0.04, 0.04, 3.2, 5), 0xe8c86a, { x, y: 2.05, z });
-    sm.add(new THREE.CapsuleGeometry(0.22, 0.55, 3, 8), animals[i], { x, y, z, ry: a + Math.PI / 2, rz: Math.PI / 2 }, S);
+    sm.add(capsule(0.22, 0.55, 3, 8), animals[i], { x, y, z, ry: a + Math.PI / 2, rz: Math.PI / 2 }, S);
     sm.add(sph(0.2, 8, 6), animals[i], { x: x + Math.cos(a) * 0.45, y: y + 0.35, z: z - Math.sin(a) * 0.45 }, S);
     sm.add(box(0.3, 0.06, 0.25), 0xd8402c, { x, y: y + 0.24, z, ry: a }, S);
     for (const s of [-1, 1]) sm.add(cyl(0.05, 0.04, 0.5, 5), animals[i], { x: x + Math.cos(a) * s * 0.25, y: y - 0.35, z: z - Math.sin(a) * s * 0.25, rx: s * 0.4 }, S);
@@ -242,10 +225,10 @@ export function addShowArena(kits) {
   k.add(box(5.6, 3.2, 0.4), 0x3a8ac8, { y: 2.2, z: -7.3 });
   k.add(cyl(0.12, 0.12, 0.7, 6), 0xf2c23c, { x: -1.5, y: 1.15, z: -6.2 });
   kits.smooth.add(sph(0.3, 10, 8), 0xe8402c, { x: -1.5, y: 1.6, z: -6.2 }, S);
-  kits.smooth.add(new THREE.TorusGeometry(0.35, 0.08, 6, 14), 0xf28a2c, { x: 1.5, y: 1.4, z: -6.2 }, S);
+  kits.smooth.add(torus(0.35, 0.08, 6, 14), 0xf28a2c, { x: 1.5, y: 1.4, z: -6.2 }, S);
   // A ball on the wall's top, a fish-shaped sign.
   kits.smooth.add(sph(0.7, 12, 8), 0x4aa8c8, { y: 4.1, z: -7.3, sz: 0.3, sx: 1.6 }, S);
-  kits.smooth.add(new THREE.ConeGeometry(0.5, 0.7, 3), 0x4aa8c8, { x: 1.3, y: 4.1, z: -7.3, rz: Math.PI / 2, sz: 0.3 }, S);
+  kits.smooth.add(cone(0.5, 0.7, 3), 0x4aa8c8, { x: 1.3, y: 4.1, z: -7.3, rz: Math.PI / 2, sz: 0.3 }, S);
   // Three tiers of benches in an arc.
   for (let row = 0; row < 3; row++) {
     const r = r0 + row * 1.2;
@@ -318,12 +301,12 @@ export function addStaffQuarters(kits) {
   k.add(box(0.7, 0.5, 0.05), 0x3f6e48, { x: -2.6, y: 1.5, z: 3.0 });
   kits.smooth.add(sph(0.07, 6, 4), PROP_COLORS.white, { x: -2.75, y: 1.58, z: 3.04 }, S);
   k.add(box(0.12, 0.18, 0.02), PROP_COLORS.white, { x: -2.75, y: 1.42, z: 3.04 });
-  kits.smooth.add(new THREE.TorusGeometry(0.06, 0.02, 4, 8), 0xf2c23c, { x: -2.45, y: 1.55, z: 3.04 }, S);
+  kits.smooth.add(torus(0.06, 0.02, 4, 8), 0xf2c23c, { x: -2.45, y: 1.55, z: 3.04 }, S);
   k.add(box(0.03, 0.15, 0.02), 0xf2c23c, { x: -2.45, y: 1.43, z: 3.04 });
   // A bike rack with two bikes.
   k.add(box(1.8, 0.08, 0.08), PROP_COLORS.metal, { x: 2.0, y: 0.5, z: 2.7 });
   for (const [x, c] of [[1.5, 0xe8402c], [2.5, 0x3a8ac8]]) {
-    for (const z of [2.35, 3.05]) kits.smooth.add(new THREE.TorusGeometry(0.28, 0.04, 5, 12), 0x2e2a28, { x, y: 0.3, z, ry: Math.PI / 2 }, S);
+    for (const z of [2.35, 3.05]) kits.smooth.add(torus(0.28, 0.04, 5, 12), 0x2e2a28, { x, y: 0.3, z, ry: Math.PI / 2 }, S);
     k.add(box(0.05, 0.05, 0.75), c, { x, y: 0.5, z: 2.7 });
     k.add(box(0.05, 0.4, 0.05), c, { x, y: 0.55, z: 2.55, rx: 0.3 });
   }
@@ -341,7 +324,7 @@ export function addToilets(kits) {
     // A figure: a round head and a body (trousers or a dress).
     sm.add(sph(0.11, 8, 6), PROP_COLORS.white, { x, y: 1.75, z: 1.58, sz: 0.4 }, S);
     if (c === 0x4a8ab8) k.add(box(0.22, 0.42, 0.03), PROP_COLORS.white, { x, y: 1.4, z: 1.58 });
-    else k.add(new THREE.ConeGeometry(0.2, 0.42, 3), PROP_COLORS.white, { x, y: 1.4, z: 1.58, sz: 0.15 });
+    else k.add(cone(0.2, 0.42, 3), PROP_COLORS.white, { x, y: 1.4, z: 1.58, sz: 0.15 });
   }
   // A basin between the doors, and a vent on the roof.
   k.add(box(0.7, 0.8, 0.4), PROP_COLORS.white, { y: 0.5, z: 1.7 });
@@ -376,9 +359,9 @@ export function addDecoration(kits, id, rng = createRng(11)) {
     k.add(cyl(0.5, 0.38, 0.6, 8), 0xc8704a, { y: 0.3 });
     k.add(cyl(0.45, 0.45, 0.06, 8), 0x6a4a32, { y: 0.6 });
     addBush(kits, rng, 0x5a9a4a, 0.6);
-    for (let i = 0; i < 5; i++) k.add(new THREE.IcosahedronGeometry(0.09, 0), PROP_COLORS.flowers[i], { x: Math.sin(i * 1.3) * 0.3, y: 1.0 + (i % 2) * 0.12, z: Math.cos(i * 1.3) * 0.3 });
+    for (let i = 0; i < 5; i++) k.add(ico(0.09, 0), PROP_COLORS.flowers[i], { x: Math.sin(i * 1.3) * 0.3, y: 1.0 + (i % 2) * 0.12, z: Math.cos(i * 1.3) * 0.3 });
   } else if (id === 'hedge') {
-    for (let i = 0; i < 4; i++) k.add(new THREE.IcosahedronGeometry(0.55, 1), 0x5a8a3a, { x: -1.2 + i * 0.8, y: 0.5, sy: 0.95, sz: 0.75 });
+    for (let i = 0; i < 4; i++) k.add(ico(0.55, 1), 0x5a8a3a, { x: -1.2 + i * 0.8, y: 0.5, sy: 0.95, sz: 0.75 });
   } else if (id === 'rock') {
     addBoulder(kits, rng, 1.2);
     k.within({ x: 0.9, z: 0.4 }, () => addBoulder(kits, rng, 0.6));
@@ -395,7 +378,7 @@ export function addDecoration(kits, id, rng = createRng(11)) {
     sm.add(sph(0.55, 10, 8), 0xc8b89a, { y: 2.45, z: 0.55 }, S);
     sm.add(sph(0.33, 10, 8), C, { y: 2.45, z: 0.85 }, S);
     for (const s of [-1, 1]) {
-      sm.add(new THREE.CapsuleGeometry(0.14, 0.5, 3, 8), C, { x: s * 0.3, y: 1.6, z: 0.45 }, S);
+      sm.add(capsule(0.14, 0.5, 3, 8), C, { x: s * 0.3, y: 1.6, z: 0.45 }, S);
       sm.add(sph(0.1, 6, 4), C, { x: s * 0.2, y: 2.75, z: 0.8 }, S);
     }
   } else if (id === 'statue-elephant') {
@@ -403,7 +386,7 @@ export function addDecoration(kits, id, rng = createRng(11)) {
     const C = 0xb8b4ac;
     sm.add(sph(0.75, 10, 8), C, { y: 2.3, sz: 1.3 }, S);
     sm.add(sph(0.48, 10, 8), C, { y: 2.6, z: 0.9 }, S);
-    sm.add(new THREE.CapsuleGeometry(0.12, 0.7, 3, 8), C, { y: 2.0, z: 1.35, rx: 0.3 }, S);
+    sm.add(capsule(0.12, 0.7, 3, 8), C, { y: 2.0, z: 1.35, rx: 0.3 }, S);
     for (const s of [-1, 1]) {
       sm.add(sph(0.38, 8, 6), C, { x: s * 0.5, y: 2.7, z: 0.8, sx: 0.3 }, S);
       for (const z of [-0.45, 0.45]) sm.add(cyl(0.2, 0.22, 0.75, 8), C, { x: s * 0.4, y: 1.75, z }, S);
@@ -445,7 +428,7 @@ export function addSeasonal(kits, id, rng = createRng(5)) {
     sm.add(sph(0.35 * s, 12, 8), 0xf08a24, { x, y: 0.28 * s, z, sy: 0.8 }, S);
     k.add(cyl(0.04 * s, 0.05 * s, 0.14 * s, 5), 0x4f7a3a, { x, y: 0.58 * s, z });
     if (lit) {
-      for (const sx of [-1, 1]) g.add(new THREE.ConeGeometry(0.06 * s, 0.08 * s, 3), 0xffd040, { x: x + sx * 0.12 * s, y: 0.35 * s, z: z + 0.3 * s, rx: Math.PI / 2 });
+      for (const sx of [-1, 1]) g.add(cone(0.06 * s, 0.08 * s, 3), 0xffd040, { x: x + sx * 0.12 * s, y: 0.35 * s, z: z + 0.3 * s, rx: Math.PI / 2 });
       g.add(box(0.2 * s, 0.05 * s, 0.03), 0xffd040, { x, y: 0.2 * s, z: z + 0.32 * s });
     }
   };
@@ -461,17 +444,17 @@ export function addSeasonal(kits, id, rng = createRng(5)) {
     k.add(box(0.7, 0.05, 0.05), 0x2e2a28, { x: 0.3, y: 1.55 });
     k.add(box(0.36, 0.42, 0.36), 0x2e2a28, { x: 0.6, y: 1.25 });
     g.add(box(0.28, 0.34, 0.38), 0xff9a2c, { x: 0.6, y: 1.25 });
-    k.add(new THREE.ConeGeometry(0.28, 0.2, 4), 0x2e2a28, { x: 0.6, y: 1.55, ry: Math.PI / 4 });
+    k.add(cone(0.28, 0.2, 4), 0x2e2a28, { x: 0.6, y: 1.55, ry: Math.PI / 4 });
   } else if (id === 'scarecrow') {
     k.add(cyl(0.05, 0.05, 2.2, 5), PROP_COLORS.woodDark, { y: 1.1 });
     k.add(cyl(0.04, 0.04, 1.5, 5), PROP_COLORS.woodDark, { y: 1.5, rz: Math.PI / 2 });
     k.add(box(0.55, 0.65, 0.3), 0x6a8ac8, { y: 1.35 });
     k.add(box(0.5, 0.12, 0.3), PROP_COLORS.hay, { y: 1.02 });
-    for (const s of [-1, 1]) k.add(new THREE.ConeGeometry(0.1, 0.3, 5), PROP_COLORS.hay, { x: s * 0.78, y: 1.5, rz: s * Math.PI / 2 });
+    for (const s of [-1, 1]) k.add(cone(0.1, 0.3, 5), PROP_COLORS.hay, { x: s * 0.78, y: 1.5, rz: s * Math.PI / 2 });
     sm.add(sph(0.25, 10, 8), 0xe8d4a0, { y: 1.95 }, S);
     for (const s of [-1, 1]) sm.add(sph(0.04, 6, 4), 0x2e2a28, { x: s * 0.08, y: 2.0, z: 0.22 }, S);
     k.add(cyl(0.38, 0.38, 0.04, 10), 0x8a6a3a, { y: 2.12 });
-    k.add(new THREE.ConeGeometry(0.2, 0.35, 8), 0x8a6a3a, { y: 2.3 });
+    k.add(cone(0.2, 0.35, 8), 0x8a6a3a, { y: 2.3 });
     k.add(box(0.45, 0.12, 0.05), 0xd8402c, { x: 0.25, y: 1.62, z: 0.16 });
     sm.add(sph(0.12, 6, 4), 0x2e2a28, { x: 0.3, y: 2.45, z: 0.1, sx: 1.6, sy: 0.7 }, S);
   } else if (id === 'gravestones') {
@@ -490,14 +473,14 @@ export function addSeasonal(kits, id, rng = createRng(5)) {
     }
     for (const [x, y, z] of [[0.6, 2.5, 0.2], [-0.5, 2.35, -0.1]]) {
       sm.add(sph(0.08, 6, 4), 0x2a2228, { x, y, z }, S);
-      for (const s of [-1, 1]) k.add(new THREE.ConeGeometry(0.14, 0.22, 3), 0x2a2228, { x: x + s * 0.15, y: y + 0.02, z, rz: s * 1.6, sy: 0.5 });
+      for (const s of [-1, 1]) k.add(cone(0.14, 0.22, 3), 0x2a2228, { x: x + s * 0.15, y: y + 0.02, z, rz: s * 1.6, sy: 0.5 });
     }
   } else if (id === 'bat-arch') {
     for (const s of [-1, 1]) {
       k.add(box(0.4, 3.4, 0.4), 0x4a3a5a, { x: s * 2.2, y: 1.7 });
-      k.add(new THREE.ConeGeometry(0.4, 0.6, 4), 0xf08a24, { x: s * 2.2, y: 3.7, ry: Math.PI / 4 });
+      k.add(cone(0.4, 0.6, 4), 0xf08a24, { x: s * 2.2, y: 3.7, ry: Math.PI / 4 });
     }
-    k.add(new THREE.TorusGeometry(2.2, 0.16, 6, 16, Math.PI), 0x4a3a5a, { y: 3.2 });
+    k.add(torus(2.2, 0.16, 6, 16, Math.PI), 0x4a3a5a, { y: 3.2 });
     for (let i = 0; i < 7; i++) {
       const a = (i + 0.5) / 7 * Math.PI;
       const x = Math.cos(a) * 2.2;
@@ -506,14 +489,14 @@ export function addSeasonal(kits, id, rng = createRng(5)) {
     }
     for (const [x, y] of [[-0.7, 4.4], [0.6, 4.6], [0, 3.9]]) {
       sm.add(sph(0.1, 6, 4), 0x2a2228, { x, y, z: 0.2 }, S);
-      for (const s of [-1, 1]) k.add(new THREE.ConeGeometry(0.16, 0.26, 3), 0x2a2228, { x: x + s * 0.18, y, z: 0.2, rz: s * 1.6, sy: 0.5 });
+      for (const s of [-1, 1]) k.add(cone(0.16, 0.26, 3), 0x2a2228, { x: x + s * 0.18, y, z: 0.2, rz: s * 1.6, sy: 0.5 });
     }
   } else if (id === 'christmas-tree') {
     k.add(cyl(0.18, 0.22, 0.6, 6), PROP_COLORS.woodDark, { y: 0.3 });
     k.add(box(0.8, 0.4, 0.8), 0xd8302c, { y: 0.2 });
-    for (const [r, y, h] of [[1.5, 1.4, 1.6], [1.15, 2.3, 1.4], [0.8, 3.1, 1.2]]) k.add(new THREE.ConeGeometry(r, h, 8), 0x3a7a4a, { y, ry: y });
-    sm.add(new THREE.OctahedronGeometry(0.28, 0), 0xf2c23c, { y: 3.85 }, S);
-    g.add(new THREE.OctahedronGeometry(0.2, 0), 0xfff0a0, { y: 3.85 });
+    for (const [r, y, h] of [[1.5, 1.4, 1.6], [1.15, 2.3, 1.4], [0.8, 3.1, 1.2]]) k.add(cone(r, h, 8), 0x3a7a4a, { y, ry: y });
+    sm.add(octa(0.28, 0), 0xf2c23c, { y: 3.85 }, S);
+    g.add(octa(0.2, 0), 0xfff0a0, { y: 3.85 });
     const colors = [0xe8402c, 0xf2c23c, 0x4aa8e8, 0xf7f3ea, 0xb070ff];
     for (let i = 0; i < 22; i++) {
       const y = 0.9 + (i / 22) * 2.6;
@@ -526,10 +509,10 @@ export function addSeasonal(kits, id, rng = createRng(5)) {
     sm.add(sph(0.6, 12, 9), 0xf7f9fb, { y: 0.5 }, S);
     sm.add(sph(0.42, 12, 9), 0xf7f9fb, { y: 1.25 }, S);
     sm.add(sph(0.3, 12, 9), 0xf7f9fb, { y: 1.85 }, S);
-    sm.add(new THREE.ConeGeometry(0.06, 0.3, 6), 0xf08a24, { y: 1.85, z: 0.38, rx: Math.PI / 2 }, S);
+    sm.add(cone(0.06, 0.3, 6), 0xf08a24, { y: 1.85, z: 0.38, rx: Math.PI / 2 }, S);
     for (const s of [-1, 1]) sm.add(sph(0.04, 6, 4), 0x2e2a28, { x: s * 0.1, y: 1.95, z: 0.26 }, S);
     for (const y of [1.1, 1.3, 1.5]) sm.add(sph(0.04, 6, 4), 0x2e2a28, { y: y - 0.15, z: 0.41 }, S);
-    sm.add(new THREE.TorusGeometry(0.26, 0.07, 6, 12), 0xd8302c, { y: 1.6, rx: Math.PI / 2 }, S);
+    sm.add(torus(0.26, 0.07, 6, 12), 0xd8302c, { y: 1.6, rx: Math.PI / 2 }, S);
     k.add(box(0.12, 0.4, 0.06), 0xd8302c, { x: 0.15, y: 1.42, z: 0.3, rz: 0.2 });
     k.add(cyl(0.22, 0.22, 0.35, 10), 0x2e2a28, { y: 2.25 });
     k.add(cyl(0.34, 0.34, 0.04, 10), 0x2e2a28, { y: 2.08 });
@@ -547,23 +530,23 @@ export function addSeasonal(kits, id, rng = createRng(5)) {
   } else if (id === 'candy-canes') {
     for (const [x, z] of [[-0.8, 0], [0, 0.2], [0.8, 0]]) {
       for (let i = 0; i < 6; i++) k.add(cyl(0.08, 0.08, 0.3, 8), i % 2 ? 0xd8302c : 0xf7f3ea, { x, y: 0.15 + i * 0.3, z });
-      sm.add(new THREE.TorusGeometry(0.22, 0.08, 6, 10, Math.PI), 0xd8302c, { x: x + 0.22, y: 1.8, z }, S);
+      sm.add(torus(0.22, 0.08, 6, 10, Math.PI), 0xd8302c, { x: x + 0.22, y: 1.8, z }, S);
     }
   } else if (id === 'light-arch') {
     for (const s of [-1, 1]) k.add(cyl(0.12, 0.14, 3.3, 6), 0x3a7a4a, { x: s * 2.3, y: 1.65 });
-    k.add(new THREE.TorusGeometry(2.3, 0.16, 6, 18, Math.PI), 0x3a7a4a, { y: 3.3 });
+    k.add(torus(2.3, 0.16, 6, 18, Math.PI), 0x3a7a4a, { y: 3.3 });
     const colors = [0xe8402c, 0xf2c23c, 0x4aa8e8, 0x6ad86a, 0xf7f3ea];
     for (let i = 0; i < 15; i++) {
       const a = (i / 14) * Math.PI;
       g.add(sph(0.1, 5, 4), colors[i % 5], { x: Math.cos(a) * 2.3, y: 3.3 + Math.sin(a) * 2.3, z: 0.18 });
     }
     sm.add(sph(0.38, 10, 8), 0xd8302c, { y: 5.7, z: 0.2, sz: 0.4 }, S);
-    for (const s of [-1, 1]) sm.add(new THREE.ConeGeometry(0.25, 0.6, 6), 0xd8302c, { x: s * 0.3, y: 5.3, z: 0.2, rz: s * 0.5 }, S);
+    for (const s of [-1, 1]) sm.add(cone(0.25, 0.6, 6), 0xd8302c, { x: s * 0.3, y: 5.3, z: 0.2, rz: s * 0.5 }, S);
   } else if (id === 'reindeer') {
     // A wicker reindeer with fairy lights.
     const C = 0xd8b07a;
-    sm.add(new THREE.CapsuleGeometry(0.3, 0.8, 4, 10), C, { y: 1.1, rz: Math.PI / 2 }, S);
-    sm.add(new THREE.CapsuleGeometry(0.12, 0.45, 3, 8), C, { x: 0.6, y: 1.5, rz: -0.6 }, S);
+    sm.add(capsule(0.3, 0.8, 4, 10), C, { y: 1.1, rz: Math.PI / 2 }, S);
+    sm.add(capsule(0.12, 0.45, 3, 8), C, { x: 0.6, y: 1.5, rz: -0.6 }, S);
     sm.add(sph(0.2, 8, 6), C, { x: 0.85, y: 1.75, sx: 1.4 }, S);
     sm.add(sph(0.06, 6, 4), 0xd8302c, { x: 1.12, y: 1.72 }, S);
     for (const x of [-0.4, 0.4]) for (const z of [-0.15, 0.15]) k.add(cyl(0.05, 0.05, 0.9, 5), C, { x, y: 0.45, z });
@@ -581,8 +564,8 @@ const LITTER = [
   (k, t) => k.solid.add(box(0.22, 0.02, 0.14), 0xf2f0e8, t), // a napkin
   (k, t) => k.smooth.add(cyl(0.05, 0.04, 0.13, 8), 0xe8402c, { ...t, rz: Math.PI / 2, y: (t.y ?? 0) + 0.05 }, S), // a cup
   (k, t) => k.smooth.add(cyl(0.035, 0.035, 0.12, 8), 0x4aa8c8, { ...t, rz: Math.PI / 2, y: (t.y ?? 0) + 0.035 }, S), // a can
-  (k, t) => k.solid.add(new THREE.IcosahedronGeometry(0.07, 0), 0xf7f3ea, { ...t, y: (t.y ?? 0) + 0.05 }), // a crumpled paper
-  (k, t) => k.smooth.add(new THREE.TorusGeometry(0.08, 0.03, 4, 8, Math.PI * 1.3), 0xf2d04a, { ...t, rx: Math.PI / 2, y: (t.y ?? 0) + 0.03 }, S), // a banana peel
+  (k, t) => k.solid.add(ico(0.07, 0), 0xf7f3ea, { ...t, y: (t.y ?? 0) + 0.05 }), // a crumpled paper
+  (k, t) => k.smooth.add(torus(0.08, 0.03, 4, 8, Math.PI * 1.3), 0xf2d04a, { ...t, rx: Math.PI / 2, y: (t.y ?? 0) + 0.03 }, S), // a banana peel
   (k, t) => k.solid.add(box(0.16, 0.02, 0.1), 0xf28a2c, t), // a wrapper
 ];
 

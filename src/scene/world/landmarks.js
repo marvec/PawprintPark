@@ -4,46 +4,27 @@
 // Trophies come in bronze, silver and gold for each of the four awards, and stand on a shelf by the gate.
 //
 // `buildPiece(kind, id, ctx)` builds any of them as one group: its parts are merged per material, so a landmark is a
-// handful of draw calls. Pure scene building: plain Object3D trees, no WebGL. Statues come from `ctx.statue`, so this
-// file doesn't load the animal builder itself.
+// handful of draw calls. Its round parts' segments follow the quality tier's detail (shapes.js), and statues are
+// frozen, thinned animal models (statues.js), so every piece stays inside its triangle budget (`PIECE_BUDGETS`).
+// Pure scene building: plain Object3D trees, no WebGL.
 
 import * as THREE from 'three';
 import { createRng } from '../../core/rng.js';
 import { ECONOMY } from '../../data/economy.js';
+import { kindsOf } from '../../data/world.js';
 import { addFacility, addFountain, addDecoration, addSeasonal, addBin, addLitter } from './facilities.js';
 import { createKit } from './kit.js';
 import { addBush, addFlowers, addPalm, addBoulder, addTree, PROP_COLORS } from './props.js';
+import { around, box, capsule, cone, cyl, ico, lathe, octa, sph, torus, withShapeDetail } from './shapes.js';
+import { buildStatue, statueTriangles } from './statues.js';
 
-const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-const cyl = (rt, rb, h, seg = 10) => new THREE.CylinderGeometry(rt, rb, h, seg);
-const sph = (r, w = 12, h = 8) => new THREE.SphereGeometry(r, w, h);
 const S = { smooth: true };
 
 /** Statue finishes, as material colours (see `createPieceMaterials`). */
 export const FINISHES = /** @type {const} */ (['stone', 'marble', 'bronze', 'gold', 'hedge']);
 
-/** Landmark footprints in tiles (w across the front, d deep); the order is the shop's, cheapest first. */
-export const LANDMARK_SIZES = {
-  'clock-tower': { w: 3, d: 3 },
-  'topiary-garden': { w: 5, d: 4 },
-  'jungle-gate': { w: 5, d: 2 },
-  windmill: { w: 5, d: 3 },
-  'fountain-plaza': { w: 6, d: 6 },
-  lighthouse: { w: 3, d: 3 },
-  'observation-tower': { w: 3, d: 3 },
-  'giraffe-statue': { w: 3, d: 3 },
-  pagoda: { w: 4, d: 4 },
-  'dino-skeleton': { w: 5, d: 3 },
-  'panda-statue': { w: 3, d: 3 },
-  glasshouse: { w: 6, d: 5 },
-  'elephant-fountain': { w: 5, d: 5 },
-  balloon: { w: 4, d: 4 },
-  'rainbow-bridge': { w: 6, d: 3 },
-  'ferris-wheel': { w: 6, d: 4 },
-  'light-show': { w: 5, d: 5 },
-  'golden-ark': { w: 8, d: 5 },
-};
-export const LANDMARKS = Object.keys(LANDMARK_SIZES);
+/** The landmarks, cheapest first; their footprints are in `FOOTPRINTS` (data/world.js). */
+export const LANDMARKS = kindsOf('landmark');
 
 /** Where each conservation project's pin goes: longitude and latitude in degrees. */
 export const PROJECT_PINS = {
@@ -88,25 +69,45 @@ export function createPieceMaterials(world) {
 /** @typedef {{ solid: any, smooth: any, glass: any, water: any, glow: any, metal: any, beam: any }} PieceKits */
 
 /**
- * Builds a piece of the zoo as one group, facing +z, its footprint centred on the origin. Statues with no finish
- * are live animals in their own coats (the show arena's sea lion).
+ * Triangle budgets per piece, statues included, on High and on Low (Medium sits between). Landmarks are showpieces
+ * seen from the game's camera, so they don't need many (milestone 7b); the shelf counts its 12 trophies.
+ * `tests/peopleMockup.test.js` builds every piece at each tier against these.
+ */
+export const PIECE_BUDGETS = {
+  landmark: { high: 8000, low: 4000 },
+  facility: { high: 3000, low: 2000 },
+  decoration: { high: 600, low: 400 },
+  seasonal: { high: 800, low: 600 },
+  trophy: { high: 900, low: 600 },
+  shelf: { high: 5000, low: 5000 },
+};
+
+/**
+ * Builds a piece of the zoo as one group, facing +z, its footprint centred on the origin, at the quality tier's
+ * `detail` (default High). Statues with no finish keep the animal's own coat (the panda, the show arena's sea lion).
  * @param {'facility' | 'landmark' | 'decoration' | 'seasonal' | 'trophy' | 'shelf' | 'wall' | 'litter'} kind
  * @param {string} id the facility, landmark, decoration or seasonal id; for a trophy `award:grade`
- * @param {{ materials: ReturnType<typeof createPieceMaterials>, statue?: (species: string, opts: object) => THREE.Object3D,
+ * @param {{ materials: ReturnType<typeof createPieceMaterials>, detail?: number, statues?: boolean,
  *   wallTexture?: THREE.Texture | null, awards?: { award: string, grade: number }[], projects?: string[], seed?: number }} ctx
+ *   `statues: false` leaves the statues out.
  */
 export function buildPiece(kind, id, ctx) {
+  const detail = ctx.detail ?? 1;
+  return withShapeDetail(detail, () => buildPieceAt(kind, id, ctx, detail));
+}
+
+function buildPieceAt(kind, id, ctx, detail) {
   const kits = { solid: createKit(), smooth: createKit(), glass: createKit(), water: createKit(), glow: createKit(), metal: createKit(), beam: createKit() };
   const group = new THREE.Group();
   group.name = `${kind}:${id}`;
   const rng = createRng(ctx.seed ?? 17);
-  /** Statues to add after the kits: species, finish and where. */
+  /** Statues to add after the kits: species, finish, where, and their triangles on Low (`statueTriangles`). */
   const statues = [];
-  const statue = (species, finish, t, opts = {}) => statues.push({ species, finish, t, opts });
+  const statue = (species, finish, t, low) => statues.push({ species, finish, t, low });
   if (kind === 'facility') {
     addFacility(kits, id);
     // The show arena's star: a real sea lion on the stage.
-    if (id === 'show-arena') statue('california-sea-lion', null, { x: 0.6, y: 0.8, z: -6.3, ry: 0.3 });
+    if (id === 'show-arena') statue('california-sea-lion', null, { x: 0.6, y: 0.8, z: -6.3, ry: 0.3 }, 700);
   }
   else if (kind === 'decoration') addDecoration(kits, id, rng);
   else if (kind === 'seasonal') addSeasonal(kits, id, rng);
@@ -123,11 +124,13 @@ export function buildPiece(kind, id, ctx) {
   const m = ctx.materials;
   for (const [key, mat] of [['solid', m.flat], ['smooth', m.smooth], ['metal', m.metal], ['glass', m.glass], ['water', m.water], ['glow', m.glow], ['beam', m.beam]]) {
     const mesh = kits[key].mesh(mat, { name: key, shadows: !['glass', 'water', 'glow', 'beam'].includes(key) });
-    if (mesh) group.add(mesh);
+    if (!mesh) continue;
+    if (key === 'solid' || key === 'smooth' || key === 'metal') dropGroundFaces(mesh.geometry);
+    group.add(mesh);
   }
   for (const s of statues) {
-    if (!ctx.statue) continue;
-    const o = ctx.statue(s.species, { ...s.opts, material: s.finish ? m.finish[s.finish] : undefined });
+    if (ctx.statues === false) continue;
+    const o = buildStatue(s.species, { triangles: statueTriangles(s.low, detail), material: s.finish ? m.finish[s.finish] : undefined });
     const t = s.t;
     o.position.set(t.x ?? 0, t.y ?? 0, t.z ?? 0);
     o.rotation.y = t.ry ?? 0;
@@ -135,6 +138,33 @@ export function buildPiece(kind, id, ctx) {
     group.add(o);
   }
   return group;
+}
+
+/**
+ * Removes the faces nobody sees: triangles lying on the ground (y ≈ 0) and facing down, the undersides of bases,
+ * plinths and posts. Works on a kit's merged, non-indexed geometry.
+ */
+function dropGroundFaces(g) {
+  const pos = g.getAttribute('position');
+  const keep = [];
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  for (let t = 0; t < pos.count; t += 3) {
+    a.fromBufferAttribute(pos, t);
+    b.fromBufferAttribute(pos, t + 1);
+    c.fromBufferAttribute(pos, t + 2);
+    const low = Math.max(a.y, b.y, c.y) < 0.02;
+    const down = b.sub(a).cross(c.sub(a)).normalize().y < -0.99;
+    if (!(low && down)) keep.push(t);
+  }
+  if (keep.length * 3 === pos.count) return;
+  for (const [name, attr] of Object.entries(g.attributes)) {
+    const out = new attr.array.constructor(keep.length * 3 * attr.itemSize);
+    keep.forEach((t, i) => out.set(attr.array.subarray(t * attr.itemSize, (t + 3) * attr.itemSize), i * 3 * attr.itemSize));
+    g.setAttribute(name, new THREE.BufferAttribute(out, attr.itemSize, attr.normalized));
+  }
+  g.computeBoundingSphere();
 }
 
 // ---- Landmarks -----------------------------------------------------------------------------------------------------
@@ -156,7 +186,7 @@ function addJets(kits, n, rr, y, reach, turn) {
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + turn;
     const c = rr - reach;
-    kits.water.add(new THREE.TorusGeometry(reach, 0.035, 4, 8, Math.PI), 0xc8eef4, { x: Math.sin(a) * c, y, z: Math.cos(a) * c, ry: a - Math.PI / 2 });
+    kits.water.add(torus(reach, 0.035, 4, 8, Math.PI), 0xc8eef4, { x: Math.sin(a) * c, y, z: Math.cos(a) * c, ry: a - Math.PI / 2 });
   }
 }
 
@@ -171,16 +201,16 @@ const LANDMARK_BUILDERS = {
     k.add(box(3.6, 9, 3.6), 0xe8d8b8, { y: 4.9 });
     for (let y = 1.5; y < 9; y += 1.5) k.add(box(3.7, 0.12, 3.7), 0xcab894, { y });
     k.add(box(4.0, 2.6, 4.0), 0xd8c8a4, { y: 10.6 });
-    k.add(new THREE.ConeGeometry(3.1, 3.6, 4), 0x4f8a5a, { y: 13.7, ry: Math.PI / 4 });
+    k.add(cone(3.1, 3.6, 4), 0x4f8a5a, { y: 13.7, ry: Math.PI / 4 });
     kits.metal.add(cyl(0.05, 0.05, 1.4, 5), METAL.gold, { y: 16.1 });
     kits.metal.add(sph(0.2, 8, 6), METAL.gold, { y: 15.6 });
-    kits.metal.add(new THREE.ConeGeometry(0.25, 0.7, 3), METAL.gold, { x: 0.35, y: 16.5, rz: Math.PI / 2, sz: 0.2 });
+    kits.metal.add(cone(0.25, 0.7, 3), METAL.gold, { x: 0.35, y: 16.5, rz: Math.PI / 2, sz: 0.2 });
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2;
       const f = { x: Math.sin(a) * 2.02, z: Math.cos(a) * 2.02, ry: a };
       kits.smooth.within(f, () => {
         kits.smooth.add(cyl(1.05, 1.05, 0.08, 24), 0xfaf6ea, { y: 10.6, rx: Math.PI / 2 }, S);
-        kits.smooth.add(new THREE.TorusGeometry(1.05, 0.09, 6, 24), METAL.gold, { y: 10.6 }, S);
+        kits.smooth.add(torus(1.05, 0.09, 6, 24), METAL.gold, { y: 10.6 }, S);
       });
       kits.solid.within(f, () => {
         kits.solid.add(box(0.08, 0.75, 0.04), 0x2e2a28, { y: 10.6 + 0.33, z: 0.07 });
@@ -196,10 +226,10 @@ const LANDMARK_BUILDERS = {
   'topiary-garden': (kits, { rng, statue }) => {
     kits.solid.add(box(9.6, 0.12, 7.6), 0x7ab04a, { y: 0.06 });
     kits.solid.add(box(1.6, 0.14, 7.6), 0xe8dcc4, { y: 0.07 });
-    for (const x of [-4.5, 4.5]) for (let z = -3.4; z <= 3.4; z += 1.1) kits.solid.add(new THREE.IcosahedronGeometry(0.5, 1), 0x5a8a3a, { x, y: 0.45, z, sy: 0.9 });
+    for (const x of [-4.5, 4.5]) for (let z = -3.4; z <= 3.4; z += 1.1) kits.solid.add(ico(0.5, 1), 0x5a8a3a, { x, y: 0.45, z, sy: 0.9 });
     for (const [x, z, sp, s, ry] of [[-2.6, -1.6, 'reticulated-giraffe', 0.85, 0.6], [2.6, -1.4, 'asian-elephant', 0.75, -0.6], [-2.4, 1.9, 'chilean-flamingo', 1.4, 0.3], [2.5, 2.0, 'domestic-rabbit', 2.6, -0.4]]) {
       kits.solid.add(cyl(0.9, 1.0, 0.3, 10), 0x8a6446, { x, y: 0.15, z });
-      statue(sp, 'hedge', { x, y: 0.3, z, s, ry });
+      statue(sp, 'hedge', { x, y: 0.3, z, s, ry }, 600);
     }
     for (const z of [-3.2, 3.2]) kits.solid.within({ z }, () => kits.smooth.within({ z }, () => addFlowers(kits, rng, 1.4)));
   },
@@ -207,25 +237,25 @@ const LANDMARK_BUILDERS = {
     const k = kits.solid;
     for (const s of [-1, 1]) {
       k.add(cyl(0.8, 1.1, 7.5, 8), 0x7a5a3a, { x: s * 4, y: 3.75 });
-      for (let i = 0; i < 4; i++) k.add(new THREE.TorusGeometry(0.9 - i * 0.02, 0.12, 4, 10), 0x4f7a3a, { x: s * 4, y: 1.5 + i * 1.6, rx: Math.PI / 2, rz: i });
+      for (let i = 0; i < 4; i++) k.add(torus(0.9 - i * 0.02, 0.12, 4, 10), 0x4f7a3a, { x: s * 4, y: 1.5 + i * 1.6, rx: Math.PI / 2, rz: i });
       // A carved mask on each pillar.
       kits.smooth.add(sph(0.6, 10, 8), 0xd8a05a, { x: s * 4, y: 5.4, z: 0.75, sz: 0.4 }, S);
       for (const e of [-1, 1]) kits.smooth.add(sph(0.12, 6, 4), 0x2e2a28, { x: s * 4 + e * 0.22, y: 5.55, z: 0.95 }, S);
       k.add(box(0.5, 0.1, 0.1), 0xc83a2c, { x: s * 4, y: 5.15, z: 0.98 });
     }
     k.add(box(10, 1.0, 1.4), 0x6a4a32, { y: 7.4 });
-    for (let i = 0; i < 16; i++) k.add(new THREE.IcosahedronGeometry(rng.range(0.6, 1.0), 0), [0x4f8a3a, 0x6aa84a, 0x3f7a3a][i % 3], { x: -5.2 + i * 0.7, y: 8.2 + rng.range(-0.2, 0.5), z: rng.range(-0.5, 0.5) });
+    for (let i = 0; i < 16; i++) k.add(ico(rng.range(0.6, 1.0), 0), [0x4f8a3a, 0x6aa84a, 0x3f7a3a][i % 3], { x: -5.2 + i * 0.7, y: 8.2 + rng.range(-0.2, 0.5), z: rng.range(-0.5, 0.5) });
     for (let i = 0; i < 9; i++) k.add(cyl(0.04, 0.04, rng.range(1.2, 2.6), 4), 0x4f7a3a, { x: -3.4 + i * 0.85, y: 6.2, z: 0.5 });
     // A toucan on the beam.
     kits.smooth.add(sph(0.28, 10, 8), 0x2e2a28, { x: 2.3, y: 8.3, z: 0.6, sy: 1.3 }, S);
     kits.smooth.add(sph(0.16, 8, 6), 0xf7f3ea, { x: 2.3, y: 8.45, z: 0.82 }, S);
-    kits.smooth.add(new THREE.ConeGeometry(0.12, 0.5, 8), 0xf28a2c, { x: 2.3, y: 8.6, z: 1.05, rx: Math.PI / 2 }, S);
+    kits.smooth.add(cone(0.12, 0.5, 8), 0xf28a2c, { x: 2.3, y: 8.6, z: 1.05, rx: Math.PI / 2 }, S);
   },
   windmill: (kits) => {
     const k = kits.solid;
     k.add(cyl(1.6, 2.3, 7, 8), 0xe8dcc4, { y: 3.5 });
     k.add(cyl(2.6, 2.6, 0.2, 8), 0x8a6446, { y: 3.0 });
-    k.add(new THREE.ConeGeometry(1.9, 2.2, 8), 0x8a5a3a, { y: 8.1 });
+    k.add(cone(1.9, 2.2, 8), 0x8a5a3a, { y: 8.1 });
     k.add(box(0.9, 1.6, 0.1), 0x4f8a5a, { y: 1.0, z: 2.18 });
     for (const y of [4.5, 6]) k.add(box(0.6, 0.7, 0.1), 0x7fb6d0, { y, z: 1.95 - (y - 4.5) * 0.12 });
     kits.smooth.add(sph(0.35, 8, 6), 0x6a4a32, { y: 7.6, z: 1.8 }, S);
@@ -270,7 +300,7 @@ const LANDMARK_BUILDERS = {
     k.add(cyl(1.25, 1.25, 0.2, 12), 0x3a3a3a, { y: 9.7 });
     kits.glass.add(cyl(0.75, 0.75, 1.3, 10), 0xffffff, { y: 10.45 });
     kits.glow.add(sph(0.45, 10, 8), 0xfff0a0, { y: 10.45 });
-    k.add(new THREE.ConeGeometry(1.0, 1.0, 10), 0xd8402c, { y: 11.6 });
+    k.add(cone(1.0, 1.0, 10), 0xd8402c, { y: 11.6 });
     kits.metal.add(sph(0.15, 8, 6), METAL.gold, { y: 12.2 });
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
@@ -301,14 +331,14 @@ const LANDMARK_BUILDERS = {
     k.add(box(4.6, 0.25, 4.6), PROP_COLORS.woodLight, { y: h });
     for (const [x, z, w, d] of [[0, -2.25, 4.6, 0.08], [0, 2.25, 4.6, 0.08], [-2.25, 0, 0.08, 4.6], [2.25, 0, 0.08, 4.6]]) k.add(box(w, 0.08, d), PROP_COLORS.wood, { x, y: h + 1.0, z });
     for (const x of [-2.2, 2.2]) for (const z of [-2.2, 2.2]) k.add(box(0.14, 2.6, 0.14), PROP_COLORS.woodDark, { x, y: h + 1.3, z });
-    k.add(new THREE.ConeGeometry(3.6, 1.6, 4), 0x4f8a5a, { y: h + 3.4, ry: Math.PI / 4 });
+    k.add(cone(3.6, 1.6, 4), 0x4f8a5a, { y: h + 3.4, ry: Math.PI / 4 });
     kits.solid.add(box(0.9, 0.5, 0.05), 0xe8402c, { y: h + 4.6 });
     kits.metal.add(cyl(0.03, 0.03, 1.2, 4), METAL.silver, { y: h + 4.5 });
   },
   'giraffe-statue': (kits, { statue }) => {
     pave(kits, 2.9);
     const top = plinth(kits, 2.4, 1.2, 0xe8dcc4);
-    statue('reticulated-giraffe', 'bronze', { y: top, s: 1.4, ry: 0.5 });
+    statue('reticulated-giraffe', 'bronze', { y: top, s: 1.4, ry: 0.5 }, 2200);
     for (const a of [0.8, 2.4, 3.9, 5.5]) kits.solid.within({ x: Math.sin(a) * 2.4, z: Math.cos(a) * 2.4 }, () => addBush(kits, createRng(a * 10), 0x6fa04a, 0.5));
   },
   pagoda: (kits, { rng }) => {
@@ -324,13 +354,13 @@ const LANDMARK_BUILDERS = {
       for (const x of [-w / 2, w / 2]) for (const z of [-w / 2, w / 2]) k.add(box(0.2, h, 0.2), 0xc83a2c, { x, y: y + h / 2, z });
       k.add(box(w * 0.4, h * 0.6, 0.06), 0xc83a2c, { y: y + h * 0.4, z: w / 2 + 0.01 });
       const r = w * 0.95 + 0.6;
-      k.add(new THREE.CylinderGeometry(r * 0.45, r, 0.7, 4, 1), 0x3a4a5a, { y: y + h + 0.3, ry: Math.PI / 4 });
-      for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) k.add(new THREE.ConeGeometry(0.12, 0.5, 4), 0x3a4a5a, { x: (x * r) / Math.SQRT2, y: y + h + 0.1, z: (z * r) / Math.SQRT2, rx: z * 0.9, rz: -x * 0.9 });
+      k.add(cyl(r * 0.45, r, 0.7, 4, 1), 0x3a4a5a, { y: y + h + 0.3, ry: Math.PI / 4 });
+      for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) k.add(cone(0.12, 0.5, 4), 0x3a4a5a, { x: (x * r) / Math.SQRT2, y: y + h + 0.1, z: (z * r) / Math.SQRT2, rx: z * 0.9, rz: -x * 0.9 });
       y += h + 0.65;
       w *= 0.78;
     }
     kits.metal.add(cyl(0.06, 0.1, 1.6, 6), METAL.gold, { y: y + 0.6 });
-    for (let i = 0; i < 4; i++) kits.metal.add(new THREE.TorusGeometry(0.16, 0.04, 4, 8), METAL.gold, { y: y + 0.3 + i * 0.3, rx: Math.PI / 2 });
+    for (let i = 0; i < 4; i++) kits.metal.add(torus(0.16, 0.04, 4, 8), METAL.gold, { y: y + 0.3 + i * 0.3, rx: Math.PI / 2 });
     for (const [x, z] of [[-2.6, 2.6], [2.8, 2.2], [2.4, -2.8]]) k.within({ x, z }, () => addBoulder(kits, rng, 0.5, 0xa8a090));
     k.within({ x: -3, z: -2.6 }, () => addTree(kits, rng, { h: 3.5, color: 0xe88aa8 }));
   },
@@ -347,11 +377,11 @@ const LANDMARK_BUILDERS = {
       const x = -4.0 + t * 8.2;
       const y = t < 0.35 ? 2.2 + Math.sin((t / 0.35) * Math.PI * 0.5) * 0.6 : t < 0.6 ? 2.8 : 2.8 + Math.pow((t - 0.6) / 0.4, 1.4) * 3.6;
       spine.push([x, y]);
-      k.add(new THREE.IcosahedronGeometry(t > 0.6 ? 0.16 : 0.22, 0), bone, { x, y });
+      k.add(ico(t > 0.6 ? 0.16 : 0.22, 0), bone, { x, y });
     }
     for (let i = 8; i < 17; i++) {
       const [x, y] = spine[i];
-      kits.smooth.add(new THREE.TorusGeometry(0.75, 0.05, 4, 10, Math.PI), bone, { x, y: y - 0.05, rx: 0, ry: Math.PI / 2, rz: Math.PI }, S);
+      kits.smooth.add(torus(0.75, 0.05, 4, 10, Math.PI), bone, { x, y: y - 0.05, rx: 0, ry: Math.PI / 2, rz: Math.PI }, S);
     }
     for (const [x, z] of [[-1.2, -0.5], [-1.2, 0.5], [1.5, -0.5], [1.5, 0.5]]) {
       k.add(cyl(0.12, 0.1, 1.4, 6), bone, { x, y: 2.0, z });
@@ -369,28 +399,34 @@ const LANDMARK_BUILDERS = {
   'panda-statue': (kits, { statue }) => {
     pave(kits, 2.9);
     const top = plinth(kits, 2.4, 0.9, 0xe8e2d6);
-    statue('giant-panda', null, { y: top, s: 2.2, ry: 0.3 });
+    statue('giant-panda', null, { y: top, s: 2.2, ry: 0.3 }, 2400);
     // Bamboo either side.
     for (const x of [-2.3, 2.3]) {
       for (let i = 0; i < 4; i++) {
         const h = 2.4 + i * 0.5;
         kits.solid.add(cyl(0.06, 0.07, h, 5), 0x7ab04a, { x: x + (i % 2 ? 0.25 : -0.25), y: h / 2, z: -1.6 + (i > 1 ? 0.3 : 0) });
-        kits.solid.add(new THREE.ConeGeometry(0.2, 0.6, 3), 0x5a9a3a, { x: x + (i % 2 ? 0.45 : -0.45), y: h - 0.3, z: -1.6, rz: i % 2 ? -1 : 1 });
+        kits.solid.add(cone(0.2, 0.6, 3), 0x5a9a3a, { x: x + (i % 2 ? 0.45 : -0.45), y: h - 0.3, z: -1.6, rz: i % 2 ? -1 : 1 });
       }
     }
   },
   glasshouse: (kits, { rng }) => {
     const k = kits.solid;
     k.add(box(11.4, 0.4, 9.4), PROP_COLORS.stone, { y: 0.2 });
-    k.add(box(10.6, 3.0, 4.2), 0xffffff, { y: 1.9, z: 2.0 });
+    // The front wing: glass walls in a white frame (rails top and bottom, posts along the sides) under a glass vault.
+    kits.glass.add(box(10.6, 3.0, 4.2), 0xffffff, { y: 1.9, z: 2.0 });
+    for (const y of [0.45, 3.38]) {
+      for (const z of [-0.1, 4.1]) kits.metal.add(box(10.7, 0.1, 0.1), 0xf7f7f2, { y, z });
+      for (const x of [-5.3, 5.3]) kits.metal.add(box(0.1, 0.1, 4.2), 0xf7f7f2, { x, y, z: 2.0 });
+    }
+    for (const x of [-5.3, 5.3]) for (let z = -0.1; z <= 4.2; z += 1.4) kits.metal.add(box(0.08, 3.0, 0.08), 0xf7f7f2, { x, y: 1.9, z });
     kits.glass.add(cyl(4.4, 4.4, 3.0, 16, 1), 0xffffff, { y: 1.9, z: -1.2 });
-    kits.glass.add(new THREE.SphereGeometry(4.4, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0xffffff, { y: 3.4, z: -1.2 });
+    kits.glass.add(sph(4.4, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0xffffff, { y: 3.4, z: -1.2 });
     kits.glass.add(cyl(2.1, 2.1, 3.6, 8, 1), 0xffffff, { y: 2.2, z: 2.6, rz: Math.PI / 2, sx: 1, sz: 1 });
     // White frames: ribs over the dome, rings and the front wing's ridge.
-    for (let i = 0; i < 8; i++) kits.metal.add(new THREE.TorusGeometry(4.42, 0.06, 4, 16, Math.PI), 0xf7f7f2, { y: 3.4, z: -1.2, ry: (i / 8) * Math.PI });
-    for (const y of [0.6, 1.9, 3.4]) kits.metal.add(new THREE.TorusGeometry(4.42, 0.06, 4, 24), 0xf7f7f2, { y, z: -1.2, rx: Math.PI / 2 });
+    for (let i = 0; i < 8; i++) kits.metal.add(torus(4.42, 0.06, 4, 16, Math.PI), 0xf7f7f2, { y: 3.4, z: -1.2, ry: (i / 8) * Math.PI });
+    for (const y of [0.6, 1.9, 3.4]) kits.metal.add(torus(4.42, 0.06, 4, 24), 0xf7f7f2, { y, z: -1.2, rx: Math.PI / 2 });
     for (let x = -5; x <= 5; x += 1.25) kits.metal.add(box(0.08, 3.1, 0.08), 0xf7f7f2, { x, y: 1.9, z: 4.1 });
-    k.add(new THREE.TorusGeometry(2.1, 0.08, 4, 12, Math.PI), 0xf7f7f2, { y: 3.4, z: 4.1 });
+    k.add(torus(2.1, 0.08, 4, 12, Math.PI), 0xf7f7f2, { y: 3.4, z: 4.1 });
     kits.metal.add(sph(0.4, 10, 8), METAL.gold, { y: 7.9, z: -1.2 });
     kits.metal.add(cyl(0.05, 0.05, 1.0, 5), METAL.gold, { y: 8.4, z: -1.2 });
     // Palms and ferns inside.
@@ -403,9 +439,9 @@ const LANDMARK_BUILDERS = {
     kits.solid.add(cyl(4.0, 4.2, 0.8, 20), PROP_COLORS.stone, { y: 0.4 });
     kits.water.add(cyl(3.8, 3.8, 0.06, 20), PROP_COLORS.water, { y: 0.83 });
     kits.solid.add(box(2.6, 1.0, 1.6), PROP_COLORS.stoneDark, { y: 0.8, z: -0.6 });
-    statue('asian-elephant', 'bronze', { y: 1.3, z: -0.6, s: 0.9, ry: 0 });
+    statue('asian-elephant', 'bronze', { y: 1.3, z: -0.6, s: 0.9, ry: 0 }, 2200);
     // The water arc from its trunk into the pool.
-    kits.water.add(new THREE.TorusGeometry(0.85, 0.07, 5, 14, Math.PI * 1.3), 0xc8eef4, { y: TRUNK_ARC.y, z: TRUNK_ARC.z, ry: Math.PI / 2 });
+    kits.water.add(torus(0.85, 0.07, 5, 14, Math.PI * 1.3), 0xc8eef4, { y: TRUNK_ARC.y, z: TRUNK_ARC.z, ry: Math.PI / 2 });
     addJets(kits, 6, 3.5, 0.86, 0.4, 0.5);
   },
   balloon: (kits) => {
@@ -414,7 +450,7 @@ const LANDMARK_BUILDERS = {
     const colors = [0xe8402c, 0xf2c23c, 0x4aa8c8, 0x5ab06a, 0xf28a2c, 0xb07ad8];
     const n = 12;
     for (let i = 0; i < n; i++) {
-      kits.smooth.add(new THREE.SphereGeometry(3.0, 3, 14, (i / n) * Math.PI * 2, (Math.PI * 2) / n, 0, Math.PI * 0.82), colors[i % 6], { y: 11.5, sy: 1.15 }, S);
+      kits.smooth.add(sph(3.0, 3, 14, (i / n) * Math.PI * 2, (Math.PI * 2) / n, 0, Math.PI * 0.82), colors[i % 6], { y: 11.5, sy: 1.15 }, S);
     }
     kits.smooth.add(cyl(1.05, 0.7, 0.8, 12), colors[0], { y: 8.2 }, S);
     k.add(box(1.4, 1.0, 1.4), 0xb58a5c, { y: 6.6 });
@@ -429,7 +465,7 @@ const LANDMARK_BUILDERS = {
     const colors = [0xe8402c, 0xf28a2c, 0xf2d04a, 0x5ab06a, 0x4a8ad8, 0x8a5ad8];
     const span = 11;
     const rise = 1.6;
-    const steps = 16;
+    const steps = around(16);
     for (let i = 0; i < steps; i++) {
       const t0 = i / steps;
       const t1 = (i + 1) / steps;
@@ -455,7 +491,7 @@ const LANDMARK_BUILDERS = {
     k.add(box(8, 0.4, 4.4), PROP_COLORS.stoneDark, { y: 0.2 });
     for (const z of [-1, 1]) {
       for (const s of [-1, 1]) k.add(box(0.3, cy * 1.06, 0.3), 0xf7f3ea, { x: s * 1.9, y: cy / 2, z: z * 1.2, rz: s * 0.25, rx: -z * 0.08 });
-      kits.metal.add(new THREE.TorusGeometry(r, 0.12, 6, 32), 0xe8402c, { y: cy, z: z * 0.6 });
+      kits.metal.add(torus(r, 0.12, 6, 32), 0xe8402c, { y: cy, z: z * 0.6 });
       for (let i = 0; i < 8; i++) k.add(box(0.08, r * 2, 0.08), 0xf7f3ea, { y: cy, z: z * 0.6, rz: (i / 8) * Math.PI });
     }
     k.add(cyl(0.35, 0.35, 1.6, 10), PROP_COLORS.metal, { y: cy, rx: Math.PI / 2 });
@@ -465,7 +501,7 @@ const LANDMARK_BUILDERS = {
       const x = Math.sin(a) * r;
       const y = cy + Math.cos(a) * r;
       kits.smooth.add(cyl(0.6, 0.55, 0.9, 10), colors[i % 6], { x, y: y - 0.75, z: 0 }, S);
-      kits.smooth.add(new THREE.SphereGeometry(0.62, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0xf7f3ea, { x, y: y - 0.3 }, S);
+      kits.smooth.add(sph(0.62, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0xf7f3ea, { x, y: y - 0.3 }, S);
       k.add(box(0.05, 0.45, 0.05), PROP_COLORS.metal, { x, y: y - 0.1 });
       kits.glow.add(sph(0.08, 5, 4), 0xfff0a0, { x: x * 1.03, y: cy + Math.cos(a) * r * 1.03, z: 0.75 });
     }
@@ -485,12 +521,12 @@ const LANDMARK_BUILDERS = {
       k.add(box(0.4, 4, 0.4), 0x4a4a58, { x, y: 2.5, z });
       k.add(cyl(0.35, 0.25, 0.5, 8), 0x2a2a34, { x, y: 4.6, z, rx: -Math.cos(a) * 0.5, rz: Math.sin(a) * 0.5 });
       kits.glow.add(sph(0.26, 8, 6), colors[i], { x: x * 1.02, y: 4.8, z: z * 1.02 });
-      const cone = new THREE.CylinderGeometry(1.6, 0.25, 14, 12, 1, true);
+      const cone = cyl(1.6, 0.25, 14, 12, 1, true);
       cone.translate(0, 7, 0);
       kits.beam.add(cone, colors[i], { x, y: 4.8, z, rx: -Math.cos(a) * 0.45, rz: Math.sin(a) * 0.45 });
     }
     // A glowing orb sculpture in the middle and floor lights.
-    kits.glow.add(new THREE.IcosahedronGeometry(1.1, 1), 0xd8f0ff, { y: 2.2 });
+    kits.glow.add(ico(1.1, 1), 0xd8f0ff, { y: 2.2 });
     kits.solid.add(cyl(0.3, 0.5, 1.1, 8), 0x3a3a48, { y: 1.05 });
     for (let i = 0; i < 18; i++) {
       const a = (i / 18) * Math.PI * 2;
@@ -516,13 +552,13 @@ const LANDMARK_BUILDERS = {
     // The cabin with a gold roof.
     k.add(box(6, 2.2, 3), 0xd8b07a, { y: 4.1 });
     for (const x of [-2, 0, 2]) k.add(box(0.8, 0.8, 0.06), 0x3a2a1a, { x, y: 4.2, z: 1.52 });
-    kits.metal.add(new THREE.CylinderGeometry(0.4, 2.4, 1.4, 4, 1), METAL.gold, { y: 5.9, ry: Math.PI / 4, sx: 1.8, sz: 0.9 });
+    kits.metal.add(cyl(0.4, 2.4, 1.4, 4, 1), METAL.gold, { y: 5.9, ry: Math.PI / 4, sx: 1.8, sz: 0.9 });
     kits.metal.add(sph(0.35, 8, 6), METAL.gold, { y: 6.8 });
     // Golden animals two by two on deck.
-    statue('reticulated-giraffe', 'gold', { x: -4.6, y: 2.9, z: -0.5, s: 1.0, ry: Math.PI / 2 });
-    statue('reticulated-giraffe', 'gold', { x: -3.6, y: 2.9, z: 0.8, s: 0.9, ry: Math.PI / 2 });
-    statue('asian-elephant', 'gold', { x: 4.4, y: 2.9, z: -0.4, s: 0.7, ry: -Math.PI / 2 });
-    statue('asian-elephant', 'gold', { x: 4.2, y: 2.9, z: 1.0, s: 0.6, ry: -Math.PI / 2 });
+    statue('reticulated-giraffe', 'gold', { x: -4.6, y: 2.9, z: -0.5, s: 1.0, ry: Math.PI / 2 }, 550);
+    statue('reticulated-giraffe', 'gold', { x: -3.6, y: 2.9, z: 0.8, s: 0.9, ry: Math.PI / 2 }, 550);
+    statue('asian-elephant', 'gold', { x: 4.4, y: 2.9, z: -0.4, s: 0.7, ry: -Math.PI / 2 }, 550);
+    statue('asian-elephant', 'gold', { x: 4.2, y: 2.9, z: 1.0, s: 0.6, ry: -Math.PI / 2 }, 550);
     k.add(box(4, 0.15, 1.0), PROP_COLORS.woodDark, { x: 7.0, y: 1.3, z: 3.0, rx: 0, rz: -0.4 });
   },
 };
@@ -546,29 +582,32 @@ export function addTrophy(kits, award, grade) {
   kits.solid.within({ s }, () => kits.metal.within({ s }, () => kits.smooth.within({ s }, () => {
     kits.solid.add(box(0.7, 0.3, 0.7), 0x5a3a2a, { y: 0.15 });
     kits.solid.add(box(0.72, 0.08, 0.72), band, { y: 0.22 });
-    kits.metal.add(new THREE.LatheGeometry(CUP, 16), metal, { y: 0.3 }, S);
-    kits.metal.add(new THREE.LatheGeometry(CUP_INSIDE, 16), new THREE.Color(metal).multiplyScalar(0.62).getHex(), { y: 0.3 }, S);
-    for (const sx of [-1, 1]) kits.metal.add(new THREE.TorusGeometry(0.17, 0.035, 6, 12, Math.PI), metal, { x: sx * 0.37, y: 1.0, rz: (-sx * Math.PI) / 2 }, S);
+    kits.metal.add(lathe(CUP, 16), metal, { y: 0.3 }, S);
+    kits.metal.add(lathe(CUP_INSIDE, 16), new THREE.Color(metal).multiplyScalar(0.62).getHex(), { y: 0.3 }, S);
+    for (const sx of [-1, 1]) kits.metal.add(torus(0.17, 0.035, 6, 12, Math.PI), metal, { x: sx * 0.37, y: 1.0, rz: (-sx * Math.PI) / 2 }, S);
     const top = 1.45;
     kits.metal.add(cyl(0.05, 0.08, 0.32, 8), metal, { y: top - 0.17 }, S);
     if (award === 'welfare') {
       for (const sx of [-1, 1]) kits.metal.add(sph(0.12), metal, { x: sx * 0.09, y: top + 0.12, sz: 0.6 }, S);
-      kits.metal.add(new THREE.ConeGeometry(0.2, 0.24, 12), metal, { y: top - 0.0, rx: Math.PI, sz: 0.6 }, S);
+      kits.metal.add(cone(0.2, 0.24, 12), metal, { y: top - 0.0, rx: Math.PI, sz: 0.6 }, S);
     } else if (award === 'visitors') {
       kits.metal.add(sph(0.1), metal, { y: top + 0.24 }, S);
-      kits.metal.add(new THREE.CapsuleGeometry(0.1, 0.12, 4, 8), metal, { y: top + 0.04 }, S);
-      for (const sx of [-1, 1]) kits.metal.add(new THREE.CapsuleGeometry(0.04, 0.14, 3, 6), metal, { x: sx * 0.15, y: top + 0.14, rz: -sx * 0.8 }, S);
+      kits.metal.add(capsule(0.1, 0.12, 4, 8), metal, { y: top + 0.04 }, S);
+      for (const sx of [-1, 1]) kits.metal.add(capsule(0.04, 0.14, 3, 6), metal, { x: sx * 0.15, y: top + 0.14, rz: -sx * 0.8 }, S);
     } else if (award === 'conservation') {
       kits.metal.add(sph(0.16, 12, 8), metal, { y: top + 0.12, sx: 0.55, sz: 0.2, sy: 1.25, rz: 0.5 }, S);
       kits.metal.add(sph(0.12, 10, 8), 0x5ab06a, { x: 0.1, y: top + 0.05, sx: 0.5, sz: 0.2, sy: 1.15, rz: -0.6 }, S);
     } else {
-      kits.metal.add(new THREE.OctahedronGeometry(0.17, 0), metal, { y: top + 0.14, sx: 0.6, sz: 0.3 }, S);
-      kits.metal.add(new THREE.OctahedronGeometry(0.08, 0), metal, { x: 0.15, y: top + 0.3, sz: 0.3 }, S);
+      kits.metal.add(octa(0.17, 0), metal, { y: top + 0.14, sx: 0.6, sz: 0.3 }, S);
+      kits.metal.add(octa(0.08, 0), metal, { x: 0.15, y: top + 0.3, sz: 0.3 }, S);
     }
     // A grade plate on the front.
     kits.metal.add(box(0.36, 0.12, 0.02), metal, { y: 0.12, z: 0.36 });
   })));
 }
+
+/** The detail of the trophies on the shelf (shapes.js: the "tiny" segment scale). */
+const SHELF_TROPHY_DETAIL = 0.3;
 
 /**
  * The trophy shelf by the gate (PRD §12.4): a roofed wooden cabinet with three glass-fronted shelves, holding up to
@@ -582,7 +621,7 @@ export function addTrophyShelf(kits, awards) {
   for (const x of [-w / 2, w / 2]) k.add(box(0.16, 3.2, 1.1), PROP_COLORS.woodDark, { x, y: 1.9 });
   k.add(box(w + 0.6, 0.18, 1.5), 0x4f8a5a, { y: 3.6, rx: 0.12 });
   k.add(box(w + 0.2, 0.5, 0.12), 0x4f8a5a, { y: 3.95, z: 0.4 });
-  kits.metal.add(new THREE.OctahedronGeometry(0.3, 0), METAL.gold, { y: 4.5, sz: 0.4 });
+  kits.metal.add(octa(0.3, 0), METAL.gold, { y: 4.5, sz: 0.4 });
   const shelves = [0.55, 1.55, 2.55];
   for (const y of shelves) k.add(box(w - 0.1, 0.1, 1.0), PROP_COLORS.woodLight, { y });
   kits.glass.add(box(w - 0.1, 3.0, 0.04), 0xffffff, { y: 1.9, z: 0.53 });
@@ -590,7 +629,8 @@ export function addTrophyShelf(kits, awards) {
   awards.slice(0, 12).forEach((a, i) => {
     const y = shelves[Math.floor(i / 4)] + 0.05;
     const x = -1.5 + (i % 4) * 1.0;
-    kits.solid.within({ x, y, s: 0.66 }, () => kits.metal.within({ x, y, s: 0.66 }, () => kits.smooth.within({ x, y, s: 0.66 }, () => addTrophy(kits, a.award, a.grade))));
+    // Small and behind glass: the shelf's trophies are built at the lowest detail on every tier.
+    withShapeDetail(SHELF_TROPHY_DETAIL, () => kits.solid.within({ x, y, s: 0.66 }, () => kits.metal.within({ x, y, s: 0.66 }, () => kits.smooth.within({ x, y, s: 0.66 }, () => addTrophy(kits, a.award, a.grade)))));
   });
 }
 

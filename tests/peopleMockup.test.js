@@ -1,19 +1,26 @@
-// The people and buildings mockup (milestone 7): the crowd's figures and looks, emotion icons, facilities,
-// decorations, landmarks, the conservation wall, trophies and the shelf, and the showcase layout
-// (src/mockups/people/layout.js). No WebGL: scene builders return plain Object3D trees.
+// The people and buildings mockup (milestones 7 and 7b): the crowd's figures and looks, emotion icons, facilities,
+// decorations, landmarks, the conservation wall, trophies and the shelf, their triangle budgets and frozen statues,
+// footprints and lamps, and the showcase layout (src/mockups/people/layout.js). No WebGL: scene builders return plain
+// Object3D trees.
 
-import { describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
+import { generateMap } from '../src/core/map.js';
+import { buildPathNetwork, canPlace, doorTile, eachTile, footprintRect } from '../src/core/paths.js';
+import { createWorld } from '../src/core/state.js';
 import { createStrings } from '../src/core/strings.js';
 import { ECONOMY } from '../src/data/economy.js';
 import { QUALITY } from '../src/data/quality.js';
+import { FOOTPRINTS, kindsOf } from '../src/data/world.js';
+import { TILE, buildWorldScene } from '../src/scene/world/index.js';
 import { createWorldMaterials } from '../src/scene/world/kit.js';
 import { ITEMS, LIMBS, SLOTS, createCrowd, createCrowdMaterials, createPeopleGeometries, personGeometry } from '../src/scene/world/crowd.js';
 import { EMOTIONS, EMOTION_COLORS, createEmotionIcons } from '../src/scene/world/emotions.js';
 import { DECORATIONS, FACILITIES, SEASONAL } from '../src/scene/world/facilities.js';
-import { AWARDS, GRADES, LANDMARKS, PROJECT_PINS, buildPiece, createPieceMaterials } from '../src/scene/world/landmarks.js';
+import { AWARDS, GRADES, LANDMARKS, PIECE_BUDGETS, PROJECT_PINS, buildPiece, createPieceMaterials } from '../src/scene/world/landmarks.js';
+import { STATUE_DETAIL, statueFullTriangles, statueGeometry, statuesReady } from '../src/scene/world/statues.js';
 import { AGES, HOLIDAYS, STAFF_ROLES, UNIFORM_ROLES, staffLook, visitorLook } from '../src/scene/world/people-looks.js';
-import { PATHS, PIECES, SECTIONS, alongRoute, crowdWalkers, pathTiles, pieceRect, plazaPeople } from '../src/mockups/people/layout.js';
+import { PATHS, PIECES, PLACEMENTS, SECTIONS, alongRoute, crowdWalkers, pathTiles, pieceRect, plazaPeople, reservedTiles, showcaseMap, showcasePlots } from '../src/mockups/people/layout.js';
 
 const { t } = createStrings('en');
 const has = (key) => t(key) !== key;
@@ -174,23 +181,22 @@ describe('people: emotion icons', () => {
 
 describe('buildings and decorations', () => {
   const materials = createPieceMaterials(createWorldMaterials());
-  const statues = [];
-  const statue = (species, opts) => {
-    statues.push({ species, material: opts.material });
-    return new THREE.Group();
-  };
+  beforeAll(() => statuesReady);
+  /** The statues in a built piece. */
+  const statuesIn = (g) => g.children.filter((o) => o.userData.statue);
 
   test('every facility of PRD §11.5 builds, named in the strings, in a few draw calls', () => {
     for (const id of ['toilet', 'bench', 'bin', 'coffee', 'hotdog', 'drinks', 'restaurant', 'playground', 'carousel', 'souvenir', 'quarters', 'show-arena', 'storehouse']) expect(FACILITIES).toContain(id);
     for (const id of FACILITIES) {
-      const g = buildPiece('facility', id, { materials, statue });
+      const g = buildPiece('facility', id, { materials });
       expect(g.children.length).toBeGreaterThan(0);
-      expect(g.children.length).toBeLessThanOrEqual(7);
-      expect(triangles(g)).toBeLessThan(20000);
+      expect(g.children.length).toBeLessThanOrEqual(8);
       expect(has(`facility.${id}`)).toBe(true);
     }
-    // The show arena has a sea lion on its stage.
-    expect(statues.some((s) => s.species === 'california-sea-lion' && !s.material)).toBe(true);
+    // The show arena has a sea lion on its stage, in its own coat.
+    const [lion] = statuesIn(buildPiece('facility', 'show-arena', { materials }));
+    expect(lion.userData.statue).toBe('california-sea-lion');
+    expect(Object.values(materials.finish)).not.toContain(lion.material);
   });
 
   test('decorations and Halloween and Christmas decorations build', () => {
@@ -216,16 +222,70 @@ describe('buildings and decorations', () => {
       expect(prices[i]).toBeGreaterThan(prices[i - 1]);
       expect(ECONOMY.landmarks[i].level).toBeGreaterThanOrEqual(ECONOMY.landmarks[i - 1].level);
     }
+    const species = new Set();
     for (const id of LANDMARKS) {
-      const g = buildPiece('landmark', id, { materials, statue });
+      const g = buildPiece('landmark', id, { materials });
       expect(g.children.length).toBeLessThanOrEqual(7 + 4);
-      expect(triangles(g)).toBeLessThan(60000);
       expect(has(`landmark.${id}`)).toBe(true);
+      for (const st of statuesIn(g)) species.add(st.userData.statue);
     }
     // Statues are the animal builder's own species.
-    const species = new Set(statues.map((s) => s.species));
     for (const sp of ['giant-panda', 'reticulated-giraffe', 'asian-elephant']) expect(species.has(sp)).toBe(true);
   });
+
+  test('statues are frozen, static meshes: no skeleton, culled like any mesh, shared per species and budget', () => {
+    const ark = buildPiece('landmark', 'golden-ark', { materials, detail: QUALITY.low.detail });
+    const statues = statuesIn(ark);
+    expect(statues.length).toBe(4);
+    for (const st of statues) {
+      expect(st.isSkinnedMesh).toBeFalsy();
+      expect(st.frustumCulled).toBe(true);
+      expect(st.geometry.getAttribute('skinIndex')).toBeUndefined();
+      expect(st.geometry.boundingSphere.radius).toBeGreaterThan(0.3);
+      expect(st.material).toBe(materials.finish.gold);
+    }
+    // The two giraffes share their geometry, and so does the next ark.
+    const giraffes = statues.filter((st) => st.userData.statue === 'reticulated-giraffe');
+    expect(giraffes[0].geometry).toBe(giraffes[1].geometry);
+    expect(statuesIn(buildPiece('landmark', 'golden-ark', { materials, detail: QUALITY.low.detail }))[0].geometry).toBe(statues[0].geometry);
+    // Thinned to the budget it asked for, from the animal builder's Low detail.
+    expect(statueGeometry('reticulated-giraffe', 500).index.count / 3).toBeLessThanOrEqual(500);
+    expect(statueFullTriangles('reticulated-giraffe')).toBeGreaterThan(2000);
+    expect(STATUE_DETAIL).toBe(QUALITY.low.detail);
+    // A statue keeps the animal's coat paint when it has no finish (the panda).
+    const panda = statuesIn(buildPiece('landmark', 'panda-statue', { materials }))[0];
+    expect(panda.geometry.getAttribute('mark')).toBeDefined();
+  });
+
+  /** Every piece of a kind, as [id, build options]. */
+  const awardsAll = AWARDS.flatMap((award) => [0, 1, 2].map((grade) => ({ award, grade })));
+  const KINDS = {
+    landmark: LANDMARKS,
+    facility: FACILITIES,
+    decoration: DECORATIONS,
+    seasonal: [...SEASONAL.halloween, ...SEASONAL.christmas],
+    trophy: awardsAll.map((a) => `${a.award}:${a.grade}`),
+    shelf: ['shelf'],
+  };
+  const budgetLog = {};
+  for (const [kind, ids] of Object.entries(KINDS)) {
+    test(`every ${kind} fits its triangle budget on High (${PIECE_BUDGETS[kind].high}) and Low (${PIECE_BUDGETS[kind].low}), statues included`, () => {
+      const most = { high: 0, medium: 0, low: 0 };
+      for (const id of ids) {
+        for (const tier of ['high', 'medium', 'low']) {
+          const n = triangles(buildPiece(kind, id, { materials, detail: QUALITY[tier].detail, awards: awardsAll.slice(0, 12) }));
+          const budget = tier === 'medium' ? PIECE_BUDGETS[kind].high : PIECE_BUDGETS[kind][tier];
+          if (n > budget) throw new Error(`${kind} ${id} is ${n} triangles on ${tier}, over its budget of ${budget}`);
+          most[tier] = Math.max(most[tier], n);
+        }
+      }
+      // Lower tiers never cost more.
+      expect(most.low).toBeLessThanOrEqual(most.medium);
+      expect(most.medium).toBeLessThanOrEqual(most.high);
+      budgetLog[kind] = most;
+    });
+  }
+  afterAll(() => console.log('Heaviest piece per kind (triangles):', JSON.stringify(budgetLog)));
 
   test('a trophy for each award in bronze, silver and gold, and the shelf holds them (PRD §12.4)', () => {
     expect(AWARDS).toEqual(ECONOMY.awards.map((a) => a.id));
@@ -239,11 +299,7 @@ describe('buildings and decorations', () => {
 
   test('the conservation wall pins every project on its map', () => {
     for (const p of ECONOMY.projects) expect(PROJECT_PINS[p.id]).toBeDefined();
-    const pins = (projects) => {
-      let n = 0;
-      buildPiece('wall', 'wall', { materials, projects }).traverse((o) => o.isMesh && (n += 1));
-      return triangles(buildPiece('wall', 'wall', { materials, projects }));
-    };
+    const pins = (projects) => triangles(buildPiece('wall', 'wall', { materials, projects }));
     expect(pins(ECONOMY.projects.map((p) => p.id))).toBeGreaterThan(pins([]));
     const face = buildPiece('wall', 'wall', { materials, projects: [] }).getObjectByName('wall-face');
     expect(face).toBeDefined();
@@ -252,6 +308,70 @@ describe('buildings and decorations', () => {
 
   test('litter and a full bin build', () => {
     expect(triangles(buildPiece('litter', 'litter', { materials, seed: 4 }))).toBeGreaterThan(50);
+  });
+});
+
+describe('footprints and lamps', () => {
+  test('facilities and landmarks have footprints in FOOTPRINTS, in the shop’s order', () => {
+    expect(FACILITIES).toEqual(kindsOf('facility'));
+    expect(LANDMARKS).toEqual(kindsOf('landmark'));
+    for (const id of [...FACILITIES, ...LANDMARKS]) {
+      const f = FOOTPRINTS[id];
+      expect(f.w).toBeGreaterThanOrEqual(1);
+      expect(f.d).toBeGreaterThanOrEqual(1);
+    }
+    expect(footprintRect({ id: 1, kind: 'show-arena', x: 10, z: 20, rot: 1 })).toEqual({ x0: 10, z0: 20, x1: 18, z1: 29, w: 8, d: 9 });
+  });
+
+  test('the path rules place a facility and a landmark and route a path to their doors', () => {
+    const world = createWorld({ seed: 42 });
+    const map = generateMap(world.seed);
+    const placements = [...world.placements];
+    let id = 100;
+    for (const kind of ['coffee', 'ferris-wheel']) {
+      let placed = null;
+      for (let z = map.start.z0; z < map.start.z1 && !placed; z++) {
+        for (let x = map.start.x0; x < map.start.x1 && !placed; x++) {
+          const p = { id: id++, kind, x, z, rot: 0 };
+          if (canPlace(map, world.plots, placements, p).ok) placed = p;
+        }
+      }
+      expect(placed).not.toBeNull();
+      placements.push(placed);
+    }
+    const net = buildPathNetwork(map, world.plots, placements);
+    expect(net.failed).toEqual([]);
+    for (const p of placements.slice(-2)) {
+      const d = doorTile(p);
+      expect(net.path[d.z * map.size + d.x]).toBe(1);
+    }
+  });
+
+  test('on the showcase, facilities and landmarks are placements and the path lamps keep clear of every piece', () => {
+    const pieces = PIECES.filter((p) => p.kind === 'facility' || p.kind === 'landmark');
+    expect(PLACEMENTS.length).toBe(pieces.length + 1);
+    const map = showcaseMap();
+    const world = buildWorldScene({ map, plots: showcasePlots(), placements: PLACEMENTS, network: { path: pathTiles() }, name: 'Test', materials: createWorldMaterials(), reserved: reservedTiles() });
+    // The world draws the gate and the storehouse; buildPiece draws the rest.
+    expect(world.enclosures.map((e) => e.placement.kind).sort()).toEqual(['entrance-gate', 'storehouse']);
+    const n = map.size;
+    const taken = new Uint8Array(n * n);
+    for (const p of PLACEMENTS) eachTile(p, (x, z) => (taken[z * n + x] = 1));
+    for (const i of reservedTiles()) taken[i] = 1;
+    const posts = world.lamps.group.getObjectByName('lamp-posts');
+    expect(posts.count).toBeGreaterThan(40);
+    const m = new THREE.Matrix4();
+    const v = new THREE.Vector3();
+    for (let i = 0; i < posts.count; i++) {
+      posts.getMatrixAt(i, m);
+      v.setFromMatrixPosition(m);
+      const lx = v.x / TILE;
+      const lz = v.z / TILE;
+      for (const [dx, dz] of [[-0.3, 0], [0.3, 0], [0, -0.3], [0, 0.3]]) {
+        if (taken[Math.floor(lz + dz) * n + Math.floor(lx + dx)]) throw new Error(`a lamp at ${lx.toFixed(1)}, ${lz.toFixed(1)} stands against a piece`);
+      }
+    }
+    world.dispose?.();
   });
 });
 

@@ -40,10 +40,47 @@ export const BIOMES = [
 /**
  * Footprints of placeable things, in tiles at rotation 0 (`w` along x, `d` along z). The front faces +z at rotation 0
  * and is where the path connects (an enclosure's viewing side, a building's door). Enclosures take their size from
- * `ENCLOSURE_SIZES`.
+ * `ENCLOSURE_SIZES`. `group` sorts the rest: the gate, facilities (PRD §11.5) and landmarks (PRD §11.9), each group
+ * in the shop's order (landmarks cheapest first).
  */
 export const FOOTPRINTS = {
   // The gate starts the path network with a straight avenue into the zoo, `avenue` tiles long.
-  'entrance-gate': { w: 6, d: 2, avenue: 12 },
-  storehouse: { w: 4, d: 4 },
+  'entrance-gate': { w: 6, d: 2, avenue: 12, group: 'gate' },
+  // Facilities.
+  bin: { w: 1, d: 1, group: 'facility' },
+  bench: { w: 1, d: 1, group: 'facility' },
+  toilet: { w: 3, d: 2, group: 'facility' },
+  drinks: { w: 2, d: 2, group: 'facility' },
+  coffee: { w: 2, d: 2, group: 'facility' },
+  'ice-cream': { w: 2, d: 2, group: 'facility' },
+  hotdog: { w: 2, d: 2, group: 'facility' },
+  restaurant: { w: 5, d: 4, group: 'facility' },
+  playground: { w: 5, d: 4, group: 'facility' },
+  carousel: { w: 4, d: 4, group: 'facility' },
+  souvenir: { w: 3, d: 3, group: 'facility' },
+  quarters: { w: 4, d: 3, group: 'facility' },
+  'show-arena': { w: 9, d: 8, group: 'facility' },
+  storehouse: { w: 4, d: 4, group: 'facility' },
+  // Landmarks.
+  'clock-tower': { w: 3, d: 3, group: 'landmark' },
+  'topiary-garden': { w: 5, d: 4, group: 'landmark' },
+  'jungle-gate': { w: 5, d: 2, group: 'landmark' },
+  windmill: { w: 5, d: 3, group: 'landmark' },
+  'fountain-plaza': { w: 6, d: 6, group: 'landmark' },
+  lighthouse: { w: 3, d: 3, group: 'landmark' },
+  'observation-tower': { w: 3, d: 3, group: 'landmark' },
+  'giraffe-statue': { w: 3, d: 3, group: 'landmark' },
+  pagoda: { w: 4, d: 4, group: 'landmark' },
+  'dino-skeleton': { w: 5, d: 3, group: 'landmark' },
+  'panda-statue': { w: 3, d: 3, group: 'landmark' },
+  glasshouse: { w: 6, d: 5, group: 'landmark' },
+  'elephant-fountain': { w: 5, d: 5, group: 'landmark' },
+  balloon: { w: 4, d: 4, group: 'landmark' },
+  'rainbow-bridge': { w: 6, d: 3, group: 'landmark' },
+  'ferris-wheel': { w: 6, d: 4, group: 'landmark' },
+  'light-show': { w: 5, d: 5, group: 'landmark' },
+  'golden-ark': { w: 8, d: 5, group: 'landmark' },
 };
+
+/** The kinds in one footprint group, in order. */
+export const kindsOf = (group) => Object.keys(FOOTPRINTS).filter((k) => FOOTPRINTS[k].group === group);

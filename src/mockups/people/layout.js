@@ -3,12 +3,13 @@
 // tests/peopleMockup.test.js checks that nothing overlaps and everything faces a path.
 //
 // Coordinates are tiles (TILE = 2 m). A piece's `x`, `z` is its centre; `yaw` turns its front (+z when 0) towards
-// its path.
+// its path. Facilities and landmarks are also the game's placements (`PLACEMENTS`, footprints from `FOOTPRINTS`), so
+// the world scene's lamps keep clear of them; the smaller pieces' tiles are `reservedTiles()`.
 
 import { createRng } from '../../core/rng.js';
-import { MAP_SIZE, PLOT_SIZE, PLOTS_ACROSS } from '../../data/world.js';
-import { FACILITY_SIZES, SEASONAL } from '../../scene/world/facilities.js';
-import { AWARDS, LANDMARK_SIZES, LANDMARKS } from '../../scene/world/landmarks.js';
+import { FOOTPRINTS, MAP_SIZE, PLOT_SIZE, PLOTS_ACROSS } from '../../data/world.js';
+import { SEASONAL } from '../../scene/world/facilities.js';
+import { AWARDS, LANDMARKS } from '../../scene/world/landmarks.js';
 import { AGES, STAFF_ROLES } from '../../scene/world/people-looks.js';
 import { EMOTIONS } from '../../scene/world/emotions.js';
 
@@ -33,7 +34,9 @@ export const PATHS = [
 /** The gate: the game's entrance gate placement, facing north into the zoo. */
 export const GATE = { id: 1, kind: 'entrance-gate', x: 114, z: 226, rot: 2 };
 
-const sizeOf = (p) => (p.kind === 'facility' ? FACILITY_SIZES[p.id] : p.kind === 'landmark' ? LANDMARK_SIZES[p.id] : SMALL[p.kind] ?? { w: 2, d: 2 });
+const sizeOf = (p) => (isPlacement(p) ? FOOTPRINTS[p.id] : SMALL[p.kind] ?? { w: 2, d: 2 });
+/** Facilities and landmarks are placements; the rest are the mockup's own. */
+const isPlacement = (p) => p.kind === 'facility' || p.kind === 'landmark';
 const SMALL = { decoration: { w: 2, d: 2 }, seasonal: { w: 3, d: 2 }, trophy: { w: 1, d: 1 }, shelf: { w: 3, d: 1 }, wall: { w: 6, d: 2 }, litter: { w: 4, d: 2 } };
 
 /** The tiles a piece covers, after its turn. */
@@ -86,6 +89,34 @@ export const PIECES = [
   // Litter on the promenade (it lies on the path itself).
   { kind: 'litter', id: 'litter', x: 98, z: 197, yaw: 0, section: 'litter' },
 ];
+
+/** A piece's turn as a placement's rotation: 0 faces +z, 1 +x, 2 −z, 3 −x. */
+const rotOf = (yaw) => ((Math.round(yaw / (Math.PI / 2)) % 4) + 4) % 4;
+
+/**
+ * The game's placements on the showcase: the gate, then every facility and landmark piece (its footprint's lowest
+ * corner and rotation). `piece` points back at the piece.
+ */
+export const PLACEMENTS = [
+  GATE,
+  ...PIECES.filter(isPlacement).map((p, i) => {
+    const r = pieceRect(p);
+    return { id: 2 + i, kind: p.id, x: r.x0, z: r.z0, rot: rotOf(p.yaw), piece: p };
+  }),
+];
+
+/** The tiles under the pieces that aren't placements (trophies, the wall, decorations…) and the plaza's benches, as map indices. */
+export function reservedTiles() {
+  const out = [];
+  for (const p of PIECES) {
+    if (isPlacement(p) || p.kind === 'litter') continue;
+    const r = pieceRect(p);
+    for (let z = Math.floor(r.z0); z < Math.ceil(r.z1); z++) for (let x = Math.floor(r.x0); x < Math.ceil(r.x1); x++) out.push(z * MAP_SIZE + x);
+  }
+  // The plaza's benches stand on the paving.
+  for (const b of BENCHES) out.push(Math.floor(b.z) * MAP_SIZE + Math.floor(b.x));
+  return out;
+}
 
 // ---- People --------------------------------------------------------------------------------------------------------
 

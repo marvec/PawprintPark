@@ -20,18 +20,18 @@ import { ECONOMY } from '../../data/economy.js';
 import { QUALITY, QUALITY_NAMES, defaultQuality } from '../../data/quality.js';
 import { initPlatform, isTouch, reducedMotion } from '../../engine/platform.js';
 import { createRenderer } from '../../engine/renderer.js';
-import { animate, buildAnimal } from '../../scene/animals/index.js';
 import { TIMES, WEATHERS, createAtmosphere } from '../../scene/world/atmosphere.js';
 import { CROWD_UNIFORMS, createCrowd, createCrowdMaterials, createPeopleGeometries } from '../../scene/world/crowd.js';
 import { createEmotionIcons, paintEmotionAtlas } from '../../scene/world/emotions.js';
-import { FACILITY_SIZES } from '../../scene/world/facilities.js';
+import { FACILITIES } from '../../scene/world/facilities.js';
 import { buildWorldScene, TILE } from '../../scene/world/index.js';
+import { statuesReady } from '../../scene/world/statues.js';
 import { createWorldMaterials } from '../../scene/world/kit.js';
 import { LANDMARKS, buildPiece, createPieceMaterials } from '../../scene/world/landmarks.js';
 import { HOLIDAYS, staffLook, visitorLook } from '../../scene/world/people-looks.js';
 import { paintSignTexture } from '../../scene/world/sign.js';
 import { paintConservationWall } from '../../scene/world/wall-paint.js';
-import { BENCHES, GATE, PIECES, SECTIONS, alongRoute, crowdWalkers, pathTiles, pieceRect, plazaPeople, showcaseMap, showcasePlots } from './layout.js';
+import { BENCHES, GATE, PIECES, PLACEMENTS, SECTIONS, alongRoute, crowdWalkers, pathTiles, pieceRect, plazaPeople, reservedTiles, showcaseMap, showcasePlots } from './layout.js';
 
 const params = new URLSearchParams(location.search);
 const { t } = createStrings('en');
@@ -89,30 +89,24 @@ let built = null;
 function build() {
   const tier = QUALITY[state.quality];
   const worldMaterials = createWorldMaterials();
-  const world = buildWorldScene({ map, plots, placements: [GATE], network, name: 'Pawprint Park', materials: worldMaterials, detail: tier.detail, sign: paintSignTexture });
-  // Lamps follow the game's own placement rules, which don't know the new pieces yet: hidden here.
-  world.lamps.group.visible = false;
+  // Facilities and landmarks are placements, so the path lamps keep clear of them; the world draws the gate and the
+  // storehouse, and the pieces below draw the rest.
+  const world = buildWorldScene({ map, plots, placements: PLACEMENTS, network, name: 'Pawprint Park', materials: worldMaterials, detail: tier.detail, sign: paintSignTexture, reserved: reservedTiles() });
   const materials = createPieceMaterials(worldMaterials);
   const atmosphere = createAtmosphere(scene, { ...tier, particles: { low: 1500, medium: 3000, high: 5000 }[state.quality] });
   const wallTexture = paintConservationWall(PROJECTS, t);
-  const statue = (species, { material }) => {
-    const a = buildAnimal(species, { detail: tier.detail, cache: true, seed: 3, material });
-    animate(a.rig, 'idle', 1.3, { blink: false });
-    a.group.updateMatrixWorld(true);
-    // A statue never moves, so unlike a live animal it can be culled by its posed bounds.
-    a.rig.mesh.computeBoundingSphere();
-    a.rig.mesh.frustumCulled = true;
-    return a.group;
-  };
   const pieces = new THREE.Group();
   pieces.name = 'pieces';
   const labels = new THREE.Group();
   const entries = [];
   for (const p of PIECES) {
-    const g = buildPiece(p.kind, p.id, { materials, statue, wallTexture, awards: SHELF, projects: PROJECTS, seed: Math.round(p.x * 7 + p.z) });
-    g.position.set(m(p.x), 0, m(p.z));
-    g.rotation.y = p.yaw;
-    pieces.add(g);
+    const drawn = world.enclosures.find((e) => e.placement.piece === p);
+    const g = drawn ? drawn.group : buildPiece(p.kind, p.id, { materials, detail: tier.detail, wallTexture, awards: SHELF, projects: PROJECTS, seed: Math.round(p.x * 7 + p.z) });
+    if (!drawn) {
+      g.position.set(m(p.x), 0, m(p.z));
+      g.rotation.y = p.yaw;
+      pieces.add(g);
+    }
     entries.push({ piece: p, group: g });
     const text = pieceLabel(p);
     if (text) {
@@ -125,7 +119,7 @@ function build() {
     }
   }
   for (const b of BENCHES) {
-    const g = buildPiece('facility', 'bench', { materials });
+    const g = buildPiece('facility', 'bench', { materials, detail: tier.detail });
     g.position.set(m(b.x), 0, m(b.z));
     g.rotation.y = Math.PI;
     pieces.add(g);
@@ -435,7 +429,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'q') rotate(-1);
   else if (k === 'e') rotate(1);
   else if (k === 'k') focusPiece('landmark', cycle(LANDMARKS, state.landmark));
-  else if (k === 'f') focusPiece('facility', cycle(Object.keys(FACILITY_SIZES).filter((id) => PIECES.some((p) => p.id === id)), state.facility));
+  else if (k === 'f') focusPiece('facility', cycle(FACILITIES.filter((id) => PIECES.some((p) => p.id === id)), state.facility));
   else if (k === 'o') setHoliday(cycle([...HOLIDAYS], state.holiday));
   else if (k === 't') setTime(cycle([...TIMES], state.time));
   else if (k === 'y') setWeather(cycle([...WEATHERS], state.weather));
@@ -537,6 +531,7 @@ const view = createRenderer(canvas, {
   camera,
   preserveDrawingBuffer: params.has('capture'),
   onFrame(dt, time) {
+    if (!built) return;
     const tt = still ? 2 : time;
     const pan = 400 * dt;
     if (held.has('w')) panBy(0, pan);
@@ -592,6 +587,8 @@ const view = createRenderer(canvas, {
 addEventListener('resize', () => labelLayer.setSize(innerWidth, innerHeight));
 labelLayer.setSize(innerWidth, innerHeight);
 
+// Statues are thinned by a WebAssembly simplifier, which loads first.
+await statuesReady;
 build();
 if (params.has('piece')) {
   const [kind, ...id] = params.get('piece').split(':');
@@ -618,7 +615,8 @@ function perf(frames = 20) {
   const parts = {
     terrain: [b.world.terrain.group],
     'trees, paths': [b.world.scatter.group, b.world.paths].filter(Boolean),
-    gate: [b.world.group.getObjectByName('placements')],
+    gate: [b.world.enclosures.find((e) => e.placement.kind === 'entrance-gate').group],
+    lamps: [b.world.lamps.group],
     facilities: [...byKind('facility'), ...b.pieces.children.filter((g) => g.name === 'facility:bench')],
     decorations: byKind('decoration'),
     seasonal: byKind('seasonal'),
