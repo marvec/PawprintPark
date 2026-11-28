@@ -29,8 +29,8 @@ below, and each ends by stopping so it can be reviewed before the next one start
 - The milestones that build those visuals (4 after 2 and 3; 8 after 7 and 7b) check for the `approved` mark first. If it
   is missing, they stop.
 - Milestone 11 ends with an audio preview page to listen to.
-- If a milestone is too big for one goal (5, 6 and 8 are the largest), split it: core and tests first, then scene
-  and UI.
+- If a milestone is too big for one goal (5, 6 and 8 are the largest), work through it in parts (core and tests
+  first, then scene and UI) within the same milestone. It is done only when every part is in.
 
 ## Rules for every milestone
 
@@ -58,8 +58,14 @@ below, and each ends by stopping so it can be reviewed before the next one start
   - a dev-only helper in `src/debug.js`;
   - its CLAUDE.md entry, in the same commit.
 - Economy numbers live in one data file.
+- **Build the whole milestone.** Implement everything its prompt and the PRD sections it names ask for, in full.
+  Don't simplify a requirement, leave part of it "for later" or plan a follow-up milestone for it: the "b" milestones
+  (5b, 8b) only cleaned up what earlier milestones left out, and there won't be more. Before stopping, check each
+  item in the prompt and each requirement in the named PRD sections against what was built. If something truly
+  can't be built as specified, log it under "Problems" with the reason and a proposed change; that is the only way a
+  requirement may stay open.
 - **Open questions** (PRD §21): pick a sensible default, log it under "Decisions to review" in the checklist, and
-  continue.
+  continue. A decision chooses *how* something is built, never whether it is built.
 - If something can't work as specified, log the problem and a proposed change under "Problems" in the checklist
   rather than deviating silently.
 - **Ports:** dev server 5428, headless Chrome 9438; never 5427 or 3000. Stop every process you started.
@@ -453,7 +459,8 @@ attraction tickets the M8 review found missing.
 ```
 Milestone 8b of 12 for Pawprint Park v1: work areas, a price per stand type, attraction tickets.
 
-Follow "Rules for every milestone" in docs/milestones.md. The milestone 8 decisions must be marked approved in
+Follow "Rules for every milestone" in docs/milestones.md. Build all of it ("Build the whole
+milestone" in the rules): no part is left for a later milestone. The milestone 8 decisions must be marked approved in
 docs/v1-checklist.md; if not, stop.
 
 Implement:
@@ -490,7 +497,8 @@ Done when:
 ```
 Milestone 9 of 12 for Pawprint Park v1: events and seasons.
 
-Follow "Rules for every milestone" in docs/milestones.md.
+Follow "Rules for every milestone" in docs/milestones.md. Build all of it ("Build the whole
+milestone" in the rules): no part is left for a later milestone.
 
 Implement PRD §13:
 - incidents wired to notifications and to the cause shown in the details panel;
@@ -521,7 +529,8 @@ Done when:
 ```
 Milestone 10 of 12 for Pawprint Park v1: drawing a big zoo.
 
-Follow "Rules for every milestone" in docs/milestones.md.
+Follow "Rules for every milestone" in docs/milestones.md. Build all of it ("Build the whole
+milestone" in the rules): no part is left for a later milestone.
 
 Implement PRD §17.1:
 - choosing what to draw is a pure, tested function of world state, camera and budget, with the priority order
@@ -555,7 +564,8 @@ Done when:
 ```
 Milestone 11 of 12 for Pawprint Park v1: Zoopedia, photo mode, audio, settings and languages.
 
-Follow "Rules for every milestone" in docs/milestones.md.
+Follow "Rules for every milestone" in docs/milestones.md. Build all of it ("Build the whole
+milestone" in the rules): no part is left for a later milestone.
 
 Implement:
 - PRD §14:
@@ -593,7 +603,8 @@ Done when:
 ```
 Milestone 12 of 12 for Pawprint Park v1: the wrap-up.
 
-Follow "Rules for every milestone" in docs/milestones.md.
+Follow "Rules for every milestone" in docs/milestones.md. Build all of it ("Build the whole
+milestone" in the rules): no part is left for a later milestone.
 
 1. Audit docs/v1-checklist.md against docs/PRD.md line by line. Implement anything missing and fix anything
    unproven.
