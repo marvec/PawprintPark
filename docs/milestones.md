@@ -15,6 +15,7 @@ below, and each ends by stopping so it can be reviewed before the next one start
 | 7 | **Mockup: people and buildings** (visitors, staff, facilities, landmarks, holidays) | review stop |
 | 7b | **Mockup follow-up: lean landmarks, footprints, lamps** (the M7 review notes and problems) | review stop |
 | 8 | Staff and visitors (PRD §9, §10, §11.9) | code |
+| 8b | Work areas, a price per stand type, attraction tickets (the rest of milestone 8) | code |
 | 9 | Events, seasons, weather, holidays (PRD §13) | code |
 | 10 | Drawing a big zoo (PRD §17.1) | code |
 | 11 | Zoopedia, photo mode, audio, settings, Czech (PRD §14, §16, §18, §19) | code + audio preview page |
@@ -444,6 +445,46 @@ Done when:
 - you have stopped.
 ```
 
+### Milestone 8b: Work areas, stand prices and attraction tickets
+
+The parts of PRD §9 and §11.2 that milestone 8 left out (its "Decisions to review", approved 2026-11-28), and the
+attraction tickets the M8 review found missing.
+
+```
+Milestone 8b of 12 for Pawprint Park v1: work areas, a price per stand type, attraction tickets.
+
+Follow "Rules for every milestone" in docs/milestones.md. The milestone 8 decisions must be marked approved in
+docs/v1-checklist.md; if not, stop.
+
+Implement:
+- Work areas (PRD §9, the approved M3 mockup's zones screen in src/mockups/ui/screens.js): named, coloured areas of
+  enclosures that several people share. Create, rename, recolour and delete an area; pick its enclosures; assign a
+  person to an area, to chosen enclosures (the M8 picker stays) or to the whole zoo. The area being edited is
+  outlined in the world, as in the mockup. An enclosure that is sold or joined leaves its areas; a person whose area
+  is deleted goes back to the whole zoo. Guards cover an area like any zone. Store only the decisions (the areas and
+  each person's area id); older saves load unchanged.
+- A price per stand type (PRD §11.2): one 5-step slider per stand type built in the zoo (drinks, coffee, ice cream,
+  hotdog, souvenirs, the restaurant), replacing M8's single stands slider, in the same Prices dialog with each one's
+  prediction. A save with the single slider gives every type its step.
+- Attraction tickets (PRD §11.2): the playground, the carousel and the show arena sell tickets at a fair price
+  with their own 5-step slider; the price changes how many ride and the fun they give, and the income goes to the
+  books under its own category (statistics and the month's ledger). Put the numbers in economy.js and economy.md.
+
+Done when:
+- core tests cover areas (sharing, editing, selling or joining an enclosure, deleting an area, guard coverage,
+  saves), the per-type stand prices (sales and happiness per type, the old save) and ticket income;
+- `bun test` passes and `bun run build` succeeds;
+- `bun run sim --v1` is rerun and its changes shown; pacing gaps are logged, not tuned (milestone 12 step 3);
+- screenshots in docs/game/m08b/ (`bun scripts/game-shots.js --set=m08b`) show the areas sheet with an area
+  outlined, the team with people in areas, the Prices dialog with the stand types and tickets, and the statistics
+  with ticket income;
+- the checklist lines for work areas, the stand prices and attraction tickets are ticked, the M8 decisions they
+  replace are marked "Done in M8b", and new choices are under "Decisions to review" (M8b);
+- CLAUDE.md, src/debug.js and the tests are updated in the same commit;
+- the work is committed and develop is fast-forwarded;
+- you have stopped.
+```
+
 ### Milestone 9: Events and seasons
 
 ```
@@ -563,8 +604,9 @@ Follow "Rules for every milestone" in docs/milestones.md.
    - dispose and context loss;
    - input parity across keyboard, mouse and touch.
    Fix everything the review confirms.
-3. Retune the economy until `bun run sim --v1` meets the docs/economy.md §7 targets, or log the remaining gaps.
-   Update economy.md to match.
+3. Rerun `bun run sim --v1` and log the gaps against the docs/economy.md §7 targets. Fix only what breaks the game
+   (a stall, a zoo that can't avoid going broke); pacing is tuned after v1 with real testers. Update economy.md to
+   match.
 4. Play the first hour through debug helpers: tutorial, first expansion, first staff hire, first event. Fix what
    breaks.
 5. Bring CLAUDE.md, PRD.md ("not built yet" notes) and the handbook lessons up to date.

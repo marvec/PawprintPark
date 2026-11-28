@@ -131,7 +131,8 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 |---|---|---|---|
 | [x] | Caretakers, janitors, guards and vets with their duties | 8 | `staff.test.js › staff work through the keeper’s chores` (caretakers; janitors repair fences and pick up litter; vets treat without a call-out fee); `› guards cover enclosures nearest their post`; `docs/game/m08/staff-team-desktop.jpg` |
 | [x] | Candidates have work quality, speed and wage; the hiring list refreshes weekly | 8 | `staff.test.js › hiring (PRD §9) › the list has candidates for every role, the same all week, and a new list the next week`; `› better and faster staff cost more…`; `docs/game/m08/staff-hire-desktop.jpg` |
-| [x] | Work zones: chosen enclosures, areas or the whole zoo | 8 | `staff.test.js › capacity, zones and shifts › a zone is chosen enclosures or the whole zoo; a caretaker works only inside it`; `docs/game/m08/zones-desktop.jpg`. Named areas shared by several people are left for later ("Decisions to review", M8) |
+| [x] | Work zones: chosen enclosures or the whole zoo | 8 | `staff.test.js › capacity, zones and shifts › a zone is chosen enclosures or the whole zoo; a caretaker works only inside it`; `docs/game/m08/zones-desktop.jpg`. Named areas shared by several people come in milestone 8b |
+| [ ] | Work areas: named, coloured groups of enclosures shared by several people | 8b | |
 | [x] | Capacity in work points per day; workload vs capacity per role with hiring hints | 8 | `staff.test.js › workload against capacity (PRD §9, §11.8)`; `gameUi.test.js › staff, visitors and buildings (milestone 8) › the statistics page shows each role’s workload…`; `docs/game/m08/stats-staff-desktop.jpg` |
 | [x] | Uncovered work is left for the keeper and shows as alerts | 8 | `staff.test.js › … › without staff the same zoo goes hungry: uncovered work is left for the keeper and shows as alerts`; `› a workload above capacity raises an alert with the hint` |
 | [x] | Night shifts need staff quarters | 8 | `staff.test.js › capacity, zones and shifts › night shifts need staff quarters, with a bed each`; the team tab says so (`gameUi.test.js › … › the staff sheet lists candidates…`) |
@@ -158,6 +159,8 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | Stars from level-ups, goals, first births, awards, inspections and the happy-zoo day bonus | 6 | `economy.test.js › XP and levels › XP fills levels…`, `› the keeper’s chores… (first birth)`; `economy.test.js › goals… › always 3 active goals…`, `› yearly awards…`; `economy.test.js › the clock’s work… › the happy-zoo star…`. Inspections come in M9 |
 | [x] | Stars exchange for coins at a fixed rate; never the other way | 6 | `economy.test.js › loans, the exchange and a broke zoo › stars exchange for 100 Z each; coins never buy stars`; `docs/game/m06/stars-desktop.jpg` |
 | [x] | 5-step price sliders with a live visitor prediction, by touch and arrow keys | 6 | `gameUi.test.js › economy and progression screens (milestone 6) › the price slider is a 0–4 range…`; `economy.test.js › visitors, prices and reputation › the 5-step slider predicts…`; `docs/game/m06/prices-desktop.jpg`. Stand prices come with the stands (M8) |
+| [ ] | A price slider per stand type | 8b | |
+| [ ] | Attraction tickets with their own price slider; ticket income in the books | 8b | |
 | [x] | The fair price rises with reputation and star animals; neglect lowers it | 6 | `economy.test.js › visitors, prices and reputation › visitors = 12 × Appeal^0.5… the fair fee rises with appeal and reputation`; see Decisions (M6) |
 | [x] | Reputation 0–100 as paw icons, from welfare, visitors, variety, cleanliness, deaths and inspections | 6 | `economy.test.js › visitors, prices and reputation › reputation heads for welfare, visitors, variety, cleanliness and inspections…`; `docs/game/m06/stats-reputation-desktop.jpg`; the HUD's paws |
 | [x] | Bank loan with monthly interest; the limit grows with zoo value | 6 | `economy.test.js › loans, the exchange and a broke zoo › the bank lends up to 5,000 + 20% of the zoo’s value…`; `economy.test.js › the books › loan interest is charged monthly…` |
@@ -695,6 +698,8 @@ The milestone 6 decisions below were approved on 2026-11-17.
 
 ### Milestone 8: staff and visitors
 
+The milestone 8 decisions below were approved on 2026-11-28.
+
 - **Work zones** (M8, PRD §9): each person works in chosen enclosures or the whole zoo, picked in a side sheet
   (Whole zoo, then a switch per enclosure). The M3 mockup's named, coloured zones shared by several people are left
   for later. Janitors clean the toilets and pick up litter zoo-wide; their zone limits fence repairs. A guard covers
@@ -804,6 +809,8 @@ The milestone 6 decisions below were approved on 2026-11-17.
   caretaker. Proposed change for milestone 12's tuning: more XP for the first goals (a flat bonus below level 15) or
   for the keeper's chores while the zoo is small, and a look at whether the 5-hour targets still fit a game where
   staff do the routine work; the coin side may close by itself once weather and events (M9) are in.
+  *Reviewed 2026-11-28:* a slower game is fine for v1. Pacing is tuned after the release, with real testers;
+  milestone 12 logs the gaps instead of retuning for them.
 - **Proposals in the M7 decisions** (the trophy shelf shows the 12 newest; one plaque per project on the
   conservation wall; the carousel and the landmarks' prices and levels): *Planned 2026-11-21:* milestone 8's prompt
   builds them as proposed, unless the M7 review changes them.
