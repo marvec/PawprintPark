@@ -541,6 +541,32 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     overlay.add(g);
   }
 
+  /**
+   * Outlines the work areas over their enclosures (the approved M3 zones screen): the one being edited stronger, the
+   * others faint. `list` is `{ id, color, enclosures }`; null clears them.
+   */
+  function setAreas(list, selected = null) {
+    clearPart('areas');
+    for (const k of Object.keys(anchors)) if (k.startsWith('area:')) delete anchors[k];
+    if (!list?.length) return;
+    const g = new THREE.Group();
+    for (const a of list) {
+      const on = a.id === selected;
+      if (selected != null && !on && !a.enclosures.length) continue;
+      for (const id of a.enclosures) {
+        const p = state.placements.find((q) => q.id === id);
+        if (!p) continue;
+        for (const q of partsOf(state, p)) {
+          const s = slab(footprintRect(q), new THREE.Color(a.color).getHex(), { height: on ? 1.4 : 0.8, opacity: on ? 0.6 : 0.25 });
+          g.add(s.group);
+          if (on && q === p) anchors[`area:${id}`] = s.top;
+        }
+      }
+    }
+    parts.areas = g;
+    overlay.add(g);
+  }
+
   // ---- Per frame ------------------------------------------------------------------------------------------------
 
   const frustum = new THREE.Frustum();
@@ -723,6 +749,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     setSelected,
     setJoinTarget,
     setPlots,
+    setAreas,
     anchorAt,
     /** Rebuilds everything for another quality tier. */
     setQuality(q) {

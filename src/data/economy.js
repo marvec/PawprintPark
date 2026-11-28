@@ -96,8 +96,21 @@ export const ECONOMY = {
     souvenir: { price: 8, chance: 0.2, need: 'fun', serves: 250, income: 'souvenirs' },
   },
   goods: 0.4,
-  /** Attractions: visitors a day each one entertains (free rides; their upkeep is the cost). */
-  attractions: { playground: 300, carousel: 300, 'show-arena': 800 },
+  /**
+   * Attractions (PRD §11.2, economy.md §2.4): visitors a day each one entertains (`serves`), the fair ticket `price`,
+   * and the `chance` a visitor rides at the fair price. The ticket slider's step changes how many ride (its
+   * `visitors`), and the fun they give follows the riders. Ticket income is its own category ("rides").
+   */
+  attractions: {
+    playground: { serves: 300, price: 2, chance: 0.4 },
+    carousel: { serves: 300, price: 3, chance: 0.35 },
+    'show-arena': { serves: 800, price: 6, chance: 0.3 },
+  },
+  /**
+   * Stand prices and ticket prices rise with reputation like the entrance fee (PRD §11.2): × (1 + priceReputation ×
+   * (reputation − 50) / 50).
+   */
+  priceReputation: 0.1,
   /** Visitors a day one toilet, one bench and one shady decoration (a tree, a bush) serve. */
   toiletServes: 300,
   benchServes: 40,

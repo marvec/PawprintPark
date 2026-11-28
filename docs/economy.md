@@ -79,12 +79,14 @@ The 5-step slider (PRD §11.2):
 "Pricey" earns about 10% more in tickets, but it brings fewer visitors to the stands and lowers happiness, so there
 is no single best setting. Cheap prices are a real tool for rebuilding reputation.
 
-### 2.4 Stands
+### 2.4 Stands and attraction tickets
 
 Fair prices are below. 40% of every sale is the cost of the goods (the "Stock for the stands" expense). One stand
-serves up to 250 visitors a day, a restaurant 500. All the stands share one price slider (PRD §11.2), next to the
-entrance fee's: its step multiplies the prices, scales how many buy like the fee's visitors column, and has half the
-fee's effect on visitor happiness.
+serves up to 250 visitors a day, a restaurant 500. **Since milestone 8b** each stand type has its own 5-step slider
+(PRD §11.2) in the Prices dialog, next to the entrance fee's: its step multiplies that type's price, scales how many
+buy like the fee's visitors column, and has half the fee's effect on visitor happiness, averaged over the stands built
+(a zoo with a very cheap hotdog stand and an expensive drinks stand gets (+5 − 15) / 2 / 2 = −2.5). Stand and ticket
+prices rise with reputation like the entrance fee: × (1 + 0.1 × (reputation − 50) / 50), so ±10% at 0 and 100.
 
 | Item | Fair price | Chance a visitor buys |
 |---|---|---|
@@ -94,6 +96,18 @@ fee's effect on visitor happiness.
 | Hotdog | 4 Z | 40% |
 | Souvenir | 8 Z | 20% |
 | Restaurant meal | 10 Z | 15% |
+
+**Attraction tickets** (milestone 8b): the playground, the carousel and the show arena sell tickets, each with its
+own slider. The step multiplies the ticket's price and scales how many ride, and the fun they give follows the riders
+(a very cheap ride gives 1.3× the fun of a fair one, an expensive one 0.65×), so a ride's price reaches happiness
+through the fun need rather than directly. Tickets have no goods; their income is its own category, "Attraction
+tickets" (`rides`).
+
+| Attraction | Fair ticket | Chance a visitor rides | Visitors a day it entertains |
+|---|---|---|---|
+| Playground | 2 Z | 40% | 300 |
+| Carousel | 3 Z | 35% | 300 |
+| Show arena | 6 Z | 30% | 800 |
 
 ### 2.5 Simulated income (full catalogue)
 
@@ -116,9 +130,10 @@ at a floor:
 | Drinks | drinks, coffee (250) | 40 | 20% |
 | Toilets | toilet (300, less when dirty) | 35 | 20% |
 | Rest and shade | bench (40), tree or bush (25) | 45 | 15% |
-| Fun | playground, carousel (300), show arena (800), souvenir shop (250) | 55 | 25% |
+| Fun | playground, carousel (300), show arena (800), souvenir shop (250); rides × their ticket step's visitors | 55 | 25% |
 
-Visitor happiness is the weighted average, plus the price steps (entrance, and half the stands'), less litter, plus
+Visitor happiness is the weighted average, plus the price steps (entrance, and half the stands', averaged over the
+stands built), less litter, plus
 landmarks (+1 each, at most +5) and decorations (+0.2 each, at most +3). It is 25% of the reputation target (§6).
 
 - **Litter:** 0.08 pieces per visitor; bins catch 85% where they serve the crowd (150 visitors a bin); a tenth blows
@@ -453,41 +468,41 @@ undone, then whoever the workload hints ask for, the best value candidate), buil
 attractions along the paths for yesterday's visitors once it has three enclosures, buys landmarks (cheapest first,
 with three months of costs put by) and spends the rest on habitat upgrades and conservation.
 
-**v1, the real core** (`bun run sim --v1`, seed 6, profile good; milestone 8, after the tuning in §8):
+**v1, the real core** (`bun run sim --v1`, seed 6, profile good; milestone 8b, with attraction tickets):
 
 | Time | Level | Enclosures | Species | Animals | Staff | Facilities | Coins | Stars | Rep | Target |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 10 min | 5 | 3 | 4 | 5 | 0 | 1 | 370 | 13 | 35 | L2, sheep healthy, goat bought ✓ |
 | 30 min | 5 | 4 | 5 | 7 | 1 | 1 | 648 | 12 | 45 | L4 ✓, 3–4 enclosures ✓, 6–8 animals ✓, first hire ✓ (21 min), first stand ~ (54 min) |
 | 1 h | 6 | 5 | 6 | 11 | 1 | 2 | 1.1k | 19 | 60 | L7 ~ (1.5 h), first baby ~ (1.2 h), first tier 3 ✗ (3.5 h) |
-| 5 h | 11 | 8 | 8 | 25 | 2 | 12 | 22k | 80 | 79 | L15 ✗ (8.7 h), ~8 enclosures ✓, 5–6 staff ✗ (2) |
-| 10 h | 15 | 10 | 10 | 26 | 4 | 15 | 37k | 184 | 79 | L20 ✗ (16.3 h), lions ✓ (tier 4), 3–4 biomes ✓ |
-| 30 h | 26 | 23 | 23 | 86 | 13 | 25 | 161k | 126 | 85 | L32 ~ (45.5 h), tier 5; elephants and polar bears later |
-| 80 h | 49 | 30 | 30 | 93 | 16 | 33 | 65k | 127 | 89 | L50 ✓ (81.9 h), every v1 species ✓ |
-| 100 h | 50 | 30 | 30 | 93 | 16 | 33 | 46k | 124 | 87 | L50 ✓, every species owned ✓ |
+| 5 h | 11 | 8 | 8 | 25 | 2 | 12 | 24k | 79 | 79 | L15 ✗ (8.7 h), ~8 enclosures ✓, 5–6 staff ✗ (2) |
+| 10 h | 15 | 9 | 9 | 24 | 4 | 15 | 36k | 101 | 83 | L20 ✗ (15.6 h), lions ✓ (tier 4), 3–4 biomes ✓ |
+| 30 h | 27 | 21 | 21 | 75 | 10 | 25 | 176k | 181 | 88 | L32 ~ (41.8 h), tier 5; elephants and polar bears later |
+| 80 h | 50 | 30 | 30 | 100 | 15 | 33 | 135k | 134 | 93 | L50 ✓ (74 h), every v1 species ✓ |
+| 100 h | 50 | 30 | 30 | 100 | 15 | 33 | 92k | 127 | 90 | L50 ✓, every species owned ✓ |
 
-- Income per month: 2.1k at 1 h, 9.6k at 5 h, 16k at 10 h, 33k at 30 h, 51k at 80 h (at 80 hours: tickets about half,
-  food and drinks 38%, souvenirs 10%). Running costs: 2.2k, 4.8k, 9.8k, 23k and 48k (with landmarks and
-  conservation). Visitors a day: 62, 136, 169, 332, 466; visitor happiness 100 once the stands are in.
-- No preventable deaths in 100 hours. The happy-zoo star came on 1,058 of the 2,116 happy days; 2,308 spare stars
-  were exchanged (milestone 6: 3,626); 247 goals were finished. XP by source: goals 216k, chores 87k, awards 17k.
-- The first landmark (the clock tower) at 21.6 hours, 7 by 80 hours; 131 conservation projects by 100 hours.
-- `--profile=careless` and `--profile=greedy` land within a level of the good player by 30 hours (levels 25 and 26,
-  25 and 22 enclosures): staff cover what the careless player skips.
+- Income per month: 2.1k at 1 h, 10k at 5 h, 17k at 10 h, 38k at 30 h, 66k at 80 h (at 80 hours: entrance tickets
+  40%, food and drinks 31%, attraction tickets 19%, souvenirs 9%). Spending: 2.2k, 4.8k, 23k, 48k and 49k (with
+  building, landmarks and conservation included). Visitors a day: 62, 137, 164, 323, 477; visitor happiness 100 once the stands are in.
+- No preventable deaths in 100 hours. 2,581 spare stars were exchanged by 100 hours (milestone 8: 2,308); 230 goals
+  were finished by 80 hours. XP by source by 80 hours: goals 192k, chores 68k, awards 13k.
+- The first landmark (the clock tower) at 22.1 hours, 7 by 80 hours; 233 conservation projects by 100 hours.
+- `--profile=careless` and `--profile=greedy` (every price pricey) land within a level of the good player by 30
+  hours (both level 26; 24 and 22 enclosures). The greedy zoo's visitors are 94% happy instead of 100%.
 
-**What milestone 8 changed** against milestone 6's run: stands and staff are in; goal XP, the visitor constant and the
-happy-zoo star are tuned (§8). Level 50 now comes at 82 hours (milestone 6: level 42 at 100 hours), level 32 at 46
-hours (50), every v1 species is owned by 80 hours (the giant panda was missing at 100), the first tier 3 species
-comes at 3.5 hours (4.9), and fewer spare stars are exchanged.
+**What milestone 8b changed** against milestone 8's run: attraction tickets are a new income (about a fifth of it late
+on), so level 50 comes at 74 hours (82), level 32 at 42 (46) and level 20 at 15.6 (16.3); the early game is
+unchanged, since the first attraction comes at level 6 and later. No economy number was tuned: the pacing waits for
+testers after v1 (milestone 12 logs the gaps).
 
-**The gaps left** (logged in `docs/v1-checklist.md` → Problems, for milestone 12's tuning):
+**The gaps left** (logged in `docs/v1-checklist.md` → Problems):
 
-1. **The early levels come late:** L15 at 8.7 hours (target 5), L20 at 16.3 (target 10), L7 at 1.5 hours (target
+1. **The early levels come late:** L15 at 8.7 hours (target 5), L20 at 15.6 (target 10), L7 at 1.5 hours (target
    1). Staff take over the chores that gave the keeper most of the early XP, and goals are few at first.
 2. **The first tier 3 species at 3.5 hours** (target 1 hour): coins are still short in the first hours, before the
    stands pay.
 3. **Few staff early** (2 at 5 hours, target 5–6): one caretaker covers a small zoo's work, so the hints don't ask
-   for more; by 30 hours there are 13.
+   for more; by 30 hours there are 10.
 
 The old simplified model's results (full catalogue, a perfect player), for comparison:
 
@@ -524,6 +539,10 @@ The old simplified model's results (full catalogue, a perfect player), for compa
    from 60 + 10 × level to 100 + 20 × level, the visitor constant from 12 to 14, and the happy-zoo star on every
    second happy day (`happyStarDays` 2). Tried and not taken: goal XP 120 + 25 × level (level 50 at 71 hours, too
    soon) and 150 + 20 × level (much the same as 100 + 20 × level).
+
+6. **Stand prices per type and attraction tickets** (milestone 8b). Not tuning: tickets add a fifth of the late
+   income, which brings level 50 forward from 82 to 74 hours; the early game doesn't move (§7). Left as it is; pacing
+   is tuned after v1 with testers.
 
 ## 9. Open items
 

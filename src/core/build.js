@@ -9,6 +9,7 @@ import { buildPathNetwork, canPlace } from './paths.js';
 import { buyablePlots, plotStarCost, unlockPlot } from './plots.js';
 import { newId } from './state.js';
 import { earn, spend } from './ledger.js';
+import { leaveZones } from './areas.js';
 import { biomeLevel, isUnlocked, pieceLevel } from './progression.js';
 
 /**
@@ -174,12 +175,8 @@ export function sellPlacement(state, map, id) {
   if (!info.ok) return info;
   state.placements = state.placements.filter((q) => q.id !== id);
   earn(state, 'refunds', info.refund);
-  // Staff zones forget a sold enclosure; night staff without a bed go back on days.
-  for (const m of state.staff ?? []) {
-    if (!m.zone) continue;
-    const zone = m.zone.filter((e) => e !== id);
-    m.zone = zone.length ? zone : null;
-  }
+  // Work areas and staff zones forget a sold enclosure; night staff without a bed go back on days.
+  leaveZones(state, [id]);
   const beds = state.placements.filter((q) => q.kind === 'quarters').length * ECONOMY.quartersBeds;
   for (const m of (state.staff ?? []).filter((x) => x.night).slice(beds)) m.night = false;
   return info;

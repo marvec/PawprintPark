@@ -5,14 +5,17 @@ import { describe, expect, test } from 'bun:test';
 import { createAnimal } from '../src/core/animals.js';
 import { checkPlace, isPiece, itemCost, piecePrice, placeItem, sellInfo, sellPlacement } from '../src/core/build.js';
 import { choresNear, doChore } from '../src/core/chores.js';
-import { reputationTarget, visitorHappiness } from '../src/core/economy.js';
+import { reputationTarget, setPrice, visitorHappiness } from '../src/core/economy.js';
 import { generateMap } from '../src/core/map.js';
 import { buildPathNetwork } from '../src/core/paths.js';
 import { unlocksAt } from '../src/core/progression.js';
 import { addEntrance, createSession } from '../src/core/session.js';
 import { hire, hiringList } from '../src/core/staff.js';
 import { createWorld, deserialize, serialize } from '../src/core/state.js';
-import { crowdOf, emotionFor, emotionMix, EMOTIONS, incidentChance, incidentsHour, needScores, sightsBonus, standPrice, visitorMood } from '../src/core/visitors.js';
+import {
+  ATTRACTION_KINDS, crowdOf, emotionFor, emotionMix, EMOTIONS, incidentChance, incidentsHour, needScores, priceFactor, salesPrediction, sightsBonus, STAND_KINDS,
+  standPrice, standsHappiness, standStep, ticketPrice, ticketStep, visitorMood,
+} from '../src/core/visitors.js';
 import { runHours } from '../src/core/zoo.js';
 import { DAYS_PER_YEAR, MINUTES_PER_DAY } from '../src/core/time.js';
 import { ECONOMY } from '../src/data/economy.js';
@@ -87,12 +90,108 @@ describe('the crowd (PRD §10.1)', () => {
     const dear = zoo(8).s;
     build(cheap, 'drinks');
     build(dear, 'drinks');
-    cheap.prices.stands = 0;
-    dear.prices.stands = 4;
+    setPrice(cheap, 0, 'stands', 'drinks');
+    setPrice(dear, 4, 'stands', 'drinks');
     runHours(cheap, 24 * 2);
     runHours(dear, 24 * 2);
     expect(crowdOf(cheap).sales.drinks).toBeGreaterThan(crowdOf(dear).sales.drinks);
     expect(visitorHappiness(cheap)).toBeGreaterThan(visitorHappiness(dear));
+  });
+});
+
+describe('a price per stand type and attraction tickets (PRD §11.2, milestone 8b)', () => {
+  test('each stand type has its own step: its sales and its share of the happiness follow it', () => {
+    const fair = zoo(8).s;
+    const mixed = zoo(8).s;
+    for (const s of [fair, mixed]) for (const id of ['drinks', 'hotdog']) build(s, id);
+    expect(setPrice(mixed, 0, 'stands', 'hotdog').ok).toBe(true);
+    expect(setPrice(mixed, 4, 'stands', 'drinks').ok).toBe(true);
+    expect(standStep(mixed, 'hotdog')).toBe(0);
+    expect(standStep(mixed, 'coffee')).toBe(ECONOMY.fairStep);
+    runHours(fair, 24 * 2);
+    runHours(mixed, 24 * 2);
+    expect(crowdOf(mixed).sales.hotdog).toBeGreaterThan(crowdOf(fair).sales.hotdog);
+    expect(crowdOf(mixed).sales.drinks).toBeLessThan(crowdOf(fair).sales.drinks);
+    // Half of each step's effect, averaged over the stands built: (+5 − 15) / 2 / 2.
+    const h = ECONOMY.priceSteps.map((x) => x.happiness);
+    expect(standsHappiness(mixed)).toBeCloseTo((h[0] + h[4]) / 2 / 2);
+    expect(standsHappiness(fair)).toBe(0);
+    expect(standsHappiness(createWorld({ seed: 6 }))).toBe(0);
+  });
+
+  test('setting a price checks its kind; only the entrance fee counts as the fee being set', () => {
+    const { s } = zoo();
+    expect(setPrice(s, 1, 'stands', 'carousel').ok).toBe(false);
+    expect(setPrice(s, 1, 'tickets', 'hotdog').ok).toBe(false);
+    expect(setPrice(s, 1, 'stands').ok).toBe(false);
+    expect(setPrice(s, 9, 'stands', 'hotdog').ok).toBe(false);
+    expect(setPrice(s, 3, 'tickets', 'carousel').ok).toBe(true);
+    expect(ticketStep(s, 'carousel')).toBe(3);
+    expect(s.flags.feeSet).toBeUndefined();
+    expect(setPrice(s, 1).ok).toBe(true);
+    expect(s.flags.feeSet).toBe(true);
+    expect(s.prices.entrance).toBe(1);
+    expect(s.prices.tickets.carousel).toBe(3);
+  });
+
+  test('a save with one stands step gives every type that step; tickets start fair; the steps round-trip', () => {
+    const { s } = zoo();
+    const old = JSON.parse(serialize(s));
+    old.version = 4;
+    old.prices = { entrance: 1, stands: 3 };
+    const back = deserialize(JSON.stringify(old));
+    for (const k of STAND_KINDS) expect(back.prices.stands[k]).toBe(3);
+    for (const k of ATTRACTION_KINDS) expect(back.prices.tickets[k]).toBe(ECONOMY.fairStep);
+    expect(back.prices.entrance).toBe(1);
+    setPrice(back, 0, 'stands', 'coffee');
+    setPrice(back, 4, 'tickets', 'show-arena');
+    const again = deserialize(serialize(back));
+    expect(again.prices).toEqual(back.prices);
+    expect(again.prices.stands.coffee).toBe(0);
+    expect(again.prices.stands.hotdog).toBe(3);
+  });
+
+  test('attractions sell tickets: income under its own category, riders and fun follow the price', () => {
+    expect(ticketPrice('playground')).toBe(ECONOMY.attractions.playground.price);
+    expect(ticketPrice('show-arena', 4)).toBe(Math.round(ECONOMY.attractions['show-arena'].price * 1.6));
+    expect(ticketPrice('playground', 0)).toBe(1);
+    // Reputation raises the fair prices a little, like the entrance fee's.
+    expect(priceFactor(100)).toBeCloseTo(1 + ECONOMY.priceReputation);
+    expect(standPrice('restaurant', 2, 100)).toBe(Math.round(10 * (1 + ECONOMY.priceReputation)));
+    const cheap = zoo(8).s;
+    const dear = zoo(8).s;
+    for (const s of [cheap, dear]) build(s, 'playground');
+    setPrice(cheap, 0, 'tickets', 'playground');
+    setPrice(dear, 4, 'tickets', 'playground');
+    expect(needScores(cheap, 400).fun).toBeGreaterThan(needScores(dear, 400).fun);
+    runHours(cheap, 24 * 3);
+    runHours(dear, 24 * 3);
+    for (const s of [cheap, dear]) {
+      expect(s.ledger.month.income.rides).toBeGreaterThan(0);
+      expect(s.ledger.month.expenses.goods ?? 0).toBe(0);
+    }
+    expect(crowdOf(cheap).sales.playground).toBeGreaterThan(crowdOf(dear).sales.playground);
+    // Income is riders × the ticket's price (which moves a little with reputation).
+    const riders = crowdOf(dear).sales.playground;
+    expect(dear.ledger.month.income.rides).toBeGreaterThanOrEqual(riders * ticketPrice('playground', 4, 0));
+    expect(dear.ledger.month.income.rides).toBeLessThanOrEqual(riders * ticketPrice('playground', 4, 100));
+  });
+
+  test('each slider predicts the price and how many buy or ride a day at every step', () => {
+    const { s } = zoo();
+    build(s, 'hotdog');
+    build(s, 'carousel');
+    const stands = salesPrediction(s, 'stands', 'hotdog', 400);
+    expect(stands.map((x) => x.price)).toEqual([0, 1, 2, 3, 4].map((i) => standPrice('hotdog', i, s.reputation)));
+    expect(stands[2].change).toBe(0);
+    expect(stands[0].perDay).toBeGreaterThan(stands[4].perDay);
+    expect(stands[4].change).toBeLessThan(0);
+    expect(stands[4].happiness).toBe(ECONOMY.priceSteps[4].happiness / 2);
+    const rides = salesPrediction(s, 'tickets', 'carousel', 400);
+    expect(rides[0].perDay).toBeGreaterThan(rides[4].perDay);
+    expect(rides.every((x) => x.happiness === 0)).toBe(true);
+    // At most what the stands there serve.
+    expect(salesPrediction(s, 'stands', 'hotdog', 100000)[0].perDay).toBe(ECONOMY.stands.hotdog.serves);
   });
 });
 

@@ -131,8 +131,8 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 |---|---|---|---|
 | [x] | Caretakers, janitors, guards and vets with their duties | 8 | `staff.test.js › staff work through the keeper’s chores` (caretakers; janitors repair fences and pick up litter; vets treat without a call-out fee); `› guards cover enclosures nearest their post`; `docs/game/m08/staff-team-desktop.jpg` |
 | [x] | Candidates have work quality, speed and wage; the hiring list refreshes weekly | 8 | `staff.test.js › hiring (PRD §9) › the list has candidates for every role, the same all week, and a new list the next week`; `› better and faster staff cost more…`; `docs/game/m08/staff-hire-desktop.jpg` |
-| [x] | Work zones: chosen enclosures or the whole zoo | 8 | `staff.test.js › capacity, zones and shifts › a zone is chosen enclosures or the whole zoo; a caretaker works only inside it`; `docs/game/m08/zones-desktop.jpg`. Named areas shared by several people come in milestone 8b |
-| [ ] | Work areas: named, coloured groups of enclosures shared by several people | 8b | |
+| [x] | Work zones: chosen enclosures or the whole zoo (areas: the next line) | 8 | `staff.test.js › capacity, zones and shifts › a zone is chosen enclosures or the whole zoo; a caretaker works only inside it`; `docs/game/m08/zones-desktop.jpg`. Named areas shared by several people come in milestone 8b |
+| [x] | Work areas: named, coloured groups of enclosures shared by several people | 8b | `areas.test.js` (editing areas, several people sharing one, an area or picked enclosures or the whole zoo, deleting an area, guards, sold and joined enclosures, saves and older saves); `gameUi.test.js › staff, visitors and buildings (milestone 8) › work areas: the sheet lists every area…`; `docs/game/m08b/areas-desktop.jpg` (an area outlined), `areas-second-*`, `team-*`, `zone-area-*`; `__pawprint.area(name, enclosures, { staff })`, `.open('areas', id)` |
 | [x] | Capacity in work points per day; workload vs capacity per role with hiring hints | 8 | `staff.test.js › workload against capacity (PRD §9, §11.8)`; `gameUi.test.js › staff, visitors and buildings (milestone 8) › the statistics page shows each role’s workload…`; `docs/game/m08/stats-staff-desktop.jpg` |
 | [x] | Uncovered work is left for the keeper and shows as alerts | 8 | `staff.test.js › … › without staff the same zoo goes hungry: uncovered work is left for the keeper and shows as alerts`; `› a workload above capacity raises an alert with the hint` |
 | [x] | Night shifts need staff quarters | 8 | `staff.test.js › capacity, zones and shifts › night shifts need staff quarters, with a bed each`; the team tab says so (`gameUi.test.js › … › the staff sheet lists candidates…`) |
@@ -159,8 +159,8 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | Stars from level-ups, goals, first births, awards, inspections and the happy-zoo day bonus | 6 | `economy.test.js › XP and levels › XP fills levels…`, `› the keeper’s chores… (first birth)`; `economy.test.js › goals… › always 3 active goals…`, `› yearly awards…`; `economy.test.js › the clock’s work… › the happy-zoo star…`. Inspections come in M9 |
 | [x] | Stars exchange for coins at a fixed rate; never the other way | 6 | `economy.test.js › loans, the exchange and a broke zoo › stars exchange for 100 Z each; coins never buy stars`; `docs/game/m06/stars-desktop.jpg` |
 | [x] | 5-step price sliders with a live visitor prediction, by touch and arrow keys | 6 | `gameUi.test.js › economy and progression screens (milestone 6) › the price slider is a 0–4 range…`; `economy.test.js › visitors, prices and reputation › the 5-step slider predicts…`; `docs/game/m06/prices-desktop.jpg`. Stand prices come with the stands (M8) |
-| [ ] | A price slider per stand type | 8b | |
-| [ ] | Attraction tickets with their own price slider; ticket income in the books | 8b | |
+| [x] | A price slider per stand type | 8b | `visitors.test.js › a price per stand type and attraction tickets (PRD §11.2, milestone 8b) › each stand type has its own step…`, `› a save with one stands step gives every type that step…`, `› each slider predicts…`; `gameUi.test.js › … › the statistics page shows each role’s workload…` (a slider per stand type built); `docs/game/m08b/prices-stands-*.jpg`; `__pawprint.price('stands', step, kind)` |
+| [x] | Attraction tickets with their own price slider; ticket income in the books | 8b | `visitors.test.js › … › attractions sell tickets: income under its own category, riders and fun follow the price`; `docs/game/m08b/prices-rides-*.jpg`, `stats-money-*.jpg` (Attraction tickets in the month's income); `__pawprint.price('tickets', step, kind)` |
 | [x] | The fair price rises with reputation and star animals; neglect lowers it | 6 | `economy.test.js › visitors, prices and reputation › visitors = 12 × Appeal^0.5… the fair fee rises with appeal and reputation`; see Decisions (M6) |
 | [x] | Reputation 0–100 as paw icons, from welfare, visitors, variety, cleanliness, deaths and inspections | 6 | `economy.test.js › visitors, prices and reputation › reputation heads for welfare, visitors, variety, cleanliness and inspections…`; `docs/game/m06/stats-reputation-desktop.jpg`; the HUD's paws |
 | [x] | Bank loan with monthly interest; the limit grows with zoo value | 6 | `economy.test.js › loans, the exchange and a broke zoo › the bank lends up to 5,000 + 20% of the zoo’s value…`; `economy.test.js › the books › loan interest is charged monthly…` |
@@ -704,6 +704,7 @@ The milestone 8 decisions below were approved on 2026-11-28.
   (Whole zoo, then a switch per enclosure). The M3 mockup's named, coloured zones shared by several people are left
   for later. Janitors clean the toilets and pick up litter zoo-wide; their zone limits fence repairs. A guard covers
   the enclosures nearest the first one in their zone (or the gate), as many as their capacity.
+  *Done in M8b:* named, coloured work areas shared by several people (see M8b).
 - **Shifts** (M8): day 6:00–18:00, night 18:00–6:00. Each staff quarters has 6 beds for night staff; selling the
   quarters puts the extra night staff back on days.
 - **Candidates** (M8, economy.md §3.3): 3 per role a week from the seed and the week, quality 1–5 (25%, 30%, 25%,
@@ -726,6 +727,7 @@ The milestone 8 decisions below were approved on 2026-11-28.
 - **Stands** (M8, economy.md §2.4): one price slider for all the stands, next to the entrance fee's (PRD §11.2 asks
   for one per stand type; one is simpler and the M3 mockup has a single Prices dialog). Its step changes how many
   buy and half its happiness effect. 40% of each sale is the goods (a new expense, "Stock for the stands").
+  *Done in M8b:* a slider per stand type, and attraction tickets (see M8b).
 - **Litter and toilets** (M8): 0.08 pieces per visitor, 85% caught where bins serve the crowd (150 visitors a bin);
   a tenth of the litter blows away each night. Litter lowers visitor happiness and the zoo's cleanliness. Toilets
   lose 12 points of cleanliness per 100 visits per toilet.
@@ -745,6 +747,34 @@ The milestone 8 decisions below were approved on 2026-11-28.
 - **Tuning** (M8, the M6 Problem "Pacing gaps"): goal XP 100 + 20 × level (was 60 + 10 × level), the visitor
   constant 14 (was 12), the happy-zoo star on every second happy day (was every one). economy.md §7 has the run and
   §8 the variants tried.
+
+### Milestone 8b: work areas, stand prices and attraction tickets
+
+- **Work areas** (M8b, PRD §9, the approved M3 zones screen): up to 8 areas, one per colour (the mockup's orange,
+  blue and purple first), each with a name of up to 24 characters. An enclosure may be in several areas. A person
+  works in one area, in enclosures picked just for them (M8's picker, now under "Or on their own"), or in the whole
+  zoo; choosing one drops the others. An area with no enclosures works like the whole zoo, and its sheet says so.
+  The sheet is titled "Work areas" (the mockup said "Work zones", which the person's own sheet keeps). It opens over
+  the overview, centred on the area being edited (shifted up on phones, where the sheet covers the lower half), with
+  that area tinted strongly and the others faintly; Done or Back returns to the close-up view if that's where it
+  started. Enclosures are tapped on the map or switched in the sheet's list (keyboard). Deleting an area is at once,
+  without a confirmation, and a toast says its people now work in the whole zoo.
+- **Enclosures that go** (M8b): a sold enclosure leaves every area and everyone's picked enclosures; an enclosure
+  joined into another leaves its areas, and the joined enclosure stays in the head's. A split doesn't put the parts
+  back into areas.
+- **A price per stand type** (M8b, PRD §11.2): the Prices dialog has three tabs, Entrance, Stands and Rides, each
+  with a slider per kind built (none built: a hint to build them). Each slider shows the price, about how many buy a
+  day and the change against today's step, and for stands the happiness it makes. The stands' effect on happiness is
+  half the step's, averaged over the stands built. A version-4 save's one stands step goes to every type.
+- **Fair prices follow reputation** (M8b, PRD §11.2 "the fair price rises with reputation"): stand and ticket prices
+  are × (1 + 0.1 × (reputation − 50) / 50), ±10% like the entrance fee. Star animals raise only the entrance fee
+  (through appeal).
+- **Attraction tickets** (M8b, economy.md §2.4): fair tickets 2 Z (playground), 3 Z (carousel) and 6 Z (show arena);
+  40%, 35% and 30% of visitors ride at the fair price, up to what each one entertains a day. The step changes how
+  many ride and, with them, the fun the ride gives (its effect on happiness goes through the fun need, not directly).
+  Tickets have no goods. Their income is its own category, "Attraction tickets" (`rides`).
+- **The simulation** (M8b): the greedy profile sets every stand type and ride to its price step too. Tickets bring
+  level 50 forward from 82 to 74 hours; nothing was tuned (economy.md §7, §8).
 
 ## Problems
 

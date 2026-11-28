@@ -245,7 +245,7 @@ function buildFacilities() {
     ['coffee', 1],
     ['hotdog', Math.ceil(visitors / ECONOMY.stands.hotdog.serves)],
     ['ice-cream', 1],
-    ['playground', Math.ceil(visitors / ECONOMY.attractions.playground)],
+    ['playground', Math.ceil(visitors / ECONOMY.attractions.playground.serves)],
     ['souvenir', 1],
     ['carousel', visitors > 200 ? 1 : 0],
     ['restaurant', visitors > 150 ? Math.ceil(visitors / ECONOMY.stands.restaurant.serves) : 0],
@@ -580,6 +580,9 @@ function tutorial() {
   for (const l of marketOf(state).listings.filter((x) => x.species === 'domestic-goat')) events(buyListing(state, l.id, empty.id).events ?? []);
   // A ram for the ewe, so the sheep can breed too.
   setPrice(state, profile.price);
+  // The profile's price step goes for every stand type and ride too (greedy: all pricey).
+  for (const kind of Object.keys(ECONOMY.stands)) setPrice(state, profile.price, 'stands', kind);
+  for (const kind of Object.keys(ECONOMY.attractions)) setPrice(state, profile.price, 'tickets', kind);
   events(runHourEvents([]));
 }
 const runHourEvents = (list) => list;

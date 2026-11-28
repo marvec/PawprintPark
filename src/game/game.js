@@ -46,11 +46,12 @@ import { num, placeName } from '../ui/widgets.js';
 import { BUILD_DIST, createCameraRig, NEAR_DIST, OVERVIEW_VIEW } from './camera.js';
 import { createSaves, download, pickFile } from './saves.js';
 import {
-  goalsSheet, levelUpDialog, marketDialog, moveDialog, partDialog, pricesDialog, ribbonDialog, starsDialog, statsScreen, tipCard,
+  goalsSheet, levelUpDialog, marketDialog, moveDialog, partDialog, PRICES_TABS, pricesDialog, ribbonDialog, starsDialog, statsScreen, tipCard,
   tutorialPanel,
 } from '../ui/economy.js';
-import { conservationModel, goalsModel, listingModel, marketModel, moveModel, partModel, piecesModel, pricesModel, recordsModel, staffModel, statsModel, zonesModel } from '../ui/model.js';
-import { staffScreen, zonesSheet } from '../ui/staff.js';
+import { areasModel, conservationModel, goalsModel, listingModel, marketModel, moveModel, partModel, piecesModel, pricesModel, recordsModel, staffModel, statsModel, zonesModel } from '../ui/model.js';
+import { areasSheet, staffScreen, zonesSheet } from '../ui/staff.js';
+import { AREA_COLORS } from '../core/areas.js';
 import { pendingTip, tutorialActive, tutorialStep, tutorialTarget } from '../core/goals.js';
 import { isBuilt, speciesLevel } from '../core/progression.js';
 import { SPECIES } from '../data/species.js';
@@ -145,10 +146,18 @@ export function createGame(env) {
     /** Stars to exchange in "Get stars", and the fee step on the slider before Set. */
     exchange: 5,
     feeStep: 2,
-    standStep: 2,
+    /** The Prices dialog's tab, and the stand and ticket steps on its sliders before Set. */
+    pricesTab: 'entrance',
+    priceDraft: { stands: {}, tickets: {} },
     /** The staff sheet's tab, and the person whose work zone is being picked. */
     staffTab: 'hire',
     zoneFor: null,
+    /** The work area being edited, whether the view was close up before the areas sheet, and what it outlines. */
+    areaEdit: null,
+    areasFromNear: false,
+    areasKey: '',
+    /** The screen the UI layer last drew (a sheet drawn again for it keeps its scroll). */
+    renderedScreen: '',
     /** Level-ups waiting for their card, the one shown, and a new biome's ribbon. */
     levelQueue: [],
     levelUp: null,
@@ -250,6 +259,7 @@ export function createGame(env) {
 
   function show(screen) {
     if (screen === 'hud' && g.screen === 'name' && g.firstZoo) return;
+    if (g.screen === 'areas' && screen !== 'areas') leaveAreas();
     g.screen = screen;
     if (screen === 'slots') {
       g.slotConfirm = null;
@@ -269,6 +279,7 @@ export function createGame(env) {
     if (g.screen === 'part') return show(g.back === 'shop' ? 'shop' : g.animal != null && session.state.animals.some((a) => a.id === g.animal) ? 'animal' : 'hud');
     if (g.screen === 'prices') return show(g.back === 'stats' ? 'stats' : 'hud');
     if (g.screen === 'zones') return actions['zone-done']();
+    if (g.screen === 'areas') return actions['areas-done']();
     if (g.screen === 'levelup') return actions['levelup-ok']();
     if (g.screen === 'ribbon') return actions['ribbon-cut'](g.ribbon?.biome);
     if (g.screen === 'tip') return actions['tip-ok']();
@@ -501,6 +512,53 @@ export function createGame(env) {
     render();
   }
 
+  // ---- Work areas (PRD §9): the sheet over the overview, the area being edited outlined in the world --------------
+
+  /** Outlines the areas in the world when they or the one being edited change. */
+  function syncAreas() {
+    const on = g.screen === 'areas';
+    const list = on ? session.state.areas.map((a) => ({ id: a.id, color: AREA_COLORS[a.color], enclosures: [...a.enclosures] })) : null;
+    const key = on ? JSON.stringify([list, g.areaEdit]) : '';
+    if (key === g.areasKey) return;
+    g.areasKey = key;
+    view.setAreas(list, g.areaEdit);
+  }
+
+  function leaveAreas() {
+    g.areasKey = '';
+    view.setAreas(null);
+    if (g.areasFromNear && cam.overview) cam.followKeeper(NEAR_DIST);
+    g.areasFromNear = false;
+  }
+
+  /**
+   * Looks at an area's enclosures from above, far enough to see them all. On phones the sheet covers the lower part
+   * of the screen, so the view shifts to show them above it.
+   */
+  function focusArea() {
+    const a = editedArea();
+    const list = (a?.enclosures ?? []).map((id) => session.state.placements.find((p) => p.id === id)).filter(Boolean).flatMap((p) => partsOf(session.state, p));
+    if (!list.length) return;
+    const r = list.map(footprintRect).reduce((m, q) => ({ x0: Math.min(m.x0, q.x0), z0: Math.min(m.z0, q.z0), x1: Math.max(m.x1, q.x1), z1: Math.max(m.z1, q.z1) }));
+    const dist = THREE.MathUtils.clamp(Math.max(r.x1 - r.x0, r.z1 - r.z0) * TILE * 2.4, 130, OVERVIEW_VIEW + 60);
+    const phone = g.layout === 'phone' || g.layout === 'phone-land';
+    const shift = phone ? dist * 0.28 : 0;
+    const yaw = cam.rig.yaw;
+    cam.focus(((r.x0 + r.x1) / 2) * TILE + Math.sin(yaw) * shift, ((r.z0 + r.z1) / 2) * TILE + Math.cos(yaw) * shift, dist);
+  }
+
+  /** The area being edited: the one picked, or the first. */
+  const editedArea = () => session.state.areas.find((a) => a.id === g.areaEdit) ?? session.state.areas[0] ?? null;
+
+  /** A name for a new area: "Area 1", "Area 2"… the first one not taken. */
+  function newAreaName() {
+    const names = new Set(session.state.areas.map((a) => a.name));
+    for (let n = 1; ; n++) {
+      const name = strings.t('area.default', { n });
+      if (!names.has(name)) return name;
+    }
+  }
+
   // ---- Actions from buttons ---------------------------------------------------------------------------------------
 
   const actions = {
@@ -560,6 +618,62 @@ export function createGame(env) {
       render();
     },
     'zone-done': () => {
+      g.staffTab = 'team';
+      show('staff');
+    },
+    /** In someone's zone sheet: work in this area (again: back to the whole zoo). */
+    'zone-area': (arg) => {
+      const m = session.state.staff.find((x) => x.id === g.zoneFor);
+      if (!m) return;
+      const id = Number(arg);
+      session.setArea(m.id, m.area === id ? null : id);
+      render();
+    },
+    areas: () => {
+      g.areaEdit = editedArea()?.id ?? null;
+      g.areasFromNear = !cam.overview;
+      if (!cam.overview) cam.setDist(OVERVIEW_VIEW);
+      setMode('play');
+      show('areas');
+      focusArea();
+    },
+    'area-pick': (arg) => {
+      g.areaEdit = Number(arg);
+      render();
+      focusArea();
+    },
+    'area-new': () => {
+      const r = session.createArea({ name: newAreaName() });
+      if (r.ok) g.areaEdit = r.area.id;
+      render();
+      /** @type {HTMLInputElement | null} */ (ui.querySelector('#area-name'))?.select();
+    },
+    'area-color': (arg) => {
+      const a = editedArea();
+      if (a) session.setAreaColor(a.id, Number(arg));
+      render();
+    },
+    'area-staff': (arg) => {
+      const a = editedArea();
+      const m = session.state.staff.find((x) => x.id === Number(arg));
+      if (!a || !m) return;
+      session.setArea(m.id, m.area === a.id ? null : a.id);
+      render();
+    },
+    'area-enclosure': (arg) => {
+      const a = editedArea();
+      if (a) session.toggleAreaEnclosure(a.id, Number(arg));
+      render();
+    },
+    'area-delete': (arg) => {
+      const a = session.state.areas.find((x) => x.id === Number(arg));
+      if (!a) return;
+      const r = session.deleteArea(a.id);
+      if (r.ok) flash(strings.t('toast.areaDeleted', { name: a.name, count: r.moved.length }), 'map');
+      g.areaEdit = editedArea()?.id ?? null;
+      render();
+    },
+    'areas-done': () => {
       g.staffTab = 'team';
       show('staff');
     },
@@ -662,14 +776,19 @@ export function createGame(env) {
       g.goalsTab = tab;
       render();
     },
-    prices: () => {
+    prices: (tab) => {
       g.feeStep = session.state.prices.entrance;
-      g.standStep = session.state.prices.stands ?? ECONOMY.fairStep;
+      g.priceDraft = { stands: { ...session.state.prices.stands }, tickets: { ...session.state.prices.tickets } };
+      g.pricesTab = PRICES_TABS.includes(tab) ? tab : 'entrance';
       g.back = g.screen;
       show('prices');
     },
+    'prices-tab': (tab) => {
+      g.pricesTab = tab;
+      render();
+    },
     'set-price': () => {
-      session.setPrice(g.standStep, 'stands');
+      for (const which of ['stands', 'tickets']) for (const [kind, step] of Object.entries(g.priceDraft[which])) session.setPrice(step, which, kind);
       const r = session.setPrice(g.feeStep);
       if (r.ok) flash(strings.t('toast.priceSet', { fee: num(ctx(), r.fee) }), 'ticket');
       onEvents(r.events ?? []);
@@ -1070,14 +1189,21 @@ export function createGame(env) {
       show(to);
     }
   });
+  ui.addEventListener('change', (e) => {
+    if (/** @type {HTMLElement} */ (e.target).id === 'area-name') render();
+  });
   ui.addEventListener('input', (e) => {
-    const sliderId = /** @type {HTMLElement} */ (e.target).id;
-    if (sliderId === 'fee-step' || sliderId === 'stand-step') {
-      g[sliderId === 'fee-step' ? 'feeStep' : 'standStep'] = Number(/** @type {HTMLInputElement} */ (e.target).value);
+    const el = /** @type {HTMLInputElement} */ (e.target);
+    const sliderId = el.id;
+    if (sliderId === 'fee-step' || el.dataset?.price) {
+      if (sliderId === 'fee-step') g.feeStep = Number(el.value);
+      else g.priceDraft[el.dataset.price][el.dataset.kind] = Number(el.value);
       render();
       /** @type {HTMLElement | null} */ (ui.querySelector(`#${sliderId}`))?.focus();
       return;
     }
+    // An area's name changes as it's typed; the list catches up when the field is left (an empty name is ignored).
+    if (el.id === 'area-name' && g.areaEdit != null) session.renameArea(g.areaEdit, el.value);
     if (/** @type {HTMLElement} */ (e.target).id === 'animal-name' && g.naming) g.naming.value = /** @type {HTMLInputElement} */ (e.target).value;
     if (/** @type {HTMLElement} */ (e.target).id === 'zoo-name') {
       g.name = /** @type {HTMLInputElement} */ (e.target).value;
@@ -1224,7 +1350,7 @@ export function createGame(env) {
       layer = statsScreen(c, statsModel(st), g.statsTab);
     } else if (g.screen === 'prices') {
       hud = renderHud(c, { parts: 'top', ...hudOpts });
-      layer = pricesDialog(c, pricesModel(st), g.feeStep, g.standStep);
+      layer = pricesDialog(c, pricesModel(st), g.feeStep, g.priceDraft, g.pricesTab);
     } else if (g.screen === 'staff') {
       hud = renderHud(c, { parts: 'top', ...hudOpts });
       layer = staffScreen(c, staffModel(st), g.staffTab);
@@ -1232,6 +1358,11 @@ export function createGame(env) {
       hud = renderHud(c, { parts: 'top', ...hudOpts });
       const z = zonesModel(st, g.zoneFor);
       layer = z ? zonesSheet(c, z) : '';
+    } else if (g.screen === 'areas') {
+      hud = renderHud(c, { parts: 'top', ...hudOpts });
+      const m = areasModel(st, g.areaEdit);
+      g.areaEdit = m.selected?.id ?? null;
+      layer = areasSheet(c, m);
     }
     else if (['alerts', 'animal', 'enclosure', 'travel', 'goals'].includes(g.screen)) {
       // Side panels keep the world and its HUD in view (bottom sheets on phones).
@@ -1264,8 +1395,13 @@ export function createGame(env) {
     } else if (g.screen === 'name') layer = nameScreen(c, { value: g.name, max: NAME_MAX, first: g.firstZoo });
     if (g.toast && performance.now() < g.toastUntil) layer += toast(c, g.toast.text, g.toast.icon);
     const hudCls = hud ? (building ? 'top' : g.screen === 'hud' || g.screen === 'tip' ? 'full' : 'top') : 'none';
+    // A sheet rendered again for the same screen keeps its scroll (switching things in a long list).
+    const scrolled = g.screen === g.renderedScreen ? ui.querySelector('.layer .sheet-body')?.scrollTop ?? 0 : 0;
     ui.innerHTML = `<div class="hud ${hudCls}">${hud}</div><div class="layer screen-${g.screen} mode-${g.mode}">${layer}</div>`;
     for (const el of [stage, ui]) el.scrollTop = el.scrollLeft = 0;
+    if (scrolled) ui.querySelector('.layer .sheet-body')?.scrollTo(0, scrolled);
+    g.renderedScreen = g.screen;
+    syncAreas();
     // The tutorial's button steps light up the dock button to press (the shop for the goat, statistics for the fee).
     const tt = tutorialActive(st) ? tutorialTarget(st) : null;
     if (tt?.kind === 'button') ui.querySelector(`.dock-btn[data-go="${tt.id}"]`)?.classList.add('tutorial-target');
@@ -1360,7 +1496,10 @@ export function createGame(env) {
     if (!session || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (typing(e)) {
-      if (k === 'enter') actions[g.screen === 'animal-name' ? 'animal-name-save' : 'new-zoo']();
+      if (k === 'enter' && g.screen === 'areas') {
+        /** @type {HTMLElement} */ (e.target).blur();
+        render();
+      } else if (k === 'enter') actions[g.screen === 'animal-name' ? 'animal-name-save' : 'new-zoo']();
       else if (k === 'escape') close();
       return;
     }
@@ -1389,6 +1528,7 @@ export function createGame(env) {
       else if (g.screen === 'ribbon') actions['ribbon-cut'](g.ribbon?.biome);
       else if (g.screen === 'tip') actions['tip-ok']();
       else if (g.screen === 'zones') actions['zone-done']();
+      else if (g.screen === 'areas') actions['areas-done']();
       else if (dialog) return;
       else if (g.mode === 'place' || g.mode === 'move') commitGhost();
       else if (g.mode === 'join') commitJoin();
@@ -1547,6 +1687,13 @@ export function createGame(env) {
 
   function onTap(x, y, type) {
     if (['alerts', 'animal', 'enclosure', 'travel'].includes(g.screen)) g.screen = 'hud';
+    if (g.screen === 'areas') {
+      // Tapping an enclosure puts it into the area being edited or takes it out.
+      const at = groundAt(x, y);
+      const hit = at && placementAt(at.x / TILE, at.z / TILE);
+      if (hit?.kind === 'enclosure' && editedArea()) actions['area-enclosure'](headOf(session.state, hit).id);
+      return;
+    }
     if (g.screen !== 'hud') return;
     const p = groundAt(x, y);
     if (!p) return;
@@ -1661,6 +1808,8 @@ export function createGame(env) {
     doAction,
     /** Handles simulation events as the frame does (dev helpers that change the state by hand). */
     events: (list) => onEvents(list),
+    /** The buttons' actions, for dev helpers that press them. */
+    actions,
     /** Puts the camera where it is heading straight away (screenshots, loading). */
     snapCamera: () => cam.snap(keeperPos()),
     attach(r) {

@@ -26,6 +26,7 @@ import { buyListing, moveAnimal, sellAnimal, transferAnimal } from './market.js'
 import { isUnlocked } from './progression.js';
 import { checkProgress, runHour } from './zoo.js';
 import { fire, hire, hiringList, setShift, setZone, workloadOf } from './staff.js';
+import { areasOf, createArea, deleteArea, renameArea, setArea, setAreaColor, setAreaEnclosures, toggleAreaEnclosure } from './areas.js';
 import { visitorMood } from './visitors.js';
 import { ENTRANCE, entranceSpot } from './layout.js';
 import { canPlace } from './paths.js';
@@ -333,8 +334,9 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
     transferAnimal(id) {
       return parted(transferAnimal(state, id, state.clock.minute));
     },
-    setPrice(step, which = 'entrance') {
-      const r = setPrice(state, step, which);
+    /** A price's step: the entrance fee, a stand type's (`'stands', kind`) or an attraction's tickets (`'tickets', kind`). */
+    setPrice(step, which = 'entrance', kind = null) {
+      const r = setPrice(state, step, which, kind);
       return { ...r, events: checkProgress(state) };
     },
 
@@ -359,6 +361,15 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
       return r;
     },
     setZone: (id, zone) => setZone(state, id, zone),
+    /** Work areas (PRD §9): named, coloured groups of enclosures that several people share. */
+    areas: () => areasOf(state),
+    createArea: (opts) => createArea(state, opts),
+    renameArea: (id, name) => renameArea(state, id, name),
+    setAreaColor: (id, color) => setAreaColor(state, id, color),
+    setAreaEnclosures: (id, list) => setAreaEnclosures(state, id, list),
+    toggleAreaEnclosure: (id, enclosure) => toggleAreaEnclosure(state, id, enclosure),
+    deleteArea: (id) => deleteArea(state, id),
+    setArea: (staffId, areaId) => setArea(state, staffId, areaId),
     setShift: (id, night) => setShift(state, id, night),
     /** Each role's work against its staff's capacity, with hiring hints. */
     workload: () => workloadOf(state),

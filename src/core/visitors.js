@@ -26,7 +26,7 @@ export const INCIDENTS = /** @type {const} */ (['feeding', 'litter', 'glass']);
  *   `arrivals`: the last few open hours' arrivals (the crowd in the park is their sum); `litter`: pieces on the
  *   paths; `toilets`: how clean they are (0–100); `dayVisitors`: yesterday's visitors (or today's so far, if more),
  *   the scale for needs; `happySum`/`happyHours`: today's happiness, for the day's average; `sales`: this month's
- *   sales per stand kind.
+ *   sales per stand kind and tickets per attraction.
  */
 
 /** @returns {Crowd} */
@@ -41,10 +41,84 @@ export function countKinds(state) {
   return n;
 }
 
-export const standStep = (state) => state.prices?.stands ?? ECONOMY.fairStep;
+export const STAND_KINDS = Object.keys(ECONOMY.stands);
+export const ATTRACTION_KINDS = Object.keys(ECONOMY.attractions);
 
-/** A stand's price at the stands' slider step, in whole coins (at least 1). */
-export const standPrice = (kind, step = ECONOMY.fairStep) => Math.max(1, Math.round(ECONOMY.stands[kind].price * ECONOMY.priceSteps[step].price));
+/**
+ * The prices' steps: the entrance fee, each stand type and each attraction's tickets. A save from before milestone
+ * 8b has one step for every stand (a number): each type takes it.
+ * @returns {{ entrance: number, stands: Record<string, number>, tickets: Record<string, number> }}
+ */
+export function normalizePrices(prices = {}) {
+  const fair = ECONOMY.fairStep;
+  const one = typeof prices.stands === 'number' ? prices.stands : null;
+  const stands = Object.fromEntries(STAND_KINDS.map((k) => [k, one ?? prices.stands?.[k] ?? fair]));
+  const tickets = Object.fromEntries(ATTRACTION_KINDS.map((k) => [k, prices.tickets?.[k] ?? fair]));
+  return { entrance: prices.entrance ?? fair, stands, tickets };
+}
+
+/** One stand type's slider step. */
+export const standStep = (state, kind) => {
+  const s = state.prices?.stands;
+  return (typeof s === 'number' ? s : s?.[kind]) ?? ECONOMY.fairStep;
+};
+
+/** One attraction's ticket step. */
+export const ticketStep = (state, kind) => state.prices?.tickets?.[kind] ?? ECONOMY.fairStep;
+
+/** Stand and ticket prices rise with reputation, like the entrance fee (±10% at 0 and 100). */
+export const priceFactor = (reputation = 50) => 1 + (ECONOMY.priceReputation * (reputation - 50)) / 50;
+
+/** A stand's price at a slider step, in whole coins (at least 1). */
+export const standPrice = (kind, step = ECONOMY.fairStep, reputation = 50) =>
+  Math.max(1, Math.round(ECONOMY.stands[kind].price * priceFactor(reputation) * ECONOMY.priceSteps[step].price));
+
+/** An attraction's ticket at a slider step, in whole coins (at least 1). */
+export const ticketPrice = (kind, step = ECONOMY.fairStep, reputation = 50) =>
+  Math.max(1, Math.round(ECONOMY.attractions[kind].price * priceFactor(reputation) * ECONOMY.priceSteps[step].price));
+
+/**
+ * What the stands' prices do to happiness: half the price step's effect, averaged over the stands built (each stand
+ * counts once). No stands, no effect.
+ */
+export function standsHappiness(state, n = countKinds(state)) {
+  let sum = 0;
+  let count = 0;
+  for (const kind of STAND_KINDS) {
+    if (!n[kind]) continue;
+    sum += n[kind] * ECONOMY.priceSteps[standStep(state, kind)].happiness;
+    count += n[kind];
+  }
+  return count ? sum / count / 2 : 0;
+}
+
+/**
+ * The live prediction under a stand's or an attraction's slider: at each step, the price, about how many buy or ride
+ * a day (at most what the stands or rides there serve), the change against today's step, and the happiness it
+ * makes (for stands; a ride's price works through the fun its riders have).
+ * @param {'stands' | 'tickets'} which
+ * @returns {{ step: number, price: number, perDay: number, change: number, happiness: number }[]}
+ */
+export function salesPrediction(state, which, kind, visitors = crowdOf(state).dayVisitors) {
+  const n = countKinds(state)[kind] ?? 0;
+  const spec = which === 'stands' ? ECONOMY.stands[kind] : ECONOMY.attractions[kind];
+  const now = which === 'stands' ? standStep(state, kind) : ticketStep(state, kind);
+  const perDay = (step) => {
+    const want = visitors * spec.chance * ECONOMY.priceSteps[step].visitors;
+    return n ? Math.min(want, n * spec.serves) : want;
+  };
+  const base = perDay(now);
+  return ECONOMY.priceSteps.map((st, step) => {
+    const v = perDay(step);
+    return {
+      step,
+      price: (which === 'stands' ? standPrice : ticketPrice)(kind, step, state.reputation ?? 50),
+      perDay: Math.round(v),
+      change: base > 0 ? Math.round((v / base - 1) * 100) : 0,
+      happiness: which === 'stands' ? st.happiness / 2 : 0,
+    };
+  });
+}
 
 /**
  * How well each need is met (0–100) for a day's visitors: from the need's floor with nothing there up to 100 when
@@ -55,7 +129,8 @@ export function needScores(state, visitors = crowdOf(state).dayVisitors) {
   const n = countKinds(state);
   const supply = { hunger: 0, thirst: 0, toilet: 0, rest: 0, fun: 0 };
   for (const [kind, s] of Object.entries(ECONOMY.stands)) supply[s.need] += (n[kind] ?? 0) * s.serves;
-  for (const [kind, serves] of Object.entries(ECONOMY.attractions)) supply.fun += (n[kind] ?? 0) * serves;
+  // Rides: how many ride follows the ticket's price, and so does the fun.
+  for (const [kind, a] of Object.entries(ECONOMY.attractions)) supply.fun += (n[kind] ?? 0) * a.serves * ECONOMY.priceSteps[ticketStep(state, kind)].visitors;
   supply.toilet = (n.toilet ?? 0) * ECONOMY.toiletServes * (0.4 + (0.6 * crowdOf(state).toilets) / 100);
   const shade = Object.entries(ECONOMY.decorations).filter(([, d]) => d.shade).reduce((s, [k]) => s + (n[k] ?? 0), 0);
   supply.rest = (n.bench ?? 0) * ECONOMY.benchServes + shade * ECONOMY.shadeServes;
@@ -84,7 +159,8 @@ export function sightsBonus(state) {
 }
 
 /**
- * Visitor happiness (PRD §10.2) and what makes it: the needs, the prices (the entrance fee and the stands), litter,
+ * Visitor happiness (PRD §10.2) and what makes it: the needs, the prices (the entrance fee and each stand type's),
+ * litter,
  * landmarks and decorations. Its reasons are the needs below 70, worst first, and litter.
  * @returns {{ happiness: number, needs: Record<string, number>, price: number, litter: number, landmarks: number,
  *   decorations: number, reasons: { id: string, value: number }[] }}
@@ -93,7 +169,7 @@ export function visitorMood(state, visitors = crowdOf(state).dayVisitors) {
   const needs = needScores(state, visitors);
   let h = 0;
   for (const need of VISITOR_NEEDS) h += ECONOMY.visitorNeeds[need].weight * needs[need];
-  const price = ECONOMY.priceSteps[state.prices?.entrance ?? ECONOMY.fairStep].happiness + ECONOMY.priceSteps[standStep(state)].happiness / 2;
+  const price = ECONOMY.priceSteps[state.prices?.entrance ?? ECONOMY.fairStep].happiness + standsHappiness(state);
   const litter = litterPenalty(state, visitors);
   const sights = sightsBonus(state);
   const happiness = Math.round(clamp(h + price - litter + sights.landmarks + sights.decorations));
@@ -143,7 +219,7 @@ export function emotionFor(mix, seed, share = 0.45) {
 
 /**
  * One open hour of the crowd: `come` new visitors arrive; the crowd in the park is the last few hours' arrivals.
- * They buy at the stands (each stand serves its share of the day), drop litter that the bins don't catch, and use
+ * They buy at the stands and ride the attractions (each serves its share of the day), drop litter that the bins don't catch, and use
  * the toilets. The hour's happiness counts toward the day's.
  * @returns {object[]} events
  */
@@ -156,21 +232,24 @@ export function crowdHour(state, hour, come) {
   const n = countKinds(state);
   const today = state.ledger.today.visitors;
   c.dayVisitors = Math.max(c.dayVisitors, today);
-  // Sales: each kind of stand, at the stands' price; the slider's step changes how many buy (like the fee's visitors).
-  const step = standStep(state);
-  for (const [kind, s] of Object.entries(ECONOMY.stands)) {
+  // Sales: each stand type at its own price, and each attraction's tickets; a slider's step changes how many buy or
+  // ride (like the fee's visitors), up to what the stands or rides there serve in an hour.
+  const rep = state.reputation ?? 50;
+  const sell = (kind, spec, step, price, income, goods) => {
     const count = n[kind] ?? 0;
-    if (!count || !come) continue;
-    const want = come * s.chance * ECONOMY.priceSteps[step].visitors;
-    const sold = Math.min(want, (count * s.serves) / OPEN_HOURS) + (c.carry?.[kind] ?? 0);
+    if (!count || !come) return;
+    const want = come * spec.chance * ECONOMY.priceSteps[step].visitors;
+    const sold = Math.min(want, (count * spec.serves) / OPEN_HOURS) + (c.carry?.[kind] ?? 0);
     const whole = Math.floor(sold);
     (c.carry ??= {})[kind] = sold - whole;
-    if (!whole) continue;
-    const coins = whole * standPrice(kind, step);
-    earn(state, s.income, coins);
-    spend(state, 'goods', Math.round(coins * ECONOMY.goods));
+    if (!whole) return;
+    const coins = whole * price;
+    earn(state, income, coins);
+    if (goods) spend(state, 'goods', Math.round(coins * ECONOMY.goods));
     c.sales[kind] = (c.sales[kind] ?? 0) + whole;
-  }
+  };
+  for (const [kind, s] of Object.entries(ECONOMY.stands)) sell(kind, s, standStep(state, kind), standPrice(kind, standStep(state, kind), rep), s.income, true);
+  for (const [kind, a] of Object.entries(ECONOMY.attractions)) sell(kind, a, ticketStep(state, kind), ticketPrice(kind, ticketStep(state, kind), rep), 'rides', false);
   // Litter and the toilets.
   c.litter = Math.min(500, c.litter + litterPerDay(come, (n.bin ?? 0) / OPEN_HOURS));
   if (n.toilet) c.toilets = clamp(c.toilets - (come * ECONOMY.toiletDirt) / 100 / n.toilet);

@@ -8,6 +8,7 @@
 
 import { NEEDS } from '../data/animals.js';
 import { compatibility } from './animals.js';
+import { leaveZones } from './areas.js';
 import { areaOf, groundOf, headOf, isHouse, JOIN_MIN_SIDE, newCare, partsOf, pileAt, sharedSide } from './enclosure.js';
 
 /**
@@ -96,6 +97,8 @@ export function joinEnclosures(state, aId, bId) {
     delete p.upgrade;
   }
   for (const a of state.animals) if (a.enclosure === other.id) a.enclosure = head.id;
+  // The joined-in enclosure leaves the work areas and staff zones it was in (the head stays in its own).
+  leaveZones(state, [other.id]);
   return { ok: true, head: head.id };
 }
 

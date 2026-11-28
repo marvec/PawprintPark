@@ -476,13 +476,23 @@ describe('staff, visitors and buildings (milestone 8)', async () => {
     for (const tab of staffUi.STAFF_TABS) out.push(staffUi.staffScreen(ctx, model.staffModel(st), tab));
     out.push(staffUi.zonesSheet(ctx, model.zonesModel(st, st.staff[0].id)));
     out.push(staffUi.zonesSheet(ctx, model.zonesModel(st, st.staff[1].id)));
+    // Work areas (milestone 8b): none yet, then two with people in them.
+    out.push(staffUi.areasSheet(ctx, model.areasModel(st)));
+    const farm = session.createArea({ name: 'Farm', enclosures: [st.placements.find((p) => p.kind === 'enclosure').id] }).area;
+    session.createArea({ name: 'Empty' });
+    session.setArea(st.staff[2].id, farm.id);
+    out.push(staffUi.areasSheet(ctx, model.areasModel(st, farm.id)));
+    out.push(staffUi.areasSheet(ctx, model.areasModel(st, st.areas[1].id)));
+    out.push(staffUi.zonesSheet(ctx, model.zonesModel(st, st.staff[2].id)));
+    out.push(staffUi.staffScreen(ctx, model.staffModel(st), 'team'));
     for (const level of [1, 20, 50]) {
       st.level = level;
       for (const section of ['facilities', 'decorations']) out.push(shopScreen(ctx, shopModel(st, 'coast'), section, model.careShopModel(st, null), { market: model.marketModel(st), conservation: model.conservationModel(st), pieces: model.piecesModel(st, section) }));
     }
     for (const tab of ['visitors', 'staff']) out.push(eco.statsScreen(ctx, model.statsModel(st), tab));
     out.push(eco.statsScreen(ctx, model.statsModel(createWorld({ seed: 7 })), 'staff'));
-    out.push(eco.pricesDialog(ctx, model.pricesModel(st), 2, 4));
+    for (const tab of eco.PRICES_TABS) out.push(eco.pricesDialog(ctx, model.pricesModel(st), 2, { stands: { hotdog: 4 }, tickets: { playground: 0 } }, tab));
+    for (const tab of ['stands', 'rides']) out.push(eco.pricesDialog(ctx, model.pricesModel(createWorld({ seed: 7 })), 2, {}, tab));
     for (const id of ['flowers', 'toilet', 'golden-ark']) {
       out.push(buildScreen(ctx, { mode: 'place', item: { kind: 'piece', id }, cost: { stars: 0, coins: 500 }, check: { ok: false, reason: 'owned' } }));
       out.push(buildScreen(ctx, { mode: 'select', place: { building: id }, canMove: true, canSell: true, details: false }));
@@ -551,6 +561,45 @@ describe('staff, visitors and buildings (milestone 8)', async () => {
     expect(zones.match(/checked/g).length).toBe(1);
   });
 
+  test('work areas: the sheet lists every area, edits the one picked, and the team and zone sheets show them', () => {
+    const { session, st, pen } = busyZoo();
+    const { t } = strict();
+    const ctx = { t, long: false, layout: 'desktop', touch: false, data: null };
+    expect(staffUi.areasSheet(ctx, model.areasModel(st))).toContain('No work areas yet');
+    const goats = session.createArea({ name: 'Goat <hill>', enclosures: [pen.id] }).area;
+    const other = session.createArea({ name: 'Other' }).area;
+    session.setArea(st.staff[0].id, goats.id);
+    session.setArea(st.staff[1].id, goats.id);
+    session.setArea(st.staff[3].id, other.id);
+    const m = model.areasModel(st, goats.id);
+    expect(m.areas.map((a) => [a.name, a.staff, a.enclosures])).toEqual([['Goat <hill>', 2, 1], ['Other', 1, 0]]);
+    const html = staffUi.areasSheet(ctx, m);
+    // The name is escaped; both areas are listed with their swatch; the edited one is pressed.
+    expect(html).toContain('value="Goat &lt;hill&gt;"');
+    expect(html).toContain(`data-act="area-pick" data-arg="${goats.id}" aria-pressed="true"`);
+    expect(html).toContain(`data-act="area-pick" data-arg="${other.id}" aria-pressed="false"`);
+    expect(html.match(/class="color-pick"/g).length).toBe(8);
+    expect(html.match(/data-act="area-staff"/g).length).toBe(st.staff.length);
+    expect(html.match(/data-act="area-staff" data-arg="\d+" checked/g).length).toBe(2);
+    expect(html).toContain(`data-act="area-enclosure" data-arg="${pen.id}" checked`);
+    expect(html).toContain('data-act="area-delete"');
+    expect(html).toContain('data-act="area-new"');
+    // Someone in another area says which.
+    expect(html).toContain('<small>Other</small>');
+    // An empty area says its people work in the whole zoo.
+    expect(staffUi.areasSheet(ctx, model.areasModel(st, other.id))).toContain('work in the whole zoo');
+    const team = staffUi.staffScreen(ctx, model.staffModel(st), 'team');
+    expect(team).toContain('Goat &lt;hill&gt;');
+    expect(team).toContain('class="swatch"');
+    expect(team).toContain('data-act="areas"');
+    const zones = staffUi.zonesSheet(ctx, model.zonesModel(st, st.staff[0].id));
+    expect(zones).toContain(`data-act="zone-area" data-arg="${goats.id}" aria-pressed="true"`);
+    // In an area: neither Whole zoo nor any enclosure of their own is switched on.
+    expect(zones.match(/checked/g)).toBeNull();
+    for (let i = 0; i < 8; i++) session.createArea({ name: `A${i}` });
+    expect(staffUi.areasSheet(ctx, model.areasModel(st))).toMatch(/data-act="area-new"\s+disabled/);
+  });
+
   test('the shop’s Facilities and Decorations start build mode; landmarks show Built once built; locked ones their level', () => {
     const { session, st } = busyZoo();
     const { t } = strict();
@@ -576,7 +625,18 @@ describe('staff, visitors and buildings (milestone 8)', async () => {
     expect(staff).toContain('Workload');
     const visitors = eco.statsScreen(ctx, model.statsModel(st), 'visitors');
     for (const need of ['Food', 'Drinks', 'Toilets']) expect(visitors).toContain(need);
-    const prices = eco.pricesDialog(ctx, model.pricesModel(st), 2, 0);
-    expect(prices).toContain('id="stand-step"');
+    // A hotdog stand, a drinks stand and a carousel (the model only counts what's built).
+    for (const [i, kind] of ['hotdog', 'drinks', 'carousel'].entries()) st.placements.push({ id: 900 + i, kind, x: 30 + i * 4, z: 30, rot: 0 });
+    const m = model.pricesModel(st);
+    expect(m.stands.map((r) => r.kind)).toEqual(['drinks', 'hotdog']);
+    expect(m.tickets.map((r) => r.kind)).toEqual(['carousel']);
+    const stands = eco.pricesDialog(ctx, m, 2, { stands: { hotdog: 0 } }, 'stands');
+    // One slider per stand type built, each with its prediction.
+    for (const r of m.stands) expect(stands).toContain(`id="stand-${r.kind}"`);
+    expect(stands).toContain('buy a day');
+    expect(stands).toContain('% more');
+    const rides = eco.pricesDialog(ctx, m, 2, {}, 'rides');
+    expect(rides).toContain('id="ticket-carousel"');
+    expect(rides).toContain('ride a day');
   });
 });

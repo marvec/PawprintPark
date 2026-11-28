@@ -236,30 +236,58 @@ export function statsScreen(ctx, m, tab = 'money') {
   return sheet(ctx, { title: ctx.t('hud.stats'), cls: 'full stats', icon: icon('stats'), body: `${tabs(ctx, 'stats-tab', STATS_TABS, t, 'stats.tab')}<div class="tab-body">${body}</div>` });
 }
 
+export const PRICES_TABS = ['entrance', 'stands', 'rides'];
+const STAND_ICONS = { drinks: 'water', coffee: 'food', 'ice-cream': 'snow', hotdog: 'food', restaurant: 'food', souvenir: 'gift' };
+
 /**
- * Prices (PRD §11.2): the entrance fee on a 5-step slider (touch, mouse and the arrow keys) with a live prediction of
- * how the visitor numbers change, and the stands' prices on another (a hotdog as the example). The steps shown are
- * `step` and `standStep` (not yet set); Set makes them the prices.
+ * One stand type's or attraction's slider with its prediction: the price at the step shown, about how many buy or
+ * ride a day, the change against today's step, and (stands) the happiness it makes.
  */
-export function pricesDialog(ctx, m, step, standStep = m.standStep ?? 2) {
-  const s = m.steps[step];
-  const rows = m.steps
-    .map((x) => `<li class="${x.step === step ? 'now' : ''}"><span>${ctx.t(`price.step.${x.step}`)}</span><b>${coins(ctx, x.fee)}</b><small>${ctx.t('price.visitors', { count: num(ctx, x.visitors) })}</small></li>`)
-    .join('');
-  const change = s.change === 0 ? ctx.t('price.same') : ctx.t(s.change > 0 ? 'price.more' : 'price.fewer', { percent: Math.abs(s.change) });
-  const body = `<p class="hint">${ctx.t('price.hint', { fair: num(ctx, m.fair) })}</p>
+function kindSlider(ctx, which, row, step) {
+  const x = row.steps[step];
+  const id = `${which === 'stands' ? 'stand' : 'ticket'}-${row.kind}`;
+  const name = ctx.t(`facility.${row.kind}`);
+  const change = x.change === 0 ? '' : ` · ${ctx.t(x.change > 0 ? 'price.moreOf' : 'price.fewerOf', { percent: Math.abs(x.change) })}`;
+  const happy = x.happiness ? ` · ${ctx.t('price.happiness', { change: signed(ctx, x.happiness) })}` : '';
+  return `<li class="kind-price">
+    <label class="slider price-slider">${icon(which === 'stands' ? STAND_ICONS[row.kind] ?? 'food' : 'sparkle', { size: 18 })}<span>${name}</span><input type="range" id="${id}" data-price="${which}" data-kind="${row.kind}" min="0" max="4" step="1" value="${step}" aria-valuetext="${ctx.t(`price.step.${step}`)}, ${coins(ctx, x.price).replace(/<[^>]+>/g, '')}"><b>${coins(ctx, x.price)}</b></label>
+    <small class="${x.change < 0 ? 'warn' : x.change > 0 ? 'good' : ''}" data-predict="${id}">${ctx.t(`price.step.${step}`)} · ${ctx.t(which === 'stands' ? 'price.buyers' : 'price.riders', { count: num(ctx, x.perDay) })}${change}${happy}</small>
+  </li>`;
+}
+
+/**
+ * Prices (PRD §11.2), on three tabs: the entrance fee on a 5-step slider (touch, mouse and the arrow keys) with a
+ * live prediction of how the visitor numbers change; a slider per stand type built; and one per attraction built,
+ * for its tickets. The steps shown are `step` and `draft` (not yet set); Set makes them the prices.
+ * @param {{ stands?: Record<string, number>, tickets?: Record<string, number> }} draft
+ */
+export function pricesDialog(ctx, m, step, draft = {}, tab = 'entrance') {
+  const t = PRICES_TABS.includes(tab) ? tab : 'entrance';
+  let body;
+  if (t === 'entrance') {
+    const s = m.steps[step];
+    const rows = m.steps
+      .map((x) => `<li class="${x.step === step ? 'now' : ''}"><span>${ctx.t(`price.step.${x.step}`)}</span><b>${coins(ctx, x.fee)}</b><small>${ctx.t('price.visitors', { count: num(ctx, x.visitors) })}</small></li>`)
+      .join('');
+    const change = s.change === 0 ? ctx.t('price.same') : ctx.t(s.change > 0 ? 'price.more' : 'price.fewer', { percent: Math.abs(s.change) });
+    body = `<p class="hint">${ctx.t('price.hint', { fair: num(ctx, m.fair) })}</p>
   <label class="slider price-slider">${icon('ticket', { size: 18 })}<span>${ctx.t('price.entrance')}</span><input type="range" id="fee-step" min="0" max="4" step="1" value="${step}" aria-valuetext="${ctx.t(`price.step.${step}`)}"><b>${coins(ctx, s.fee)}</b></label>
   <div class="price-steps" aria-hidden="true">${m.steps.map((x) => `<span class="${x.step === step ? 'now' : ''}">${ctx.t(`price.step.${x.step}`)}</span>`).join('')}</div>
   <div class="callout ${s.change < 0 ? 'warn' : s.change > 0 ? 'good' : ''}" data-predict>${icon('people')}<span>${change} ${ctx.t('price.visitorsNow', { count: num(ctx, s.visitors) })}${s.happiness ? ` · ${ctx.t('price.happiness', { change: signed(ctx, s.happiness) })}` : ''}</span></div>
-  <ul class="price-table">${rows}</ul>
-  <label class="slider price-slider">${icon('food', { size: 18 })}<span>${ctx.t('price.stands')}</span><input type="range" id="stand-step" min="0" max="4" step="1" value="${standStep}" aria-valuetext="${ctx.t(`price.step.${standStep}`)}"><b>${coins(ctx, m.hotdog[standStep])}</b></label>
-  <p class="hint">${ctx.t('price.standsHint', { step: ctx.t(`price.step.${standStep}`), price: num(ctx, m.hotdog[standStep]) })}${ECONOMY.priceSteps[standStep].happiness ? ` · ${ctx.t('price.happiness', { change: signed(ctx, ECONOMY.priceSteps[standStep].happiness / 2) })}` : ''}</p>`;
+  <ul class="price-table">${rows}</ul>`;
+  } else {
+    const which = t === 'stands' ? 'stands' : 'tickets';
+    const list = which === 'stands' ? m.stands : m.tickets;
+    const steps = (which === 'stands' ? draft.stands : draft.tickets) ?? {};
+    body = `<p class="hint">${ctx.t(which === 'stands' ? 'price.standsHint' : 'price.ridesHint')}</p>
+  ${list.length ? `<ul class="kind-prices">${list.map((r) => kindSlider(ctx, which, r, steps[r.kind] ?? r.step)).join('')}</ul>` : `<p class="hint empty">${icon('info', { size: 16 })}${ctx.t(which === 'stands' ? 'price.noStands' : 'price.noRides')}</p>`}`;
+  }
   return `<div class="modal-back"></div>${sheet(ctx, {
     title: ctx.t('price.title'),
     cls: 'center prices',
     icon: icon('ticket'),
     close: 'stats',
-    body,
+    body: `${tabs(ctx, 'prices-tab', PRICES_TABS, t, 'price.tab')}<div class="tab-body">${body}</div>`,
     footer: `${btn(ctx.t('ui.cancel'), { act: 'back', key: 'escape' })}${btn(ctx.t('price.set'), { cls: 'primary', icon: 'check', act: 'set-price', key: 'enter' })}`,
   })}`;
 }

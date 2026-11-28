@@ -18,11 +18,15 @@ const tabs = (ctx, list, current) =>
 /** What one person manages a day, in the role's unit. */
 const capacityText = (ctx, p) => ctx.t(`staff.capacity.${p.role}`, { count: p.capacity });
 
-/** A zone in words: the whole zoo, one enclosure's name, or how many. */
-function zoneText(ctx, zone) {
+/** A zone in words: a work area's name, the whole zoo, one enclosure's name, or how many. */
+function zoneText(ctx, zone, area = null) {
+  if (area) return esc(area.name);
   if (!zone) return ctx.t('zone.all');
   return zone.length === 1 ? placeName(ctx, zone[0]) : ctx.t('staff.zoneCount', { count: zone.length });
 }
+
+/** An area's colour swatch (the approved M3 zones screen). */
+const swatch = (color) => `<i class="swatch" style="background:${color}"></i>`;
 
 /**
  * The staff sheet (PRD §9): Hire lists this week's candidates (quality, speed, wage, what they manage); Your team
@@ -60,7 +64,7 @@ export function staffScreen(ctx, m, tab = 'hire') {
         card(
           p,
           `<span>${coins(ctx, p.wage)}<small>${ctx.t('staff.perMonth')}</small></span>
-          ${btn(zoneText(ctx, p.zone), { cls: 'small', icon: 'map', act: 'zone', arg: p.id, title: ctx.t('staff.zone') })}
+          ${btn(zoneText(ctx, p.zone, p.area), { cls: `small${p.area ? ' in-area' : ''}`, icon: 'map', act: 'zone', arg: p.id, title: p.area ? p.area.name : ctx.t('staff.zone') }).replace('<span>', p.area ? `${swatch(p.area.color)}<span>` : '<span>')}
           ${btn(ctx.t(p.night ? 'staff.night' : 'staff.day'), { cls: 'small', icon: p.night ? 'moon' : 'sun', act: 'shift', arg: p.id, pressed: p.night, disabled: !p.night && m.nights >= m.beds, title: !m.beds ? ctx.t('staff.needsQuarters') : '' })}
           ${btn(ctx.t('staff.fire'), { cls: 'small bad', icon: 'close', act: 'fire', arg: p.id })}`,
           p.unpaid ? `<div class="callout warn small">${warningIcon('info', 'critical', { size: 18 })}<span>${ctx.t('staff.unpaid')}</span></div>` : '',
@@ -68,6 +72,7 @@ export function staffScreen(ctx, m, tab = 'hire') {
       )
       .join('');
     body = `<p class="hint">${ctx.t('staff.wages', { amount: num(ctx, m.wages) })} ${m.beds ? ctx.t('staff.beds', { used: m.nights, beds: m.beds }) : ctx.t('staff.needsQuarters')}</p>
+      <div class="team-tools">${btn(ctx.t('area.open'), { cls: 'small', icon: 'map', act: 'areas' })}<small>${ctx.t('area.count', { count: m.areas ?? 0 })}</small></div>
       ${rows ? `<ul class="people">${rows}</ul>` : `<p class="hint">${ctx.t('staff.none')}</p>`}`;
   }
   return sheet(ctx, { title: ctx.t('staff.title'), cls: 'full staff', icon: icon('people'), body: `${tabs(ctx, STAFF_TABS, t)}<div class="tab-body">${body}</div>` });
@@ -82,6 +87,9 @@ export function zonesSheet(ctx, m) {
   const toggle = (arg, on, label, sub = '') =>
     `<li><label class="toggle"><input type="checkbox" data-act="zone-toggle" data-arg="${arg}" ${on ? 'checked' : ''}><span class="switch"></span><span>${label}${sub ? ` <small>${sub}</small>` : ''}</span></label></li>`;
   const rows = m.enclosures.map((e) => toggle(e.id, e.on, placeName(ctx, e.place), ctx.t('stats.work.animals', { count: e.animals }))).join('');
+  const areas = (m.areas ?? [])
+    .map((a) => `<li><button type="button" class="zone" data-act="zone-area" data-arg="${a.id}" aria-pressed="${a.on}">${swatch(a.color)}<span><b>${esc(a.name)}</b><small>${ctx.t('staff.zoneCount', { count: a.enclosures })}</small></span></button></li>`)
+    .join('');
   return sheet(ctx, {
     title: ctx.t('zone.title'),
     cls: 'side small zones',
@@ -89,9 +97,55 @@ export function zonesSheet(ctx, m) {
     back: 'staff',
     close: 'staff',
     body: `<p class="hint">${ctx.t('zone.for', { name: esc(m.name), role: ctx.t(`role.${m.role}.one`) })}</p>
+      ${areas ? `<h4>${ctx.t('area.title')}</h4><ul class="zone-list">${areas}</ul><h4>${ctx.t('zone.own')}</h4>` : ''}
       <ul class="checks">${toggle('all', m.all, ctx.t('zone.all'))}${rows}</ul>`,
     footer: btn(ctx.t('build.done'), { icon: 'check', cls: 'primary', act: 'zone-done', key: 'enter' }),
   });
+}
+
+/**
+ * Work areas (PRD §9), as on the approved M3 zones screen: over the overview, with the area being edited outlined in
+ * the world. Every area with its colour and how many work there; the one picked with its name, colour, the people
+ * working in it, and its enclosures (tap them in the world, or switch them here). New area and Done at the bottom.
+ * @param {ReturnType<typeof import('./model.js').areasModel>} m
+ */
+export function areasSheet(ctx, m) {
+  const list = m.areas
+    .map((a) => `<li><button type="button" class="zone" data-act="area-pick" data-arg="${a.id}" aria-pressed="${a.id === m.selected?.id}">${swatch(a.color)}<span><b>${esc(a.name)}</b><small>${ctx.t('zone.staff', { count: a.staff })} · ${ctx.t('staff.zoneCount', { count: a.enclosures })}</small></span></button></li>`)
+    .join('');
+  const toggle = (act, arg, on, label, sub = '') =>
+    `<li><label class="toggle"><input type="checkbox" data-act="${act}" data-arg="${arg}" ${on ? 'checked' : ''}><span class="switch"></span><span>${label}${sub ? ` <small>${sub}</small>` : ''}</span></label></li>`;
+  let edit = '';
+  const a = m.selected;
+  if (a) {
+    const colors = m.colors
+      .map((c, i) => `<button type="button" class="color-pick" data-act="area-color" data-arg="${i}" aria-pressed="${i === a.color}" aria-label="${ctx.t('area.color', { n: i + 1 })}" style="background:${c}"></button>`)
+      .join('');
+    const people = a.staff.length
+      ? a.staff.map((p) => toggle('area-staff', p.id, p.on, `${esc(p.name)} · ${ctx.t(`role.${p.role}.one`)}`, p.elsewhere ? esc(p.elsewhere) : '')).join('')
+      : `<li class="hint">${ctx.t('staff.none')}</li>`;
+    const pens = a.enclosures.map((e) => toggle('area-enclosure', e.id, e.on, placeName(ctx, e.place), ctx.t('stats.work.animals', { count: e.animals }))).join('');
+    edit = `<div class="area-edit">
+      <div class="name-field"><input type="text" id="area-name" maxlength="24" value="${esc(a.name)}" aria-label="${ctx.t('area.name')}" autocomplete="off" spellcheck="false"></div>
+      <div class="color-row" role="group" aria-label="${ctx.t('area.colour')}">${colors}</div>
+      <h4>${ctx.t('zone.assigned', { zone: esc(a.name) })}</h4>
+      <ul class="checks">${people}</ul>
+      <h4>${ctx.t('area.enclosures')}</h4>
+      <p class="hint">${ctx.t(a.enclosures.some((e) => e.on) ? 'area.hint' : 'area.empty')}</p>
+      <ul class="checks">${pens}</ul>
+      ${btn(ctx.t('area.delete'), { cls: 'small bad', icon: 'close', act: 'area-delete', arg: a.id })}
+    </div>`;
+  }
+  return `<div class="build-mode">${icon('map', { size: 18 })}${ctx.t('area.mode')}</div>
+  ${sheet(ctx, {
+    title: ctx.t('area.title'),
+    cls: 'side small zones areas',
+    icon: icon('map'),
+    back: 'staff',
+    close: 'staff',
+    body: list ? `<p class="hint">${ctx.t('area.listHint')}</p><ul class="zone-list">${list}</ul>${edit}` : `<p class="hint">${ctx.t('area.none')}</p>`,
+    footer: `${btn(ctx.t('area.new'), { icon: 'plus', act: 'area-new', disabled: m.full, title: m.full ? ctx.t('area.full') : '' })}${btn(ctx.t('build.done'), { icon: 'check', cls: 'primary', act: 'areas-done', key: 'enter' })}`,
+  })}`;
 }
 
 const FACILITY_ICONS = { bin: 'trash', bench: 'home', toilet: 'door', drinks: 'water', coffee: 'food', 'ice-cream': 'snow', hotdog: 'food', playground: 'sparkle', carousel: 'sparkle', souvenir: 'gift', quarters: 'moon', restaurant: 'food', 'show-arena': 'ticket' };

@@ -9,6 +9,7 @@
 import { CARE, NEEDS } from '../data/animals.js';
 import { ECONOMY } from '../data/economy.js';
 import { PERSON_NAMES, PERSON_SURNAMES } from '../data/people.js';
+import { zoneIds } from './areas.js';
 import { doChore, feederWants } from './chores.js';
 import { enclosuresOf } from './care.js';
 import { footprintRect } from './paths.js';
@@ -23,9 +24,11 @@ export const ROLES = /** @type {const} */ (['caretaker', 'janitor', 'guard', 've
 /**
  * @typedef {{ id: string, role: typeof ROLES[number], name: string, seed: number, quality: number, speed: number,
  *   wage: number }} Candidate
- * @typedef {Candidate & { id: number, zone: number[] | null, night: boolean, hired: number, unpaid: number,
- *   carry: number, done: number, task: null | { enclosure: number | null, kind: string, minute: number } }} Employee
- *   `zone`: enclosure ids, or null for the whole zoo; `unpaid`: paydays missed in a row; `carry`: work points not yet
+ * @typedef {Candidate & { id: number, zone: number[] | null, area?: number | null, night: boolean, hired: number,
+ *   unpaid: number, carry: number, done: number, task: null | { enclosure: number | null, kind: string,
+ *   minute: number } }} Employee
+ *   `zone`: enclosure ids picked for them, or null for the whole zoo; `area`: the work area they're in (areas.js),
+ *   which wins over `zone`; `unpaid`: paydays missed in a row; `carry`: work points not yet
  *   used; `done`: points worked today; `task`: what they did last (the scene walks them there).
  */
 
@@ -94,7 +97,7 @@ export function hire(state, candidateId, minute = state.clock.minute) {
   if (state.hiring?.week !== week) state.hiring = { week, taken: [] };
   state.hiring.taken.push(c.id);
   /** @type {Employee} */
-  const m = { ...c, id: state.nextId++, zone: null, night: false, hired: minute, unpaid: 0, carry: 0, done: 0, task: null };
+  const m = { ...c, id: state.nextId++, zone: null, area: null, night: false, hired: minute, unpaid: 0, carry: 0, done: 0, task: null };
   staffOf(state).push(m);
   return { ok: true, staff: m };
 }
@@ -107,13 +110,17 @@ export function fire(state, id) {
   return { ok: true, staff: m };
 }
 
-/** Sets a work zone: chosen enclosures, or null for the whole zoo. Unknown ids are dropped. */
+/**
+ * Sets a work zone: chosen enclosures, or null for the whole zoo. Unknown ids are dropped. Someone in a work area
+ * (areas.js) leaves it.
+ */
 export function setZone(state, id, zone) {
   const m = staffOf(state).find((x) => x.id === id);
   if (!m) return { ok: false, reason: 'gone' };
   const heads = new Set(enclosuresOf(state).map((p) => p.id));
   const list = zone == null ? null : [...new Set(zone)].filter((e) => heads.has(e));
   m.zone = list && list.length ? list : null;
+  m.area = null;
   return { ok: true, zone: m.zone };
 }
 
@@ -140,11 +147,12 @@ export function onShift(m, hourOfDay) {
   return m.night ? !day : day;
 }
 
-/** The enclosures someone looks after: their zone, or every enclosure. */
+/** The enclosures someone looks after: their work area's, their own picked ones, or every enclosure. */
 export function zoneOf(state, m) {
   const all = enclosuresOf(state);
-  if (!m.zone) return all;
-  return all.filter((p) => m.zone.includes(p.id));
+  const ids = zoneIds(state, m);
+  if (!ids) return all;
+  return all.filter((p) => ids.includes(p.id));
 }
 
 // ---- Guards: coverage (PRD §10.3) ---------------------------------------------------------------------------------
@@ -165,7 +173,7 @@ export function guardCoverage(state, hourOfDay) {
   for (const m of staffOf(state)) {
     if (m.role !== 'guard' || !onShift(m, hourOfDay)) continue;
     const zone = zoneOf(state, m).filter((p) => !covered.has(p.id));
-    const post = m.zone ? (zone[0] ?? null) : gate;
+    const post = zoneIds(state, m) ? (zone[0] ?? null) : gate;
     if (!post) continue;
     const at = centre(post);
     zone.sort((a, b) => {

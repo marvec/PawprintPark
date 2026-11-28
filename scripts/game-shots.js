@@ -6,8 +6,10 @@
 // page, prices, goals, achievements and awards, a tip, a level-up and its ribbon cutting, selling an animal, the golf
 // cart) into docs/game/m06/. `--set=m08`: a busy zoo (staff at work, visitors with their emotions, facilities,
 // landmarks, the trophy shelf and the conservation wall, the staff sheet and zones, the shop's facilities and
-// decorations, workload and visitor statistics, the stands' price, an incident) into docs/game/m08/. Each set checks
-// that a saved zoo reloads identically.
+// decorations, workload and visitor statistics, the stands' price, an incident) into docs/game/m08/. `--set=m08b`: work
+// areas (the areas sheet with an area outlined, the team and a zone sheet with areas), the Prices dialog's entrance,
+// stands and rides, and the statistics with ticket income, into docs/game/m08b/. Each set checks that a saved zoo
+// reloads identically.
 //
 //   PORT=5428 bun run dev &                      (the dev server for agents and tools)
 //   bun scripts/game-shots.js [base-url] [--set=m05] [--only=desktop,phone] [--shots=walk,build]
@@ -196,7 +198,60 @@ const M08 = [
   { name: 'night', run: `(() => { const g = __pawprint.game; g.setMode('play'); g.show('hud'); __pawprint.time('21:00'); __pawprint.hours(1); g.cam.focus(120 * 2, 228 * 2, 90); return { visitors: g.view.crowdCount(), inPark: __pawprint.state().crowd.inPark }; })()`, frames: 3 },
 ];
 
-const SHOTS = { m04: M04, m05: M05, m06: M06, m08: M08 }[set];
+/**
+ * Milestone 8b: the busy zoo of milestone 8, with an ice-cream stand, a carousel and two more enclosures (a Savanna S
+ * and a Wetland S east of the stands), six more hours for the books, and two work areas: Farmyard (the two
+ * starting pens: the first caretaker and the guard) and Savanna and Wetland (the new pens: the second caretaker and
+ * the janitor). Then the areas sheet with each area outlined, the team and a person's zone sheet with the areas, the
+ * Prices dialog's three tabs (two stand types and a ride moved off fair), and the statistics with ticket income.
+ */
+const BUSY_8B = `(() => {
+  ${BUSY};
+  const g = __pawprint.game;
+  const s = g.session;
+  const st = s.state;
+  __pawprint.stars(200);
+  const put = (item, cx, cz, r = 16) => {
+    for (let d = 0; d <= r; d++) for (let dz = -d; dz <= d; dz++) for (let dx = -d; dx <= d; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) !== d) continue;
+      for (const rot of [0, 1, 2, 3]) {
+        const spot = { x: cx + dx, z: cz + dz, rot };
+        if (s.checkPlace(item, spot).ok) return s.place(item, spot).placement.id;
+      }
+    }
+    return null;
+  };
+  put({ kind: 'piece', id: 'ice-cream' }, 116, 226);
+  put({ kind: 'piece', id: 'carousel' }, 134, 222);
+  const savanna = put({ kind: 'enclosure', size: 'S', biome: 'african-savanna' }, 140, 214);
+  const wet = put({ kind: 'enclosure', size: 'S', biome: 'wetland' }, 140, 232);
+  s.setSpeed(0);
+  __pawprint.hours(6);
+  const [care1, janitor, guard, vet, care2] = st.staff;
+  const farm = __pawprint.area('Farmyard', [${PEN}, ${EMPTY}], { staff: [care1.id, guard.id], color: 0 });
+  const wild = __pawprint.area('Savanna and Wetland', [savanna, wet].filter((x) => x != null), { staff: [care2.id, janitor.id], color: 1 });
+  __pawprint.time('11:00');
+  __pawprint.crowd({ inPark: 160 });
+  g.show('hud');
+  window.__areas = { farm: farm.id, wild: wild.id, savanna, wet };
+  return { areas: __pawprint.areas(), savanna, wet };
+})()`;
+/** The areas sheet with one area picked (the game centres the camera on its enclosures). */
+const areasShot = (which) => `(() => { const g = __pawprint.game; g.show('hud'); const r = __pawprint.open('areas', window.__areas.${which}); const a = __pawprint.state().areas.find((x) => x.id === window.__areas.${which}); return { screen: r, outlined: a.enclosures.map((id) => !!g.view.anchorAt('area:' + id)), key: g.g.areasKey.length }; })()`;
+const M08B = [
+  { name: 'areas', run: BUSY_8B, frames: 2 },
+  { name: 'areas', run: areasShot('farm'), frames: 3 },
+  { name: 'areas-second', run: areasShot('wild'), frames: 3 },
+  { name: 'areas-new', run: `(() => { __pawprint.game.actions['area-new'](); __step(1); return __pawprint.areas().map((a) => a.name); })()`, frames: 3 },
+  { name: 'team', run: `(() => { const g = __pawprint.game; const extra = __pawprint.areas().find((a) => a.name === 'Area 1'); if (extra) g.actions['area-delete'](extra.id); g.show('hud'); return __pawprint.open('staff', 'team'); })()`, frames: 2 },
+  { name: 'zone-area', run: `__pawprint.open('zones', __pawprint.state().staff[0].id)`, frames: 2 },
+  { name: 'prices', run: `(() => { __pawprint.game.show('hud'); return __pawprint.open('prices'); })()`, frames: 2 },
+  { name: 'prices-stands', run: `(() => { const g = __pawprint.game; __pawprint.open('prices', 'stands'); g.g.priceDraft.stands.hotdog = 0; g.g.priceDraft.stands.drinks = 4; g.render(); return g.g.priceDraft.stands; })()`, frames: 2 },
+  { name: 'prices-rides', run: `(() => { const g = __pawprint.game; g.actions['prices-tab']('rides'); g.g.priceDraft.tickets.carousel = 3; g.render(); return g.g.priceDraft.tickets; })()`, frames: 2 },
+  { name: 'stats-money', run: `(() => { const g = __pawprint.game; g.actions['set-price'](); g.show('hud'); const r = __pawprint.open('stats', 'money'); return { rides: __pawprint.state().ledger.month.income.rides, prices: __pawprint.state().prices }; })()`, frames: 2 },
+];
+
+const SHOTS = { m04: M04, m05: M05, m06: M06, m08: M08, m08b: M08B }[set];
 
 
 mkdirSync(out, { recursive: true });

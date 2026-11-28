@@ -9,7 +9,7 @@ import { createAnimal, normalizeAnimal } from './animals.js';
 import { newCare, normalizeCare, STARTING_EQUIPMENT } from './enclosure.js';
 import { newLedger } from './ledger.js';
 import { newProgress } from './progression.js';
-import { newCrowd } from './visitors.js';
+import { newCrowd, normalizePrices } from './visitors.js';
 import { startKeeper } from './keeper.js';
 import { ENTRANCE, entranceSpot, startingLayout } from './layout.js';
 import { startingPlots } from './plots.js';
@@ -19,9 +19,11 @@ import { DAYS_PER_YEAR, MINUTES_PER_DAY, createClock } from './time.js';
  * Version 2 (milestone 5) adds the animal model, enclosure care and equipment, the storehouse and the vet. Version 3
  * (milestone 6) adds the economy and progression: level, XP, reputation, prices, the loan, the books, the market,
  * goals, achievements, awards and the tutorial. Version 4 (milestone 8) adds staff, the hiring list, the crowd, the
- * stands' price, and the entrance's trophy shelf and conservation wall (the session adds them to older zoos).
+ * stands' price, and the entrance's trophy shelf and conservation wall (the session adds them to older zoos). Version
+ * 5 (milestone 8b) adds work areas (`areas`, and a person's `area`), a price per stand type and the attractions'
+ * tickets (`prices.stands` and `prices.tickets` by kind; a version-4 save's one stands step goes to every type).
  */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 export const DEFAULT_ZOO_NAME = 'Pawprint Park';
 
 /**
@@ -50,7 +52,7 @@ export const DEFAULT_ZOO_NAME = 'Pawprint Park';
  *   flags: Record<string, string | number | boolean>,
  *   nextId: number,
  *   level: number, xp: number, reputation: number,
- *   prices: { entrance: number, stands: number },
+ *   prices: { entrance: number, stands: Record<string, number>, tickets: Record<string, number> },
  *   loan: number,
  *   inspection: number | null,
  *   ledger: import('./ledger.js').Ledger,
@@ -58,12 +60,13 @@ export const DEFAULT_ZOO_NAME = 'Pawprint Park';
  *   progress: ReturnType<typeof newProgress>,
  *   tutorial: { sheep: number | null, enclosure: number | null, done: string[] },
  *   staff: import('./staff.js').Employee[],
+ *   areas: import('./areas.js').Area[],
  *   hiring: { week: number, taken: string[] },
  *   crowd: import('./visitors.js').Crowd,
  *   work: { day: Record<string, number>, last: Record<string, number> },
  * }} WorldState
- *   `level` and `xp` are the keeper's (XP toward the next level); `prices.entrance` and `prices.stands` are the
- *   entrance fee's and the stands' slider steps (0–4, 2 is fair); `inspection` the last inspection's grade (M9). `flags.tutorial` is `active`, `done` or
+ *   `level` and `xp` are the keeper's (XP toward the next level); `prices` holds the slider steps (0–4, 2 is fair):
+ *   the entrance fee's, each stand type's and each attraction's tickets; `inspection` the last inspection's grade (M9). `flags.tutorial` is `active`, `done` or
  *   `skipped`; `flags.feeSet` records that the fee was set.
  */
 
@@ -105,7 +108,7 @@ export function createWorld({ seed, name = DEFAULT_ZOO_NAME }) {
     level: 1,
     xp: 0,
     reputation: ECONOMY.startingReputation,
-    prices: { entrance: ECONOMY.fairStep, stands: ECONOMY.fairStep },
+    prices: normalizePrices(),
     loan: 0,
     inspection: null,
     ledger: newLedger(),
@@ -113,6 +116,7 @@ export function createWorld({ seed, name = DEFAULT_ZOO_NAME }) {
     progress: newProgress(),
     tutorial: { sheep: null, enclosure: sheepEnclosure, done: [] },
     staff: [],
+    areas: [],
     hiring: { week: -1, taken: [] },
     crowd: newCrowd(),
     work: { day: {}, last: {} },
@@ -167,7 +171,7 @@ export function deserialize(text) {
   state.flags = { ...base.flags, ...data.flags };
   state.keeper = { ...base.keeper, ...data.keeper };
   state.store = { ...base.store, ...data.store, food: { ...(data.store?.food ?? base.store.food) }, medicine: { ...(data.store?.medicine ?? base.store.medicine) } };
-  state.prices = { ...base.prices, ...data.prices };
+  state.prices = normalizePrices({ ...base.prices, ...data.prices });
   state.ledger = { ...base.ledger, ...data.ledger };
   state.market = { ...base.market, ...data.market };
   state.progress = { ...base.progress, ...data.progress, year: { ...base.progress.year, ...data.progress?.year } };
@@ -190,6 +194,9 @@ export function deserialize(text) {
   }
   for (const p of state.placements) if (p.kind === 'enclosure') normalizeCare(p);
   for (const a of state.animals) normalizeAnimal(a);
+  // Work areas (version 5): a person in an area that isn't there works in the whole zoo.
+  state.areas = Array.isArray(data.areas) ? data.areas : [];
+  for (const m of state.staff ?? []) if (m.area != null && !state.areas.some((a) => a.id === m.area)) m.area = null;
   state.version = SAVE_VERSION;
   return state;
 }

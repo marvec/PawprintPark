@@ -12,7 +12,7 @@ import { closeDay, closeMonth, earn, spend } from './ledger.js';
 import { addXp, isUnlocked, newYear, progressOf } from './progression.js';
 import { DAYS_PER_MONTH, DAYS_PER_YEAR, HOURS, MINUTES_PER_DAY, isZooOpen } from './time.js';
 import { payday, staffDay } from './staff.js';
-import { countKinds, crowdClosed, crowdDay, crowdHour, crowdOf, dayHappiness, visitorMood } from './visitors.js';
+import { ATTRACTION_KINDS, STAND_KINDS, countKinds, crowdClosed, crowdDay, crowdHour, crowdOf, dayHappiness, normalizePrices, visitorMood } from './visitors.js';
 
 const clamp = (v, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, v));
 const OPEN_HOURS = HOURS.close - HOURS.open;
@@ -78,14 +78,24 @@ export function pricePrediction(state) {
   });
 }
 
-/** Sets the entrance fee's step, or the stands' (`which` 'stands'). */
-export function setPrice(state, step, which = 'entrance') {
+/**
+ * Sets a price's slider step (PRD §11.2): the entrance fee, one stand type's (`which` 'stands', `kind` its id) or one
+ * attraction's tickets (`which` 'tickets').
+ */
+export function setPrice(state, step, which = 'entrance', kind = null) {
   const s = Math.round(step);
-  if (!(s >= 0 && s < ECONOMY.priceSteps.length) || !['entrance', 'stands'].includes(which)) return { ok: false, reason: 'unknown' };
-  state.prices = { ...state.prices, [which]: s };
-  if (which === 'stands') return { ok: true, step: s };
-  state.flags.feeSet = true;
-  return { ok: true, step: s, fee: feeAt(state, s) };
+  if (!(s >= 0 && s < ECONOMY.priceSteps.length)) return { ok: false, reason: 'unknown' };
+  if (which === 'entrance') {
+    state.prices = { ...normalizePrices(state.prices), entrance: s };
+    state.flags.feeSet = true;
+    return { ok: true, step: s, fee: feeAt(state, s) };
+  }
+  const kinds = which === 'stands' ? STAND_KINDS : which === 'tickets' ? ATTRACTION_KINDS : [];
+  if (!kinds.includes(kind)) return { ok: false, reason: 'unknown' };
+  const prices = normalizePrices(state.prices);
+  prices[which] = { ...prices[which], [kind]: s };
+  state.prices = prices;
+  return { ok: true, step: s };
 }
 
 /** Visitor happiness now (PRD §10.2): their needs, the prices, litter, landmarks and decorations (visitors.js). */

@@ -22,7 +22,7 @@ import { buyablePlots } from '../core/plots.js';
 import { calendarOf, DAYS_PER_MONTH, isNight, START_MINUTE, temperatureAt } from '../core/time.js';
 import {
   appealOf, canFund, fairFee, loanLimit, priceStep, pricePrediction, projectCost, reputationTarget, storeCapacity,
-  storeUpgrade, storeUsed, zooFoodNeed,
+  storeUpgrade, storeUsed, visitorsPerDay, zooFoodNeed,
 } from '../core/economy.js';
 import { achievementsOf, goalProgress, tutorialActive, tutorialSteps } from '../core/goals.js';
 import { bredForSale, canPart, fitOf, marketOf } from '../core/market.js';
@@ -32,8 +32,9 @@ import { enclosuresOf } from '../core/care.js';
 import { isPiece, ownsLandmark, piecePrice } from '../core/build.js';
 import { pieceLevel } from '../core/progression.js';
 import { capacityOf, hiringList, hiringWeek, isRoleUnlocked, monthlyWages, nightBeds, ROLES, roleLevel, workloadOf } from '../core/staff.js';
-import { standPrice, visitorMood } from '../core/visitors.js';
+import { ATTRACTION_KINDS, countKinds, salesPrediction, STAND_KINDS, standStep, ticketStep, visitorMood } from '../core/visitors.js';
 import { kindsOf } from '../data/world.js';
+import { AREA_COLORS, AREA_MAX, areaOfStaff, areasOf, findArea, staffInArea } from '../core/areas.js';
 import { MINUTES_PER_DAY } from '../core/time.js';
 
 export { xpToNext };
@@ -377,15 +378,21 @@ export function recordsModel(state) {
   };
 }
 
-/** The price sliders: the fee and the predicted visitors at each step, against today's; the stands' step. */
+/**
+ * The price sliders (PRD §11.2): the fee and the predicted visitors at each step, against today's; then one slider
+ * per stand type built and per attraction built, each with its prediction (how many buy or ride a day) at every step.
+ */
 export function pricesModel(state) {
+  const n = countKinds(state);
+  const visitors = visitorsPerDay(state);
+  const row = (which, kind, step) => ({ kind, step, steps: salesPrediction(state, which, kind, visitors), count: n[kind] });
   return {
     step: priceStep(state),
     fair: fairFee(state),
     steps: pricePrediction(state),
     appeal: Math.round(appealOf(state)),
-    standStep: state.prices?.stands ?? ECONOMY.fairStep,
-    hotdog: ECONOMY.priceSteps.map((_, i) => standPrice('hotdog', i)),
+    stands: STAND_KINDS.filter((k) => n[k]).map((k) => row('stands', k, standStep(state, k))),
+    tickets: ATTRACTION_KINDS.filter((k) => n[k]).map((k) => row('tickets', k, ticketStep(state, k))),
   };
 }
 
@@ -463,21 +470,26 @@ export function staffModel(state, minute = state.clock.minute) {
   const week = hiringWeek(minute);
   const nextWeek = (week + 1) * ECONOMY.hiringDays * MINUTES_PER_DAY;
   const zoneOf = (m) => (m.zone ? m.zone.map((id) => placeOf(state, id)).filter(Boolean) : null);
+  const workArea = (m) => {
+    const a = areaOfStaff(state, m);
+    return a ? { id: a.id, name: a.name, color: AREA_COLORS[a.color] } : null;
+  };
   const person = (m) => ({ id: m.id, role: m.role, name: m.name, quality: m.quality, speed: speedPips(m.speed), wage: m.wage, capacity: Math.round(capacityOf({ ...m, unpaid: 0 })) });
   return {
     refreshDays: Math.max(1, Math.ceil((nextWeek - minute) / MINUTES_PER_DAY)),
     candidates: hiringList(state, minute)
       .sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role))
       .map((c) => ({ ...person(c), id: c.id, locked: isRoleUnlocked(state, c.role) ? 0 : roleLevel(c.role), short: state.coins < c.wage })),
-    team: (state.staff ?? []).map((m) => ({ ...person(m), zone: zoneOf(m), night: m.night, unpaid: !!m.unpaid, done: Math.round(m.done) })),
+    team: (state.staff ?? []).map((m) => ({ ...person(m), zone: zoneOf(m), area: workArea(m), night: m.night, unpaid: !!m.unpaid, done: Math.round(m.done) })),
     wages: monthlyWages(state),
     beds: nightBeds(state),
     nights: (state.staff ?? []).filter((m) => m.night).length,
     workload: workload(state),
+    areas: areasOf(state).length,
   };
 }
 
-/** The work-zone sheet for one person: the whole zoo, or the enclosures picked. */
+/** The work-zone sheet for one person: the whole zoo, a work area, or the enclosures picked. */
 export function zonesModel(state, id) {
   const m = (state.staff ?? []).find((x) => x.id === id);
   if (!m) return null;
@@ -485,8 +497,33 @@ export function zonesModel(state, id) {
     id,
     name: m.name,
     role: m.role,
-    all: !m.zone,
-    enclosures: enclosuresOf(state).map((p) => ({ id: p.id, place: placeOf(state, p.id), on: !!m.zone?.includes(p.id), animals: state.animals.filter((a) => a.enclosure === p.id).length })),
+    all: !m.zone && m.area == null,
+    areas: areasOf(state).map((a) => ({ id: a.id, name: a.name, color: AREA_COLORS[a.color], on: m.area === a.id, enclosures: a.enclosures.length })),
+    enclosures: enclosuresOf(state).map((p) => ({ id: p.id, place: placeOf(state, p.id), on: m.area == null && !!m.zone?.includes(p.id), animals: state.animals.filter((a) => a.enclosure === p.id).length })),
+  };
+}
+
+/**
+ * The work-areas sheet (PRD §9, the approved M3 zones screen): every area with its colour and how many work there;
+ * the one being edited with its name, colour, people and enclosures.
+ */
+export function areasModel(state, selected = null) {
+  const list = areasOf(state);
+  const a = findArea(state, selected) ?? list[0] ?? null;
+  const inIt = a ? staffInArea(state, a.id) : [];
+  return {
+    areas: list.map((x) => ({ id: x.id, name: x.name, color: AREA_COLORS[x.color], staff: staffInArea(state, x.id).length, enclosures: x.enclosures.length })),
+    full: list.length >= AREA_MAX,
+    colors: AREA_COLORS,
+    selected: a
+      ? {
+          id: a.id,
+          name: a.name,
+          color: a.color,
+          staff: (state.staff ?? []).map((m) => ({ id: m.id, name: m.name, role: m.role, on: inIt.includes(m), elsewhere: m.area != null && m.area !== a.id ? findArea(state, m.area)?.name ?? null : null })),
+          enclosures: enclosuresOf(state).map((p) => ({ id: p.id, place: placeOf(state, p.id), on: a.enclosures.includes(p.id), animals: state.animals.filter((x) => x.enclosure === p.id).length })),
+        }
+      : null,
   };
 }
 
