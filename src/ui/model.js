@@ -29,6 +29,12 @@ import { bredForSale, canPart, fitOf, marketOf } from '../core/market.js';
 import { biomeLevel, equipmentLevel, isUnlocked, progressOf } from '../core/progression.js';
 import { total } from '../core/ledger.js';
 import { enclosuresOf } from '../core/care.js';
+import { isPiece, ownsLandmark, piecePrice } from '../core/build.js';
+import { pieceLevel } from '../core/progression.js';
+import { capacityOf, hiringList, hiringWeek, isRoleUnlocked, monthlyWages, nightBeds, ROLES, roleLevel, workloadOf } from '../core/staff.js';
+import { standPrice, visitorMood } from '../core/visitors.js';
+import { kindsOf } from '../data/world.js';
+import { MINUTES_PER_DAY } from '../core/time.js';
 
 export { xpToNext };
 
@@ -117,6 +123,7 @@ export function alertText(ctx, state, al) {
   if (params.food) params.food = ctx.t(`food.${params.food}`);
   if (params.illness) params.illness = ctx.t(`illness.${params.illness}`);
   if (params.severity) params.severity = ctx.t(`severity.${params.severity}`);
+  if (params.role) params.role = ctx.t(`role.${params.role}.plural`);
   return ctx.t(al.key, params);
 }
 
@@ -176,6 +183,8 @@ export function animalModel(ctx, session, id) {
     medicine: med ? { ok: med.ok, reason: med.reason ?? null, id: med.medicine ?? null, chore: chores.find((c) => c.kind === 'medicine') ?? null } : null,
     vet: { ok: vet.ok, reason: vet.ok ? null : vet.reason, cost: vet.cost, arriveHours: call ? Math.max(1, Math.ceil((call.arrive - minute) / 60)) : null },
     history: [...a.history].reverse().map((h) => ({ ...h, daysAgo: Math.floor((minute - h.minute) / 1440) })),
+    // The last visitor incident (PRD §10.3) for a week, so the details say why the animal is off.
+    incident: a.incident && minute - a.incident.minute < 7 * 1440 ? { kind: a.incident.kind, ago: Math.max(0, Math.round(minute - a.incident.minute)) } : null,
     breeding: {
       allowed: a.breeding,
       pregnant: !!a.pregnancy,
@@ -368,23 +377,21 @@ export function recordsModel(state) {
   };
 }
 
-/** The entrance fee's slider: the fee and the predicted visitors at each step, against today's. */
+/** The price sliders: the fee and the predicted visitors at each step, against today's; the stands' step. */
 export function pricesModel(state) {
-  return { step: priceStep(state), fair: fairFee(state), steps: pricePrediction(state), appeal: Math.round(appealOf(state)) };
+  return {
+    step: priceStep(state),
+    fair: fairFee(state),
+    steps: pricePrediction(state),
+    appeal: Math.round(appealOf(state)),
+    standStep: state.prices?.stands ?? ECONOMY.fairStep,
+    hotdog: ECONOMY.priceSteps.map((_, i) => standPrice('hotdog', i)),
+  };
 }
 
-/** Work points a day each role has to do (economy.md §3.3), for the workload rows. */
-function workload(state) {
-  const animals = state.animals.length;
-  const encl = enclosuresOf(state).length;
-  const visitors = state.ledger.days.at(-1)?.visitors ?? 0;
-  return [
-    { role: 'caretaker', work: Math.round(animals * 2.5 + encl * 1.5), capacity: 0, staff: 0 },
-    { role: 'janitor', work: Math.round(visitors / 25), capacity: 0, staff: 0 },
-    { role: 'guard', work: encl, capacity: 0, staff: 0, unit: 'enclosures' },
-    { role: 'vet', work: animals, capacity: 0, staff: 0, unit: 'animals' },
-  ];
-}
+/** Each role's work against its staff's capacity (economy.md §3.3), with the hint and the unit guards and vets use. */
+const workload = (state) =>
+  workloadOf(state).map((w) => ({ ...w, work: Math.round(w.work), capacity: Math.round(w.capacity), unit: { guard: 'enclosures', vet: 'animals' }[w.role] }));
 
 /**
  * The statistics page (PRD §11.8): the last 12 months' books, the last 4 weeks' visitors, reputation and its drivers,
@@ -407,6 +414,7 @@ export function statsModel(state) {
     target: Math.round(rep.target),
     drivers: rep.drivers,
     workload: workload(state),
+    visitors: visitorsModel(state),
     food: Object.keys(need).map((id) => ({ id, stock: state.store.food[id] ?? 0, perDay: need[id] })),
     store: { used: storeUsed(state), capacity: storeCapacity(state) },
     welfare: {
@@ -419,6 +427,66 @@ export function statsModel(state) {
     loan: { amount: state.loan ?? 0, limit: loanLimit(state), rate: Math.round(ECONOMY.loanInterest * 100), step: ECONOMY.loanStep },
     fee: { step: priceStep(state), fair: fairFee(state) },
     coins: Math.round(state.coins),
+  };
+}
+
+/** The visitors' mood for the statistics page: happiness, each need, and what spoils it most (PRD §10.2, §11.8). */
+export function visitorsModel(state) {
+  const m = visitorMood(state);
+  return { happiness: m.happiness, needs: m.needs, reasons: m.reasons, litter: m.litter, landmarks: m.landmarks, decorations: m.decorations, inPark: state.crowd?.inPark ?? 0 };
+}
+
+/**
+ * The shop's Facilities or Decorations section (PRD §11.5): each piece with its price, the level it opens at, and
+ * whether it's built (landmarks are one of a kind) or the coins are short. Decorations end with the landmarks.
+ * @param {'facilities' | 'decorations'} section
+ */
+export function piecesModel(state, section) {
+  const level = state.level ?? 1;
+  const row = (id) => {
+    const price = piecePrice(id);
+    const owned = ownsLandmark(state, id);
+    return { id, price, locked: level < pieceLevel(id) ? pieceLevel(id) : 0, owned, short: !owned && state.coins < price, upkeep: (ECONOMY.facilities[id] ?? ECONOMY.decorations[id])?.upkeep ?? 0 };
+  };
+  if (section === 'facilities') return { facilities: kindsOf('facility').filter(isPiece).map(row), landmarks: [], decorations: [] };
+  return { facilities: [], decorations: kindsOf('decoration').map(row), landmarks: kindsOf('landmark').map(row) };
+}
+
+/** Speed (0.8–1.25) as pips 1–5, like quality. */
+export const speedPips = (speed) => Math.max(1, Math.min(5, Math.round(1 + (4 * (speed - ECONOMY.staffSpeed[0])) / (ECONOMY.staffSpeed[1] - ECONOMY.staffSpeed[0]))));
+
+/**
+ * The staff screen (PRD §9): this week's candidates, the team with their zones and shifts, the wages and beds, and
+ * the workload with its hints.
+ */
+export function staffModel(state, minute = state.clock.minute) {
+  const week = hiringWeek(minute);
+  const nextWeek = (week + 1) * ECONOMY.hiringDays * MINUTES_PER_DAY;
+  const zoneOf = (m) => (m.zone ? m.zone.map((id) => placeOf(state, id)).filter(Boolean) : null);
+  const person = (m) => ({ id: m.id, role: m.role, name: m.name, quality: m.quality, speed: speedPips(m.speed), wage: m.wage, capacity: Math.round(capacityOf({ ...m, unpaid: 0 })) });
+  return {
+    refreshDays: Math.max(1, Math.ceil((nextWeek - minute) / MINUTES_PER_DAY)),
+    candidates: hiringList(state, minute)
+      .sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role))
+      .map((c) => ({ ...person(c), id: c.id, locked: isRoleUnlocked(state, c.role) ? 0 : roleLevel(c.role), short: state.coins < c.wage })),
+    team: (state.staff ?? []).map((m) => ({ ...person(m), zone: zoneOf(m), night: m.night, unpaid: !!m.unpaid, done: Math.round(m.done) })),
+    wages: monthlyWages(state),
+    beds: nightBeds(state),
+    nights: (state.staff ?? []).filter((m) => m.night).length,
+    workload: workload(state),
+  };
+}
+
+/** The work-zone sheet for one person: the whole zoo, or the enclosures picked. */
+export function zonesModel(state, id) {
+  const m = (state.staff ?? []).find((x) => x.id === id);
+  if (!m) return null;
+  return {
+    id,
+    name: m.name,
+    role: m.role,
+    all: !m.zone,
+    enclosures: enclosuresOf(state).map((p) => ({ id: p.id, place: placeOf(state, p.id), on: !!m.zone?.includes(p.id), animals: state.animals.filter((a) => a.enclosure === p.id).length })),
   };
 }
 

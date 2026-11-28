@@ -1,7 +1,7 @@
 // The zoo's money and standing (PRD §11): appeal, visitors and the entrance fee, reputation, loans, the star
 // exchange, the storehouse, conservation projects, and the hourly, daily and monthly bookkeeping. Every number comes
-// from src/data/economy.js (economy.md explains them). Visitors are counted for the whole crowd; M8 adds their needs,
-// stands and the walking sample, M9 the weather.
+// from src/data/economy.js (economy.md explains them). Visitors are counted for the whole crowd (visitors.js: their
+// needs, the stands, litter and incidents); staff are paid monthly (staff.js); M9 adds the weather.
 
 import { ECONOMY } from '../data/economy.js';
 import { NEEDS } from '../data/animals.js';
@@ -10,7 +10,9 @@ import { enclosuresOf } from './care.js';
 import { headOf } from './enclosure.js';
 import { closeDay, closeMonth, earn, spend } from './ledger.js';
 import { addXp, isUnlocked, newYear, progressOf } from './progression.js';
-import { DAYS_PER_YEAR, HOURS, MINUTES_PER_DAY, isZooOpen } from './time.js';
+import { DAYS_PER_MONTH, DAYS_PER_YEAR, HOURS, MINUTES_PER_DAY, isZooOpen } from './time.js';
+import { payday, staffDay } from './staff.js';
+import { countKinds, crowdClosed, crowdDay, crowdHour, crowdOf, dayHappiness, visitorMood } from './visitors.js';
 
 const clamp = (v, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, v));
 const OPEN_HOURS = HOURS.close - HOURS.open;
@@ -76,24 +78,31 @@ export function pricePrediction(state) {
   });
 }
 
-/** Sets the entrance fee's step. */
-export function setPrice(state, step) {
+/** Sets the entrance fee's step, or the stands' (`which` 'stands'). */
+export function setPrice(state, step, which = 'entrance') {
   const s = Math.round(step);
-  if (!(s >= 0 && s < ECONOMY.priceSteps.length)) return { ok: false, reason: 'unknown' };
-  state.prices = { ...state.prices, entrance: s };
+  if (!(s >= 0 && s < ECONOMY.priceSteps.length) || !['entrance', 'stands'].includes(which)) return { ok: false, reason: 'unknown' };
+  state.prices = { ...state.prices, [which]: s };
+  if (which === 'stands') return { ok: true, step: s };
   state.flags.feeSet = true;
   return { ok: true, step: s, fee: feeAt(state, s) };
 }
 
-/** Visitor happiness: a calm base and the price (M8 adds their needs: stands, toilets, benches, litter). */
-export const visitorHappiness = (state) => clamp(ECONOMY.visitorHappiness + ECONOMY.priceSteps[priceStep(state)].happiness);
+/** Visitor happiness now (PRD §10.2): their needs, the prices, litter, landmarks and decorations (visitors.js). */
+export const visitorHappiness = (state) => visitorMood(state).happiness;
 
 // ---- Reputation (economy.md §6) -------------------------------------------------------------------------------------
 
-/** Average cleanliness of the enclosures (100 with none). */
+/**
+ * The zoo's cleanliness: the enclosures' average, less for litter on the paths (a point per 4 pieces per 100
+ * visitors, up to 30).
+ */
 export function cleanlinessOf(state) {
   const list = enclosuresOf(state);
-  return list.length ? list.reduce((s, p) => s + p.care.cleanliness, 0) / list.length : 100;
+  const enclosures = list.length ? list.reduce((s, p) => s + p.care.cleanliness, 0) / list.length : 100;
+  const c = crowdOf(state);
+  const litter = Math.min(30, (c.litter * 25) / Math.max(100, c.dayVisitors));
+  return clamp(enclosures - litter);
 }
 
 /** Species variety and rarity, 0–100: a point per species plus a quarter per tier above the first. */
@@ -278,15 +287,30 @@ export const projectsFunded = (state) => Object.values(progressOf(state).project
 /** Each open hour, a tenth of the day's visitors come in and pay the entrance fee. */
 export function hourEconomy(state, hour) {
   const minute = hour * 60;
-  if (!isZooOpen(minute)) return [];
+  if (!isZooOpen(minute)) {
+    crowdClosed(state);
+    return [];
+  }
   const appeal = appealOf(state, minute);
   const perHour = visitorsPerDay(state, priceStep(state), appeal) / OPEN_HOURS + (state.ledger.carry ?? 0);
   const come = Math.floor(perHour);
   state.ledger.carry = perHour - come;
-  if (!come) return [];
-  state.ledger.today.visitors += come;
-  earn(state, 'tickets', come * feeAt(state, priceStep(state), appeal));
-  return [];
+  if (come) {
+    state.ledger.today.visitors += come;
+    earn(state, 'tickets', come * feeAt(state, priceStep(state), appeal));
+  }
+  // The crowd: stands, litter, toilets, happiness and incidents (visitors.js).
+  return crowdHour(state, hour, come);
+}
+
+/** Monthly upkeep of the facilities, decorations and landmarks (economy.md §3.6). */
+export function piecesUpkeep(state) {
+  let coins = 0;
+  for (const [kind, n] of Object.entries(countKinds(state))) {
+    const f = ECONOMY.facilities[kind] ?? ECONOMY.decorations[kind];
+    if (f && kind !== 'storehouse') coins += f.upkeep * n;
+  }
+  return coins;
 }
 
 /**
@@ -303,14 +327,16 @@ export function dayEconomy(state, day) {
   if (Object.keys(spoiled).length) events.push({ type: 'spoiled', food: spoiled });
   stepReputation(state, minute);
 
-  // The happy-zoo star: every animal at or above the threshold that day.
+  // The happy-zoo star: every animal at or above the threshold that day (on every `happyStarDays`-th such day).
   const pr = progressOf(state);
   const happy = state.animals.length > 0 && state.animals.every((a) => a.stats.happiness >= ECONOMY.happyThreshold);
   if (happy) {
-    state.stars += ECONOMY.happyStars;
     pr.happyDays++;
     pr.happyStreak++;
-    events.push({ type: 'happy-star', stars: ECONOMY.happyStars });
+    if (pr.happyDays % ECONOMY.happyStarDays === 0) {
+      state.stars += ECONOMY.happyStars;
+      events.push({ type: 'happy-star', stars: ECONOMY.happyStars });
+    }
   } else pr.happyStreak = 0;
 
   // The day's record, and the year's for the awards.
@@ -321,16 +347,25 @@ export function dayEconomy(state, day) {
   y.happiness += averageHappiness(state);
   y.visitors += visitors;
   y.cleanliness += cleanlinessOf(state);
-  closeDay(state, day - 1, visitorHappiness(state));
+  closeDay(state, day - 1, dayHappiness(state));
+  crowdDay(state, visitors);
+  staffDay(state);
   return events;
 }
 
-/** The monthly bookkeeping: loan interest (and wages from M8); the month goes into the history. */
+/**
+ * The monthly bookkeeping: the facilities' upkeep and loan interest for the month that ended go into its books;
+ * then payday for the staff (PRD §9) opens the new month.
+ */
 export function monthEconomy(state, month) {
   const interest = Math.round((state.loan ?? 0) * ECONOMY.loanInterest);
   spend(state, 'loan', interest);
+  spend(state, 'upkeep', piecesUpkeep(state));
   closeMonth(state, month - 1);
-  return interest ? [{ type: 'interest', coins: interest }] : [];
+  crowdOf(state).sales = {};
+  const events = payday(state, month * DAYS_PER_MONTH * MINUTES_PER_DAY);
+  if (interest) events.unshift({ type: 'interest', coins: interest });
+  return events;
 }
 
 /** XP and its level-ups, as events. */

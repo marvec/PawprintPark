@@ -1,6 +1,7 @@
 // Keeper chores (PRD §4): walk up to the target and press the action button; a ring fills for 1–2 seconds and the
 // chore is done. Chores: fill a feeder, fill water, pick up poop, clean the enclosure, give medicine, pet, brush, give a
-// treat, repair a fence. Food and medicine come out of the storehouse.
+// treat, repair a fence, clean the toilets, pick up litter. Food and medicine come out of the storehouse. Staff do the
+// same chores through `doChore` (staff.js).
 //
 // Which chores the keeper can do depends on where the keeper stands: inside an enclosure (through its keeper gate)
 // for most of them, within reach of the feeder, the water point or a poop pile for those, and near the fence (inside
@@ -10,7 +11,7 @@ import { CARE, NEEDS } from '../data/animals.js';
 import { canMedicate, medicate } from './illness.js';
 import { dailyNeed, feederCount, feederStatus, freshness } from './care.js';
 import { enclosureAt, equipmentLayout, frameOf, isHouse, partsOf, pileAt } from './enclosure.js';
-import { footprintRect } from './paths.js';
+import { doorTile, footprintRect } from './paths.js';
 import { residentsOf } from './needs.js';
 import { MINUTES_PER_HOUR } from './time.js';
 
@@ -25,13 +26,18 @@ export const CHORES = {
   treat: { seconds: 1.0, xp: 2, icon: 'gift' },
   pet: { seconds: 1.2, xp: 2, icon: 'hand' },
   brush: { seconds: 1.6, xp: 2, icon: 'brush' },
+  toilet: { seconds: 2.0, xp: 3, icon: 'sparkle' },
+  litter: { seconds: 1.2, xp: 1, icon: 'trash' },
 };
+
+/** Litter pieces the keeper picks up in one go. */
+export const LITTER_PICK = 10;
 
 /** How close (tiles) the keeper must stand to the feeder, a water point, a pile, a fence or the chute. */
 export const REACH = 1.7;
 
 /**
- * @typedef {{ kind: keyof typeof CHORES, enclosure: number, animal?: number, serial?: number, x: number, z: number,
+ * @typedef {{ kind: keyof typeof CHORES, enclosure: number | null, animal?: number, serial?: number, x: number, z: number,
  *   ok: boolean, reason?: string, extra?: boolean }} Chore
  *   `x`, `z`: where the target is (tiles); `ok` false with a `reason` when it can't be done (e.g. no food in stock);
  *   `extra`: not needed now (filling a feeder that already holds today's food).
@@ -131,6 +137,19 @@ export function choresNear(state, keeper, minute) {
       }
     }
   }
+  // Visitors' mess: the toilets from their door, litter anywhere outside the enclosures (janitors' work, PRD §9).
+  const crowd = state.crowd;
+  if (crowd && !here) {
+    for (const t of state.placements) {
+      if (t.kind !== 'toilet' || crowd.toilets >= 90) continue;
+      const d = doorTile(t);
+      if (dist(keeper, d.x + 0.5, d.z + 0.5) <= REACH + 1) {
+        out.push({ kind: 'toilet', enclosure: t.id, x: d.x + 0.5, z: d.z + 0.5, ok: true });
+        break;
+      }
+    }
+    if (crowd.litter >= 1) out.push({ kind: 'litter', enclosure: null, x: keeper.x, z: keeper.z, ok: true });
+  }
   const order = Object.keys(CHORES);
   return out.sort((a, b) => Number(b.ok) - Number(a.ok) || Number(!!a.extra) - Number(!!b.extra) || order.indexOf(a.kind) - order.indexOf(b.kind));
 }
@@ -159,6 +178,14 @@ export const bestChore = (state, keeper, minute) => choresNear(state, keeper, mi
  * @returns {{ ok: boolean, reason?: string, xp?: number, added?: Record<string, number>, short?: string[], event?: object }}
  */
 export function doChore(state, c, minute) {
+  if (c.kind === 'litter' || c.kind === 'toilet') {
+    const crowd = state.crowd;
+    if (!crowd) return { ok: false, reason: 'gone' };
+    if (c.kind === 'toilet') crowd.toilets = 100;
+    else if (crowd.litter < 1) return { ok: false, reason: 'gone' };
+    else crowd.litter = Math.max(0, crowd.litter - LITTER_PICK);
+    return { ok: true, xp: CHORES[c.kind].xp };
+  }
   const p = state.placements.find((q) => q.id === c.enclosure);
   if (!p) return { ok: false, reason: 'gone' };
   const care = p.care;

@@ -46,9 +46,9 @@ describe('the showcase zoo', () => {
     expect(of('dirt')[0].care.poop).toBeGreaterThan(0);
   });
 
-  test('it starts from a new zoo: the gate, the storehouse, the sheep and the empty enclosure', () => {
+  test('it starts from a new zoo: the gate, the storehouse, the sheep, the empty enclosure, the wall and the shelf', () => {
     const start = zoo.placements.filter((p) => p.section === 'start');
-    expect(start.map((p) => p.kind).sort()).toEqual(['enclosure', 'enclosure', 'entrance-gate', 'storehouse']);
+    expect(start.map((p) => p.kind).sort()).toEqual(['conservation-wall', 'enclosure', 'enclosure', 'entrance-gate', 'storehouse', 'trophy-shelf']);
     expect(start.find((p) => p.dirty).residents[0].species).toBe('domestic-sheep');
   });
 
@@ -173,7 +173,10 @@ describe('the world scene', () => {
     expect(world.terrain.water).toBeDefined();
     expect(world.paths).toBeDefined();
     expect(world.lamps.count).toBeGreaterThan(10);
-    expect(world.enclosures.length).toBe(zoo.placements.length);
+    // Enclosures, the gate and the storehouse; the other pieces only take their tiles (the game's pieces layer draws them).
+    const drawn = zoo.placements.filter((p) => p.kind === 'enclosure' || p.kind === 'entrance-gate' || p.kind === 'storehouse');
+    expect(world.enclosures.length).toBe(drawn.length);
+    expect(drawn.length).toBeLessThan(zoo.placements.length);
   });
 
   test('building clears the trees and rocks under footprints and paths', () => {

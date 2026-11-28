@@ -59,7 +59,7 @@ export const ECONOMY = {
 
   // ---- Visitors and prices (economy.md §2.2, §2.3) --------------------------------------------------------------
   /** visitors/day = visitorK × Appeal^visitorExp × (0.5 + reputation / 100) × price step × weather. */
-  visitorK: 12,
+  visitorK: 14,
   visitorExp: 0.5,
   /** Weather's effect on visitors (M9 brings the weather; until then every day is sunny). */
   weatherVisitors: { sun: 1, heat: 0.8, rain: 0.7, snow: 0.6 },
@@ -79,8 +79,91 @@ export const ECONOMY = {
     { price: 1.6, visitors: 0.65, happiness: -15 },
   ],
   fairStep: 2,
-  /** Visitor happiness before visitors' own needs exist (M8 replaces it with the crowd model). */
-  visitorHappiness: 60,
+
+  // ---- The crowd (economy.md §2.4, §2.6; PRD §10) ---------------------------------------------------------------
+  /** Visitors stay this many hours, so the crowd in the park is the last few hours' arrivals. */
+  stayHours: 3,
+  /**
+   * Stands (economy.md §2.4): the fair price, the chance a visitor buys, the need it meets, and how many visitors one
+   * stand serves a day. `goods` of every sale is the cost of what was sold.
+   */
+  stands: {
+    drinks: { price: 2, chance: 0.5, need: 'thirst', serves: 250, income: 'food' },
+    coffee: { price: 3, chance: 0.3, need: 'thirst', serves: 250, income: 'food' },
+    'ice-cream': { price: 3, chance: 0.3, need: 'hunger', serves: 250, income: 'food' },
+    hotdog: { price: 4, chance: 0.4, need: 'hunger', serves: 250, income: 'food' },
+    restaurant: { price: 10, chance: 0.15, need: 'hunger', serves: 500, income: 'food' },
+    souvenir: { price: 8, chance: 0.2, need: 'fun', serves: 250, income: 'souvenirs' },
+  },
+  goods: 0.4,
+  /** Attractions: visitors a day each one entertains (free rides; their upkeep is the cost). */
+  attractions: { playground: 300, carousel: 300, 'show-arena': 800 },
+  /** Visitors a day one toilet, one bench and one shady decoration (a tree, a bush) serve. */
+  toiletServes: 300,
+  benchServes: 40,
+  shadeServes: 25,
+  /**
+   * Visitors' needs (PRD §10.2): each scores from `floor` with nothing to meet it up to 100 when there's enough for
+   * everyone; happiness is their weighted average plus the prices, litter and landmarks. Animals alone are some fun.
+   */
+  visitorNeeds: {
+    hunger: { weight: 0.2, floor: 40 },
+    thirst: { weight: 0.2, floor: 40 },
+    toilet: { weight: 0.2, floor: 35 },
+    rest: { weight: 0.15, floor: 45 },
+    fun: { weight: 0.25, floor: 55 },
+  },
+  /**
+   * Litter: pieces per visitor, the share bins catch (each bin serves `binServes` visitors a day), the happiness lost
+   * per piece per 100 visitors, and the share that blows away or gets picked up by visitors each day.
+   */
+  litterPerVisitor: 0.08,
+  binCatch: 0.85,
+  binServes: 150,
+  litterHappiness: 0.3,
+  litterFade: 0.1,
+  /** Toilets get dirtier with use: points of cleanliness lost per 100 visits. */
+  toiletDirt: 12,
+  /** Landmarks: each adds this to visitor happiness, all together capped (economy.md §3.8). */
+  landmarkHappiness: 1,
+  landmarkCap: 5,
+  /** Decorations: a small happiness bonus each, capped. */
+  decorationHappiness: 0.2,
+  decorationCap: 3,
+  /**
+   * Incidents (PRD §10.3): each open hour each enclosure with animals has `incidentBase` × visitors in the park / 100
+   * of a chance (capped), less `guardCut` where a guard covers it.
+   */
+  incidentBase: 0.004,
+  incidentCap: 0.04,
+  guardCut: 0.85,
+
+  // ---- Staff (economy.md §3.3, PRD §9) ---------------------------------------------------------------------------
+  /**
+   * Each role's monthly wage and capacity from quality 1 to 5. Caretakers and janitors do work points a day; a guard
+   * covers a number of enclosures; a vet looks after a number of animals. Speed (0.8–1.25) scales both.
+   */
+  staffRoles: {
+    caretaker: { wage: [150, 450], capacity: [30, 70] },
+    janitor: { wage: [120, 360], capacity: [30, 70] },
+    guard: { wage: [180, 500], capacity: [4, 7] },
+    vet: { wage: [800, 2000], capacity: [25, 55] },
+  },
+  staffSpeed: [0.8, 1.25],
+  /** The hiring list: candidates per role, refreshed every `hiringDays`. */
+  hiringPerRole: 3,
+  hiringDays: 7,
+  /** Work points per chore (economy.md §3.3); litter is per piece, a toilet clean per 100 visits. */
+  workPoints: { poop: 0.5, water: 1, feed: 1, medicine: 2, repair: 3, clean: 3, litter: 0.1, toilet: 2, check: 0.5 },
+  /** The keeper's own work, for the hints: about this many points a day. */
+  keeperPoints: 20,
+  /** Day shifts run these hours; night shifts the rest, and need staff quarters (beds per quarters). */
+  dayShift: [6, 18],
+  quartersBeds: 6,
+  /** Unpaid staff work at this share of their capacity; a second missed payday and they quit. */
+  unpaidMorale: 0.6,
+  /** A role's hint asks for more hands above this workload. */
+  workloadHint: 1.0,
 
   // ---- Reputation (economy.md §6) -------------------------------------------------------------------------------
   startingReputation: 30,
@@ -134,6 +217,21 @@ export const ECONOMY = {
     'show-arena': { price: 15000, upkeep: 400 },
     carousel: { price: 3000, upkeep: 150 },
   },
+  /** Decorations (PRD §11.5): plants, rocks, fountains, statues; price and monthly upkeep. */
+  decorations: {
+    flowers: { price: 40, upkeep: 0 },
+    bush: { price: 30, upkeep: 0, shade: true },
+    tree: { price: 60, upkeep: 0, shade: true },
+    planter: { price: 50, upkeep: 0 },
+    hedge: { price: 40, upkeep: 0 },
+    rock: { price: 80, upkeep: 0 },
+    'bird-bath': { price: 300, upkeep: 0 },
+    fountain: { price: 1500, upkeep: 20 },
+    'statue-lion': { price: 2500, upkeep: 0 },
+    'statue-elephant': { price: 3000, upkeep: 0 },
+  },
+  /** Facilities, decorations and landmarks sell for this share of their price. */
+  pieceRefund: 0.5,
   /** Landmarks (PRD §11.9; M8 builds them): one of each, cheapest first, with the level each unlocks at. */
   landmarks: [
     { id: 'clock-tower', price: 50000, level: 10 },
@@ -173,8 +271,8 @@ export const ECONOMY = {
   birthXp: 25,
   newSpeciesXp: 25,
   newSpeciesXpPerTier: 25,
-  goalXp: 60,
-  goalXpPerLevel: 10,
+  goalXp: 100,
+  goalXpPerLevel: 20,
   awardXp: 150,
   /** Stars per level-up: 2, plus 1 per 10 levels (§4.1). */
   levelUpStars: 2,
@@ -182,6 +280,8 @@ export const ECONOMY = {
   /** Stars: the happy-zoo day (every animal at or above `happyThreshold`), the first birth of a species, a goal. */
   happyThreshold: 75,
   happyStars: 1,
+  /** The happy-zoo star comes on every n-th happy day (1: every one). */
+  happyStarDays: 2,
   firstBirthStars: 3,
   goalStars: [3, 5],
   /** The level each species tier unlocks at (§5), and each biome; a species needs both. */
@@ -189,7 +289,10 @@ export const ECONOMY = {
   biomeUnlock: { farmyard: 1, 'african-savanna': 2, wetland: 3, polar: 4, 'reptile-house': 4, 'asian-jungle': 5, coast: 6, aviary: 8 },
   /** Equipment unlocks: the basics from the start, the climate kit later. */
   equipmentUnlock: { feeder: 1, water: 1, toy: 1, shelter: 2, 'climbing-frame': 3, chute: 4, pool: 4, heater: 6, cooler: 6 },
-  /** Facilities unlock by level too (they're built from M8). */
+  /** Decorations unlock by level; facilities too. */
+  decorationUnlock: { flowers: 1, bush: 1, tree: 1, planter: 2, hedge: 2, rock: 2, 'bird-bath': 3, fountain: 5, 'statue-lion': 7, 'statue-elephant': 9 },
+  /** Staff roles unlock by level: the caretaker first (economy.md §1: first hire at about 30 minutes). */
+  staffUnlock: { caretaker: 3, janitor: 4, guard: 6, vet: 9 },
   facilityUnlock: { bin: 1, bench: 1, toilet: 2, drinks: 2, coffee: 3, hotdog: 4, 'ice-cream': 5, playground: 6, souvenir: 7, carousel: 8, quarters: 9, restaurant: 13, 'show-arena': 19 },
   /** The golf cart: the keeper rides it for quick-travel, this much faster. */
   cartUnlock: 8,

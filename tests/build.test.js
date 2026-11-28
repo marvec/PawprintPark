@@ -47,7 +47,7 @@ describe('costs', () => {
     state.stars = 100;
     state.coins = 10;
     expect(placeItem(state, map, SAVANNA_M, spot)).toEqual({ ok: false, reason: 'coins' });
-    expect(state.placements).toHaveLength(4);
+    expect(state.placements).toHaveLength(6);
     expect(state.stars).toBe(100);
   });
 });

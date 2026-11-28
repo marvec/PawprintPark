@@ -1,11 +1,12 @@
-// The zoo's clock work in one place: what runs each in-game hour, day, month and year (care, money, reputation,
-// rewards, goals, awards). The session's main loop and the pacing simulation both call `runHour`, so the game and
-// `bun run sim` run the same core.
+// The zoo's clock work in one place: what runs each in-game hour, day, month and year (care, staff, visitors, money,
+// reputation, rewards, goals, awards). The session's main loop and the pacing simulation both call `runHour`, so the
+// game and `bun run sim` run the same core.
 
 import { tickDay, tickHour } from './care.js';
 import { dayEconomy, hourEconomy, monthEconomy } from './economy.js';
 import { checkAchievements, checkGoals, fillGoals, tickTutorial, yearAwards } from './goals.js';
 import { rewardEvents } from './progression.js';
+import { staffHour } from './staff.js';
 import { DAYS_PER_MONTH, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_HOUR } from './time.js';
 
 /**
@@ -17,6 +18,8 @@ import { DAYS_PER_MONTH, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_HOUR } from '
  */
 export function runHour(state, hour) {
   const events = tickHour(state, hour);
+  // Staff work their shift through the same chores as the keeper (staff.js), then the visitors come (visitors.js).
+  events.push(...staffHour(state, hour));
   events.push(...hourEconomy(state, hour));
   if (hour % HOURS_PER_DAY === 0) {
     const day = hour / HOURS_PER_DAY;

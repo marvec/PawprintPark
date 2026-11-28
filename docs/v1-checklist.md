@@ -11,8 +11,8 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | 2 | World: terrain, enclosures, props, keeper, weather | approved | Approved 2026-11-08. Page `/mockups/world/`; screenshots and per-tier costs in [mockups/world/](mockups/world/README.md). Review: camera, fences, wear, levels, snow, night, locked land and buildings fine. Changed after review: no lamp at a gate or against a fence; the keeper is 1.8 m; the ground no longer flickers from far away; enclosures grow by joining (PRD §5). |
 | 3 | HUD and UI | approved | Approved 2026-11-09. Page `/mockups/ui/`; screens, URL params and screenshots in [mockups/ui/](mockups/ui/README.md). Review: everything looks good; no changes. |
 | 5b | World: a joined enclosure | approved | Approved 2026-11-17. Page `/mockups/world/?focus=joined`; `docs/mockups/world/joined-{high,low}.jpg`. Not a new look: the approved fences and ground, with the fence between two joined parts taken down (PRD §5, the M2 review's "enclosures grow by joining"). In the game: `docs/game/m05/joined-*.jpg`. |
-| 7 | People and buildings | awaiting review | Page `/mockups/people/`; views, URL params, screenshots and the crowd's cost per tier in [mockups/people/](mockups/people/README.md). Choices to review are under "Decisions to review" (M7). Review 2026-11-21: landmarks don't need many triangles; that and the M7 Problems go to milestone 7b. |
-| 7b | People and buildings follow-up: lean landmarks, footprints, lamps | awaiting review | Same page, `/mockups/people/`; triangle budgets, the cost before and after, and the retaken screenshots in [mockups/people/](mockups/people/README.md). Choices to review are under "Decisions to review" (M7b). |
+| 7 | People and buildings | approved | Approved 2026-11-28. Page `/mockups/people/`; views, URL params, screenshots and the crowd's cost per tier in [mockups/people/](mockups/people/README.md). Choices to review are under "Decisions to review" (M7). Review 2026-11-21: landmarks don't need many triangles; that and the M7 Problems go to milestone 7b. |
+| 7b | People and buildings follow-up: lean landmarks, footprints, lamps | approved | Approved 2026-11-28, with the review fixes in c709908 (the elephant fountain's arc and plinth, the stone elephant's trunk, the lion's legs, the reindeer, the raised flower beds, the playground). Same page, `/mockups/people/`; triangle budgets, the cost before and after, and the retaken screenshots in [mockups/people/](mockups/people/README.md). Choices to review are under "Decisions to review" (M7b). |
 
 ---
 
@@ -21,9 +21,9 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | ✓ | Requirement | M | Proof |
 |---|---|---|---|
 | [x] | Chores earn XP; happy animals and goals earn stars; visitors pay coins | 6 | `economy.test.js › XP and levels › the keeper’s chores earn small XP…`; `economy.test.js › the clock’s work… › the happy-zoo star comes on days every animal is happy`; `economy.test.js › goals… › always 3 active goals…`; `economy.test.js › the books › visitors pay tickets during opening hours…` |
-| [x] | Coins buy food, equipment, staff and facilities; stars buy enclosures and land | 6 | `economy.test.js › the books › every purchase lands in the books…`; `build.test.js › costs › enclosures cost stars…`; `› plots › a plot next to the zoo can be bought with stars…`. Staff and facilities are bought from M8 |
-| [x] | Levels unlock species, equipment and buildings | 6 | `economy.test.js › XP and levels › levels unlock species tiers, biomes and equipment…`; `docs/game/m06/levelup-desktop.jpg`, `shop-enclosures-desktop.jpg` (locked biomes). Facilities (buildings) carry unlock levels in `economy.js`; they show from M8 |
-| [ ] | Staff take over chores; the keeper can always step in | 8 | |
+| [x] | Coins buy food, equipment, staff and facilities; stars buy enclosures and land | 6 | `economy.test.js › the books › every purchase lands in the books…`; `build.test.js › costs › enclosures cost stars…`; `› plots › a plot next to the zoo can be bought with stars…`. Staff are hired and facilities built from M8 (`staff.test.js`, `visitors.test.js`) |
+| [x] | Levels unlock species, equipment and buildings | 6 | `economy.test.js › XP and levels › levels unlock species tiers, biomes and equipment…`; `docs/game/m06/levelup-desktop.jpg`, `shop-enclosures-desktop.jpg` (locked biomes). Facilities, decorations, landmarks and staff roles unlock by level from M8 (`visitors.test.js › … pieces cost coins only; they unlock by level…`) |
+| [x] | Staff take over chores; the keeper can always step in | 8 | `staff.test.js › staff work through the keeper’s chores › caretakers keep a zoo fed, watered and clean without the keeper`; the keeper's chores stay (`care.test.js`); `docs/game/m08/staff-work-desktop.jpg` |
 
 ## §2 Time
 
@@ -39,7 +39,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | Speed controls in the HUD, by keyboard, mouse and touch | 4 | `gameUi.test.js › game screens › the HUD shows the new zoo…`; keys 0–3 and F; `docs/game/m04/walk-desktop.jpg`, `night-phone.jpg` (skip to morning) |
 | [x] | The game pauses automatically while a full-screen menu is open on a phone | 4 | `bun scripts/game-shots.js` checks `shopPauses` (phone: true, desktop: false) and `menuPauses`; `docs/game/m04/shop-phone.jpg` |
 | [x] | Visitors leave in the evening; animals sleep at night and nocturnal species are active | 5 | `care.test.js › behaviour (PRD §6.9) › animals sleep at night; nocturnal ones are active at night and sleep by day`; `docs/game/m05/night-desktop.jpg`. Visitors come in M8 |
-| [ ] | Only staff with staff quarters work night shifts | 8 | |
+| [x] | Only staff with staff quarters work night shifts | 8 | `staff.test.js › capacity, zones and shifts › night shifts need staff quarters, with a bed each` |
 | [x] | Wages and loan interest are charged monthly | 6 | `economy.test.js › the books › loan interest is charged monthly (PRD §2, §11.4)`; wages go through the same monthly step once staff exist (M8; the simulation charges its stand-in caretakers there) |
 
 ## §3 World and map
@@ -56,7 +56,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | The world scene: terrain, water, trees, rocks, plots and paths drawn from the world state | 4 | `gameUi.test.js › the world view frees what it drops › …`; `docs/game/m04/overview-desktop.jpg`, `placed-desktop.jpg` |
 | [x] | The new-zoo flow asks for the name; the name shows on the entrance sign and in awards | 4 | `docs/game/m04/new-zoo-desktop.jpg`, `build-desktop.jpg` (the sign); `__pawprint.newZoo(seed, name)`. Awards come with achievements (M6) |
 | [x] | Land plots are bought with stars | 6 | `build.test.js › plots › a plot next to the zoo can be bought with stars, and then built on`; `docs/game/m04/land-desktop.jpg` |
-| [ ] | The entrance gate can be decorated | 8 | |
+| [x] | The entrance gate can be decorated | 8 | Decorations need no path, so they go right beside the gate (`visitors.test.js › … › decorations need no path; facilities connect to one`), and the jungle gate landmark is the themed gate; `docs/game/m08/entrance-desktop.jpg`. See "Decisions to review" (M8) |
 
 ## §4 The keeper, camera and controls
 
@@ -129,24 +129,24 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 
 | ✓ | Requirement | M | Proof |
 |---|---|---|---|
-| [ ] | Caretakers, janitors, guards and vets with their duties | 8 | |
-| [ ] | Candidates have work quality, speed and wage; the hiring list refreshes weekly | 8 | |
-| [ ] | Work zones: chosen enclosures, areas or the whole zoo | 8 | |
-| [ ] | Capacity in work points per day; workload vs capacity per role with hiring hints | 8 | |
-| [ ] | Uncovered work is left for the keeper and shows as alerts | 8 | |
-| [ ] | Night shifts need staff quarters | 8 | |
-| [ ] | A missed payday makes staff unpaid (morale drops, warning); a second one makes them quit | 8 | |
+| [x] | Caretakers, janitors, guards and vets with their duties | 8 | `staff.test.js › staff work through the keeper’s chores` (caretakers; janitors repair fences and pick up litter; vets treat without a call-out fee); `› guards cover enclosures nearest their post`; `docs/game/m08/staff-team-desktop.jpg` |
+| [x] | Candidates have work quality, speed and wage; the hiring list refreshes weekly | 8 | `staff.test.js › hiring (PRD §9) › the list has candidates for every role, the same all week, and a new list the next week`; `› better and faster staff cost more…`; `docs/game/m08/staff-hire-desktop.jpg` |
+| [x] | Work zones: chosen enclosures, areas or the whole zoo | 8 | `staff.test.js › capacity, zones and shifts › a zone is chosen enclosures or the whole zoo; a caretaker works only inside it`; `docs/game/m08/zones-desktop.jpg`. Named areas shared by several people are left for later ("Decisions to review", M8) |
+| [x] | Capacity in work points per day; workload vs capacity per role with hiring hints | 8 | `staff.test.js › workload against capacity (PRD §9, §11.8)`; `gameUi.test.js › staff, visitors and buildings (milestone 8) › the statistics page shows each role’s workload…`; `docs/game/m08/stats-staff-desktop.jpg` |
+| [x] | Uncovered work is left for the keeper and shows as alerts | 8 | `staff.test.js › … › without staff the same zoo goes hungry: uncovered work is left for the keeper and shows as alerts`; `› a workload above capacity raises an alert with the hint` |
+| [x] | Night shifts need staff quarters | 8 | `staff.test.js › capacity, zones and shifts › night shifts need staff quarters, with a bed each`; the team tab says so (`gameUi.test.js › … › the staff sheet lists candidates…`) |
+| [x] | A missed payday makes staff unpaid (morale drops, warning); a second one makes them quit | 8 | `staff.test.js › wages and missed paydays (PRD §9, §11.4) › a missed payday makes staff unpaid (they work less, and an alert warns); a second one and they quit` |
 
 ## §10 Visitors
 
 | ✓ | Requirement | M | Proof |
 |---|---|---|---|
-| [ ] | The core tracks visitor count, spending, needs and happiness for the whole crowd | 8 | |
-| [ ] | A capped sample walks around (about 40 on phones, 150 on desktop, by tier) | 8 | M7 mockup: `visitorCap` in `quality.js`, `docs/mockups/people/crowd-*.jpg` and its cost per tier |
-| [ ] | Emotion icons: happy, hungry, thirsty, toilet, tired, bored, disgusted, wowed | 8 | M7 mockup: `docs/mockups/people/emotions-*.jpg`; `peopleMockup.test.js › people: emotion icons` |
-| [ ] | Needs: food and drink stands, clean toilets, benches and shade, fun and souvenirs | 8 | |
-| [ ] | Unmet needs lower happiness, which feeds reputation | 8 | |
-| [ ] | Hourly incident chance per enclosure, growing with visitors and dropping with guard coverage | 8 | |
+| [x] | The core tracks visitor count, spending, needs and happiness for the whole crowd | 8 | `visitors.test.js › the crowd (PRD §10.1)` (count, stands' sales and goods), `› needs and happiness (PRD §10.2)`; `docs/game/m08/stats-visitors-desktop.jpg` |
+| [x] | A capped sample walks around (about 40 on phones, 150 on desktop, by tier) | 8 | M7 mockup: `visitorCap` in `quality.js`, `docs/mockups/people/crowd-*.jpg` and its cost per tier. In the game: `gameView.test.js`; `docs/game/m08/busy-desktop.jpg`, `busy-phone.jpg` |
+| [x] | Emotion icons: happy, hungry, thirsty, toilet, tired, bored, disgusted, wowed | 8 | M7 mockup: `docs/mockups/people/emotions-*.jpg`; `peopleMockup.test.js › people: emotion icons`. In the game: `visitors.test.js › … › the emotion mix follows the needs…`; `docs/game/m08/emotions-desktop.jpg` |
+| [x] | Needs: food and drink stands, clean toilets, benches and shade, fun and souvenirs | 8 | `visitors.test.js › needs and happiness (PRD §10.2) › each need rises from its floor to 100 as facilities meet it`; `› dirty toilets meet the need less; trees give shade…`; `docs/game/m08/facilities-desktop.jpg`, `shop-facilities-desktop.jpg` |
+| [x] | Unmet needs lower happiness, which feeds reputation | 8 | `visitors.test.js › needs and happiness (PRD §10.2) › unmet needs and litter lower happiness and name the reasons; happiness feeds reputation` |
+| [x] | Hourly incident chance per enclosure, growing with visitors and dropping with guard coverage | 8 | `visitors.test.js › incidents and guards (PRD §10.3)` (the odds, a season's count with and without guards, the animal keeps the cause); `docs/game/m08/incident-desktop.jpg` |
 | [ ] | Incidents notify the player, and the animal's details show the cause | 9 | |
 
 ## §11 Economy
@@ -167,8 +167,8 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | Selling animals (price from rarity, age, health, happiness) and transferring them (stars, reputation) | 6 | `economy.test.js › the market, selling and transfers › selling pays base × condition × age × 0.6…`; `docs/game/m06/sell-desktop.jpg` |
 | [x] | The market refreshes weekly; bred animals can be sold | 6 | `economy.test.js › the market… › listings come from the seed and the week, refresh weekly…`, `› babies stay with their mothers… bred animals can be sold`; `docs/game/m06/shop-animals-desktop.jpg`, `market-desktop.jpg` |
 | [x] | Statistics page: visitors and happiness, income and expenses (12-month charts), reputation, staff workload, food stock, welfare | 6 | `gameUi.test.js › economy and progression screens (milestone 6) › every economy screen renders…`; `docs/game/m06/stats-money-desktop.jpg`, `stats-visitors-desktop.jpg`, `stats-reputation-desktop.jpg`, `stats-staff-desktop.jpg`, `stats-food-desktop.jpg`, `stats-welfare-desktop.jpg`. The staff tab shows the work per role and the keeper until staff exist (M8) |
-| [ ] | Landmarks: 15–20 showpieces, 50k–500k Z, unlocked by level, capped happiness bonus | 8 | |
-| [ ] | Conservation projects: 1,000 Z × level, reputation, a fact card, the conservation wall | 8 | |
+| [x] | Landmarks: 15–20 showpieces, 50k–500k Z, unlocked by level, capped happiness bonus | 8 | `visitors.test.js › facilities, decorations and landmarks…` (18 at 50,000–500,000 Z, levels, one of each), `› landmarks add a capped happiness bonus…`; `docs/game/m08/landmark-desktop.jpg`, `shop-decorations-desktop.jpg` |
+| [x] | Conservation projects: 1,000 Z × level, reputation, a fact card, the conservation wall | 8 | M6: `economy.test.js › conservation…`; the wall with one pin and plaque per project funded: `gameView.test.js`; `docs/game/m08/wall-desktop.jpg` |
 | [x] | Locked "Coming soon" silhouettes for species not yet built in the market (§8) | 6 | `economy.test.js › the market… › listings come from the seed and the week…` (locked and coming); `docs/game/m06/shop-animals-desktop.jpg` |
 
 ## §12 Progression
@@ -181,7 +181,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | A level cap once everything is unlocked; endless play after | 6 | `economy.test.js › XP and levels › a level cap at 50; XP still counts after it (endless play)` |
 | [x] | Always 3 active goals giving stars and XP, replaced to fit the zoo | 6 | `economy.test.js › goals… › always 3 active goals that fit the zoo…`, `› the same zoo gets the same goals`; `docs/game/m06/goals-desktop.jpg` |
 | [x] | A permanent achievements list | 6 | `economy.test.js › goals… › achievements are earned once and stay on the list`; `docs/game/m06/achievements-desktop.jpg` |
-| [x] | Yearly zoo awards with stars and a trophy at the entrance | 6 | `economy.test.js › goals… › yearly awards grade the year: stars, 150 XP and a trophy each`; `docs/game/m06/awards-desktop.jpg`. The trophy shows in the Awards tab; the trophy shelf by the gate is mocked up in M7 and built in M8 (Problems) |
+| [x] | Yearly zoo awards with stars and a trophy at the entrance | 6 | `economy.test.js › goals… › yearly awards grade the year: stars, 150 XP and a trophy each`; `docs/game/m06/awards-desktop.jpg`. The trophy shows in the Awards tab; the trophy shelf by the gate is mocked up in M7 and built in M8: `gameView.test.js`, `docs/game/m08/shelf-desktop.jpg` |
 
 ## §13 Events
 
@@ -693,6 +693,54 @@ The milestone 6 decisions below were approved on 2026-11-17.
 - **Open for M8**: decorations, holiday decorations, trophies, the wall and the shelf have no footprints yet. M8
   decides whether decorations sit on the grid (footprints in `FOOTPRINTS`) or freely between paths.
 
+### Milestone 8: staff and visitors
+
+- **Work zones** (M8, PRD §9): each person works in chosen enclosures or the whole zoo, picked in a side sheet
+  (Whole zoo, then a switch per enclosure). The M3 mockup's named, coloured zones shared by several people are left
+  for later. Janitors clean the toilets and pick up litter zoo-wide; their zone limits fence repairs. A guard covers
+  the enclosures nearest the first one in their zone (or the gate), as many as their capacity.
+- **Shifts** (M8): day 6:00–18:00, night 18:00–6:00. Each staff quarters has 6 beds for night staff; selling the
+  quarters puts the extra night staff back on days.
+- **Candidates** (M8, economy.md §3.3): 3 per role a week from the seed and the week, quality 1–5 (25%, 30%, 25%,
+  14%, 6%), speed 0.8–1.25. The wage is the role's band by quality, ±10% for speed, in 5s. Hiring is free; the wage
+  is paid on the 1st of each month (a part month for someone new), in hiring order while the coins last. Roles
+  unlock at levels 3 (caretaker), 4 (janitor), 6 (guard) and 9 (vet).
+- **Capacity** (M8): caretakers and janitors do 30–70 work points a day by quality, times speed, spread over their
+  shift (a carry-over of at most half a day). Guards cover 4–7 enclosures, vets look after 25–55 animals. Unpaid staff
+  work at 60%. The workload is a daily estimate per role (feeding, water, poop, cleaning; fence wear, litter,
+  toilets; enclosures with animals; animals), and the hint asks for enough of a typical candidate to cover it.
+- **Staff do the keeper's chores** (M8): through `doChore` (and the vet's `vetVisit`, with no call-out fee), so food
+  comes from the storehouse and nothing earns XP. The keeper gets two new chores for the visitors' mess: cleaning the
+  toilets (at their door) and picking up litter (10 pieces, anywhere outside an enclosure).
+- **The crowd** (M8, PRD §10): visitors stay 3 hours; the crowd in the zoo is the last three hours' arrivals. Each
+  need scores from a floor (food 40, drinks 40, toilets 35, rest 45, fun 55: animals alone are some fun) up to 100 when
+  the facilities serve the day's visitors: a stand 250 a day (a restaurant 500), a toilet 300 (less when dirty), a
+  bench 40, a tree or bush 25, a playground or carousel 300, the show arena 800. Happiness is their weighted average
+  (food and drinks 20% each, toilets 20%, rest 15%, fun 25%) plus the prices, less litter, plus landmarks (+1 each,
+  at most +5) and decorations (+0.2 each, at most +3). It replaces the flat 60 in the reputation.
+- **Stands** (M8, economy.md §2.4): one price slider for all the stands, next to the entrance fee's (PRD §11.2 asks
+  for one per stand type; one is simpler and the M3 mockup has a single Prices dialog). Its step changes how many
+  buy and half its happiness effect. 40% of each sale is the goods (a new expense, "Stock for the stands").
+- **Litter and toilets** (M8): 0.08 pieces per visitor, 85% caught where bins serve the crowd (150 visitors a bin);
+  a tenth of the litter blows away each night. Litter lowers visitor happiness and the zoo's cleanliness. Toilets
+  lose 12 points of cleanliness per 100 visits per toilet.
+- **Incidents** (M8, PRD §10.3): each open hour, each enclosure with animals has 0.4% × (visitors in the zoo / 100)
+  of a chance, at most 4%, cut by 85% where a guard covers it. Feeding (health −8, sometimes a stomach bug), litter
+  thrown in (cleanliness −15) or banging on the glass (happiness −15); the animal keeps the cause (`incident`), the
+  alert feed and a notice say what happened.
+- **Emotion icons** (M8): the walking sample shows the crowd's mix (unmet needs, litter, rare animals and babies for
+  wowed); about 45% of the sample shows an icon at a time.
+- **Decorations** (M8, the M7b open question): on the grid, 1×1 (a hedge 2×1, the fountain and the elephant statue
+  2×2), with no path, so they fit anywhere free. Prices 30–3,000 Z, unlocking at levels 1–9.
+- **Decorating the gate** (M8, PRD §3): decorations need no path, so they can go right beside the gate, and the
+  jungle gate landmark is the themed gate. A style picker for the gate itself would be a new visual with no mockup.
+- **The entrance** (M8): the conservation wall and the trophy shelf stand west of the gate's avenue, facing it, in
+  every new zoo; they can't move or be sold. Older zoos get them when they load, where the ground is still free.
+- **Holiday decorations** stay in the mockup until M9 brings the holidays.
+- **Tuning** (M8, the M6 Problem "Pacing gaps"): goal XP 100 + 20 × level (was 60 + 10 × level), the visitor
+  constant 14 (was 12), the happy-zoo star on every second happy day (was every one). economy.md §7 has the run and
+  §8 the variants tried.
+
 ## Problems
 
 - **Trees are never culled** (M2): each tree part is one instanced mesh over the whole map, so every tree is
@@ -721,6 +769,12 @@ The milestone 6 decisions below were approved on 2026-11-17.
   if the gaps stay, raise goal XP or the visitor constant, and consider the happy-zoo star every second day (economy.md
   §4.1 tried it once). *Planned 2026-11-21:* milestone 8's prompt reruns the simulation and resolves this entry,
   tuning `economy.js` if the gaps stay.
+  *Resolved in milestone 8:* with stands and staff in, coins stopped limiting progress (income about 3× by 5 hours),
+  but levels came later, since staff do the chores the keeper earned XP from. The proposed tuning is applied in
+  `economy.js` and economy.md (§4.1, §5, §8): goal XP 100 + 20 × level, the visitor constant 14, the happy-zoo star on
+  every second happy day. Level 50 now comes at 82 hours, level 32 at 46, every v1 species by 80 hours, the first
+  tier 3 species at 3.5 hours, and 2,308 stars are exchanged by 100 hours instead of 3,626 (economy.md §7). What is
+  left is the next entry.
 - **GPU memory in build mode on the phone** (M6). *Resolved 2026-11-17, not a leak:* three.js counts a geometry when
   it is first drawn, so things already in the scene that came into view later (a terrain chunk as the camera settled,
   animals the view had hidden outside the camera) raised the count, and more so in the phone's narrow view. Traced
@@ -744,6 +798,15 @@ The milestone 6 decisions below were approved on 2026-11-17.
 - **The palm house's front wing reads as a solid block** (M7 art note): the wing in front of the glass dome is
   solid white. Proposed change: glass with white frames, like the dome. *Planned 2026-11-21:* milestone 7b.
   *Resolved in milestone 7b:* glass in a white frame (`landmark-glasshouse-*.jpg`).
+- **The early game is slower than the targets** (M8, economy.md §7): level 15 at 8.7 hours (target 5), level 20 at
+  16.3 (target 10), the first tier 3 species at 3.5 hours (target 1) and 2 staff at 5 hours (target 5–6). Staff take
+  over the chores that gave the keeper most of the early XP, goals are few at first, and a small zoo's work fits one
+  caretaker. Proposed change for milestone 12's tuning: more XP for the first goals (a flat bonus below level 15) or
+  for the keeper's chores while the zoo is small, and a look at whether the 5-hour targets still fit a game where
+  staff do the routine work; the coin side may close by itself once weather and events (M9) are in.
 - **Proposals in the M7 decisions** (the trophy shelf shows the 12 newest; one plaque per project on the
   conservation wall; the carousel and the landmarks' prices and levels): *Planned 2026-11-21:* milestone 8's prompt
   builds them as proposed, unless the M7 review changes them.
+  *Resolved in milestone 8:* built as proposed (the review kept them): the shelf shows the 12 newest trophies, the wall
+  one pin and one plaque per project funded at least once, and the carousel and the landmarks sell at their M7 prices
+  and levels (`gameView.test.js`, `visitors.test.js`; `docs/game/m08/shelf-*.jpg`, `wall-*.jpg`).

@@ -4,20 +4,21 @@
 
 import { isJoined, newCare, STARTING_EQUIPMENT } from './enclosure.js';
 import { ECONOMY } from '../data/economy.js';
-import { BIOMES, ENCLOSURE_SIZES } from '../data/world.js';
+import { BIOMES, ENCLOSURE_SIZES, FOOTPRINTS } from '../data/world.js';
 import { buildPathNetwork, canPlace } from './paths.js';
 import { buyablePlots, plotStarCost, unlockPlot } from './plots.js';
 import { newId } from './state.js';
 import { earn, spend } from './ledger.js';
-import { biomeLevel, isUnlocked } from './progression.js';
+import { biomeLevel, isUnlocked, pieceLevel } from './progression.js';
 
 /**
- * A shop item that goes on the grid. Only enclosures so far; facilities and decorations come with their systems.
- * @typedef {{ kind: 'enclosure', size: keyof typeof ENCLOSURE_SIZES, biome: string }} BuildItem
+ * A shop item that goes on the grid: an enclosure, or a piece (a facility, a decoration or a landmark, by its id;
+ * the placement's kind is that id).
+ * @typedef {{ kind: 'enclosure', size: keyof typeof ENCLOSURE_SIZES, biome: string } | { kind: 'piece', id: string }} BuildItem
  * @typedef {{ x: number, z: number, rot: 0 | 1 | 2 | 3 }} Spot
  * @typedef {{ stars: number, coins: number }} Cost
  * @typedef {'off-map' | 'locked' | 'water' | 'steep' | 'overlap' | 'path' | 'no-path' | 'stars' | 'coins' | 'fixed'
- *   | 'occupied' | 'cut-off' | 'unknown' | 'not-buyable' | 'joined' | 'level'} Refusal
+ *   | 'occupied' | 'cut-off' | 'unknown' | 'not-buyable' | 'joined' | 'level' | 'owned'} Refusal
  */
 
 export const V1_BIOMES = BIOMES.filter((b) => b.v1).map((b) => b.id);
@@ -33,6 +34,25 @@ export function enclosureCost(state, size) {
   };
 }
 
+/** Pieces the shop sells: facilities (not a second storehouse), decorations and landmarks. */
+export const PIECE_GROUPS = ['facility', 'decoration', 'landmark'];
+export const isPiece = (id) => PIECE_GROUPS.includes(FOOTPRINTS[id]?.group) && id !== 'storehouse';
+
+/** A piece's price in coins (pieces cost no stars). */
+export function piecePrice(id) {
+  const g = FOOTPRINTS[id]?.group;
+  if (g === 'facility') return ECONOMY.facilities[id]?.price ?? 0;
+  if (g === 'decoration') return ECONOMY.decorations[id]?.price ?? 0;
+  if (g === 'landmark') return ECONOMY.landmarks.find((l) => l.id === id)?.price ?? 0;
+  return 0;
+}
+
+/** What a shop item costs. */
+export const itemCost = (state, item) => (item.kind === 'piece' ? { stars: 0, coins: piecePrice(item.id) } : enclosureCost(state, item.size));
+
+/** Landmarks are one of a kind. */
+export const ownsLandmark = (state, id) => FOOTPRINTS[id]?.group === 'landmark' && state.placements.some((p) => p.kind === id);
+
 /** What the next land plot costs. */
 export const plotCost = (state) => ({ stars: plotStarCost(state.plots), coins: 0 });
 
@@ -45,21 +65,28 @@ export function shortOf(state, cost) {
 
 /** Whether a shop item is something this milestone can build. */
 export function isBuildItem(item) {
+  if (item?.kind === 'piece') return isPiece(item.id);
   return !!item && item.kind === 'enclosure' && item.size in ENCLOSURE_SIZES && V1_BIOMES.includes(item.biome);
 }
 
 /** The placement a shop item would make at a spot. */
-export const candidateFor = (item, spot, id = -1) => ({ id, kind: item.kind, size: item.size, biome: item.biome, x: spot.x, z: spot.z, rot: spot.rot });
+export const candidateFor = (item, spot, id = -1) =>
+  item.kind === 'piece'
+    ? { id, kind: item.id, x: spot.x, z: spot.z, rot: spot.rot }
+    : { id, kind: item.kind, size: item.size, biome: item.biome, x: spot.x, z: spot.z, rot: spot.rot };
 
 /**
  * Whether a shop item fits at a spot, and what it would cost. The ghost uses this as it moves.
  * @returns {{ ok: true, route: number[], cost: Cost } | { ok: false, reason: Refusal, cost: Cost }}
  */
 export function checkPlace(state, map, item, spot, network = buildPathNetwork(map, state.plots, state.placements)) {
-  const cost = enclosureCost(state, item.size);
-  if (!isBuildItem(item)) return { ok: false, reason: 'unknown', cost };
-  // Biomes open with levels (economy.md §5).
-  if (!isUnlocked(state, 'biome', item.biome)) return { ok: false, reason: 'level', cost, level: biomeLevel(item.biome) };
+  if (!isBuildItem(item)) return { ok: false, reason: 'unknown', cost: { stars: 0, coins: 0 } };
+  const cost = itemCost(state, item);
+  // Biomes, facilities, decorations and landmarks open with levels (economy.md §5); a landmark is one of a kind.
+  if (item.kind === 'piece') {
+    if ((state.level ?? 1) < pieceLevel(item.id)) return { ok: false, reason: 'level', cost, level: pieceLevel(item.id) };
+    if (ownsLandmark(state, item.id)) return { ok: false, reason: 'owned', cost };
+  } else if (!isUnlocked(state, 'biome', item.biome)) return { ok: false, reason: 'level', cost, level: biomeLevel(item.biome) };
   const fit = canPlace(map, state.plots, state.placements, candidateFor(item, spot), network);
   if (!fit.ok) return { ok: false, reason: fit.reason, cost };
   const short = shortOf(state, cost);
@@ -84,8 +111,8 @@ export function placeItem(state, map, item, spot, network) {
   return { ok: true, placement };
 }
 
-/** The entrance gate stays where it is; everything else can move. */
-export const canMove = (p) => !!p && p.kind !== 'entrance-gate';
+/** The entrance gate, the trophy shelf and the conservation wall stay where they are; everything else can move. */
+export const canMove = (p) => !!p && p.kind !== 'entrance-gate' && FOOTPRINTS[p.kind]?.group !== 'entrance';
 
 /**
  * Whether a placement can move (or turn) to a spot. Moving takes it out and puts it back last, so its route is laid
@@ -119,13 +146,19 @@ export function movePlacement(state, map, id, spot) {
 }
 
 /**
- * Whether a placement can be sold, and the refund. Only enclosures sell, and only empty ones (the animals have to
- * move out first); selling must not leave anything without a path.
+ * Whether a placement can be sold, and the refund. Enclosures sell when empty (the animals have to move out first);
+ * facilities, decorations and landmarks sell for part of their price; the gate, the storehouse and the entrance's
+ * pieces stay. Selling must not leave anything without a path.
  * @returns {{ ok: true, refund: number } | { ok: false, reason: Refusal, refund: number }}
  */
 export function sellInfo(state, map, id) {
   const p = state.placements.find((q) => q.id === id);
   if (!p) return { ok: false, reason: 'unknown', refund: 0 };
+  if (isPiece(p.kind)) {
+    const refund = Math.round(piecePrice(p.kind) * ECONOMY.pieceRefund);
+    const net = buildPathNetwork(map, state.plots, state.placements.filter((q) => q !== p));
+    return net.failed.length ? { ok: false, reason: 'cut-off', refund } : { ok: true, refund };
+  }
   const refund = p.kind === 'enclosure' ? Math.round(ECONOMY.enclosureCoins[p.size] * ECONOMY.sellRefund) : 0;
   if (p.kind !== 'enclosure') return { ok: false, reason: 'fixed', refund };
   if (isJoined(state, p)) return { ok: false, reason: 'joined', refund };
@@ -141,6 +174,14 @@ export function sellPlacement(state, map, id) {
   if (!info.ok) return info;
   state.placements = state.placements.filter((q) => q.id !== id);
   earn(state, 'refunds', info.refund);
+  // Staff zones forget a sold enclosure; night staff without a bed go back on days.
+  for (const m of state.staff ?? []) {
+    if (!m.zone) continue;
+    const zone = m.zone.filter((e) => e !== id);
+    m.zone = zone.length ? zone : null;
+  }
+  const beds = state.placements.filter((q) => q.kind === 'quarters').length * ECONOMY.quartersBeds;
+  for (const m of (state.staff ?? []).filter((x) => x.night).slice(beds)) m.night = false;
   return info;
 }
 

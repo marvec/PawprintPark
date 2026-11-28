@@ -25,6 +25,10 @@ import { endTutorial, seeTip, tutorialActive } from './goals.js';
 import { buyListing, moveAnimal, sellAnimal, transferAnimal } from './market.js';
 import { isUnlocked } from './progression.js';
 import { checkProgress, runHour } from './zoo.js';
+import { fire, hire, hiringList, setShift, setZone, workloadOf } from './staff.js';
+import { visitorMood } from './visitors.js';
+import { ENTRANCE, entranceSpot } from './layout.js';
+import { canPlace } from './paths.js';
 import { ECONOMY } from '../data/economy.js';
 
 /** Quick-travel walks this many times faster than walking (PRD §4: "a fast walk"). */
@@ -37,10 +41,25 @@ export const TRAVEL_SPEED = 2.5;
  */
 
 /**
+ * Zoos from before milestone 8 get the trophy shelf and the conservation wall by the gate, where the ground is still
+ * free (each fits the path rules like any placement).
+ */
+export function addEntrance(state, map) {
+  for (const e of ENTRANCE) {
+    if (state.placements.some((p) => p.kind === e.kind)) continue;
+    const p = { id: -1, kind: e.kind, ...entranceSpot(e.kind) };
+    if (!canPlace(map, state.plots, state.placements, p).ok) continue;
+    p.id = state.nextId++;
+    state.placements.push(p);
+  }
+}
+
+/**
  * @param {import('./state.js').WorldState} state
  * @param {{ map?: import('./map.js').GameMap }} [opts] pass the map if it is already generated (it's slow)
  */
 export function createSession(state, { map = generateMap(state.seed) } = {}) {
+  addEntrance(state, map);
   let network = buildPathNetwork(map, state.plots, state.placements);
   let grid = walkGrid(map, state.plots, state.placements);
   /** @type {{ x: number, z: number }[]} */
@@ -314,10 +333,37 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
     transferAnimal(id) {
       return parted(transferAnimal(state, id, state.clock.minute));
     },
-    setPrice(step) {
-      const r = setPrice(state, step);
+    setPrice(step, which = 'entrance') {
+      const r = setPrice(state, step, which);
       return { ...r, events: checkProgress(state) };
     },
+
+    // ---- Staff and visitors (PRD §9, §10) -------------------------------------------------------------------------
+
+    /** This week's candidates. */
+    hiringList: () => hiringList(state, state.clock.minute),
+    hire(id) {
+      const r = hire(state, id, state.clock.minute);
+      if (r.ok) {
+        careRev++;
+        refreshAlerts();
+      }
+      return r;
+    },
+    fire(id) {
+      const r = fire(state, id);
+      if (r.ok) {
+        careRev++;
+        refreshAlerts();
+      }
+      return r;
+    },
+    setZone: (id, zone) => setZone(state, id, zone),
+    setShift: (id, night) => setShift(state, id, night),
+    /** Each role's work against its staff's capacity, with hiring hints. */
+    workload: () => workloadOf(state),
+    /** The crowd's mood: happiness, needs and the reasons. */
+    visitors: () => visitorMood(state),
     borrow: (amount) => borrow(state, amount),
     repay: (amount) => repay(state, amount),
     exchange: (stars) => exchangeStars(state, stars),

@@ -1,0 +1,361 @@
+// People in the game (milestone 8): a capped walking sample of the crowd (PRD §10.1), their emotion icons, the staff
+// at work (PRD §9) and the litter on the paths, drawn with the approved M7 figures (crowd.js), looks
+// (people-looks.js) and icons (emotions.js).
+//
+// The core counts the crowd as a whole; this layer shows as many visitors as are in the park, up to the tier's cap.
+// They walk the path network tile by tile, sit on benches and stop at the enclosures; each shows an emotion icon (or
+// none) from the crowd's mix, which is refreshed every in-game hour. Staff on shift walk the keeper's grid to their
+// last task and work there; guards patrol their enclosures.
+
+import * as THREE from 'three';
+import { enclosuresOf } from '../../core/care.js';
+import { frameOf, gateTile } from '../../core/enclosure.js';
+import { findRoute, fits, followRoute, KEEPER_SPEED } from '../../core/keeper.js';
+import { doorTile, footprintRect } from '../../core/paths.js';
+import { createRng, hashString } from '../../core/rng.js';
+import { onShift, zoneOf } from '../../core/staff.js';
+import { HOURS_PER_DAY, MINUTES_PER_HOUR } from '../../core/time.js';
+import { emotionFor, emotionMix } from '../../core/visitors.js';
+import { CROWD_UNIFORMS, createCrowd, createCrowdMaterials, createPeopleGeometries } from './crowd.js';
+import { createEmotionIcons } from './emotions.js';
+import { addLitterBit } from './facilities.js';
+import { groundY, TILE } from './index.js';
+import { createKit } from './kit.js';
+import { staffLook, visitorLook } from './people-looks.js';
+import { pieceFrame } from './zoo-pieces.js';
+
+/** Litter drawn on the paths at most (the core may count more). */
+export const LITTER_DRAWN = 90;
+/** A task older than this (in-game minutes) is done; the employee looks for the next one. */
+const TASK_MINUTES = 3 * MINUTES_PER_HOUR;
+
+/** The top of a person's head (metres above their feet), for the emotion icon. */
+export function headTop(look, pose) {
+  const top = (1.3 + 0.4 * look.shape.head) * look.shape.height;
+  return top - (pose === 'sit' ? 0.4 * look.shape.height : 0) + (look.items.some((i) => /hat|antlers|balloon/.test(i)) ? 0.25 : 0);
+}
+
+/**
+ * @param {{ map: import('../../core/map.js').GameMap, materials: ReturnType<typeof import('./kit.js').createWorldMaterials>,
+ *   detail: number, cap: number, shadows: boolean, atlas: THREE.Texture | null }} opts `cap` is the tier's
+ *   `visitorCap`; `atlas` the emotion icons' painted atlas (null in tests)
+ */
+export function createZooPeople({ map, materials, detail, cap, shadows, atlas }) {
+  const n = map.size;
+  const group = new THREE.Group();
+  group.name = 'people';
+  const geometries = createPeopleGeometries(detail);
+  const crowdMaterials = createCrowdMaterials();
+  const visitors = createCrowd({ capacity: Math.max(1, cap), geometries, materials: crowdMaterials, name: 'visitors', shadows });
+  const icons = createEmotionIcons({ capacity: Math.max(1, cap), atlas });
+  group.add(visitors.group, icons.mesh);
+
+  // ---- The path network, as a tile graph ----------------------------------------------------------------------
+
+  /** @type {number[]} */
+  let pathTiles = [];
+  let isPath = new Uint8Array(0);
+  let seats = [];
+  let views = [];
+  function setNetwork(state, network) {
+    isPath = network.path;
+    pathTiles = [];
+    for (let i = 0; i < isPath.length; i++) if (isPath[i]) pathTiles.push(i);
+    // Two seats per bench, facing its front.
+    seats = [];
+    for (const p of state.placements) {
+      if (p.kind !== 'bench') continue;
+      const f = pieceFrame(map, p);
+      for (const side of [-0.45, 0.45]) seats.push({ x: f.x + Math.cos(f.yaw) * side - Math.sin(f.yaw) * 0.15, y: f.y, z: f.z - Math.sin(f.yaw) * side - Math.cos(f.yaw) * 0.15, yaw: f.yaw });
+    }
+    // Viewing spots: the path tile in front of each enclosure, looking in.
+    views = [];
+    for (const p of enclosuresOf(state)) {
+      const d = doorTile(p);
+      if (!isPath[d.z * n + d.x]) continue;
+      views.push({ x: (d.x + 0.5) * TILE, z: (d.z + 0.5) * TILE, yaw: (p.rot * Math.PI) / 2 + Math.PI });
+    }
+    for (const w of walkers) placeOnPath(w);
+  }
+  const neighbours = (i) => [i + 1, i - 1, i + n, i - n].filter((j) => j >= 0 && j < isPath.length && isPath[j] && Math.abs((j % n) - (i % n)) <= 1);
+
+  // ---- Visitors -------------------------------------------------------------------------------------------------
+
+  /**
+   * The sample: each walker has a seed, a look and a habit (walk, sit on a bench, stop at an enclosure), and walks
+   * from tile to tile along the paths.
+   */
+  const walkers = Array.from({ length: cap }, (_, i) => {
+    const seed = hashString(`visitor:${i}`);
+    const look = visitorLook(seed);
+    const habit = seed % 10 < 2 ? 'sit' : seed % 10 < 4 ? 'view' : 'walk';
+    const w = { i, seed, look, habit, speed: 0.75 + ((seed >>> 8) % 50) / 100, side: (((seed >>> 4) % 100) / 100 - 0.5) * 1.1, from: -1, to: -1, prev: -1, t: 0, step: 0, emotion: null, x: 0, z: 0, yaw: 0, pose: 'walk', shown: false };
+    w.index = visitors.add(look, { pose: 'walk', phase: seed * 0.53, speed: w.speed * 1.4, hidden: true });
+    return w;
+  });
+
+  function placeOnPath(w) {
+    if (!pathTiles.length) return;
+    w.from = pathTiles[hashString(`${w.seed}:start`) % pathTiles.length];
+    w.prev = -1;
+    w.to = nextTile(w);
+    w.t = ((w.seed >>> 3) % 100) / 100;
+  }
+
+  /** The next tile: onward along the path, turning by the walker's seed at crossings; back at a dead end. */
+  function nextTile(w) {
+    const list = neighbours(w.from);
+    const ahead = list.filter((j) => j !== w.prev);
+    const pick = ahead.length ? ahead : list;
+    if (!pick.length) return w.from;
+    w.step++;
+    return pick[hashString(`${w.seed}:${w.step}`) % pick.length];
+  }
+
+  let mix = null;
+  let mixHour = -1;
+
+  /** Shows `count` visitors (the first ones of the sample), walking, sitting or looking at the animals. */
+  function stepVisitors(state, count, dt) {
+    const hour = Math.floor(state.clock.minute / MINUTES_PER_HOUR);
+    if (hour !== mixHour) {
+      mixHour = hour;
+      mix = emotionMix(state);
+      for (const w of walkers) w.emotion = emotionFor(mix, w.seed ^ hour);
+    }
+    let seat = 0;
+    let view = 0;
+    for (const w of walkers) {
+      const show = w.i < count && pathTiles.length > 0;
+      if (!show) {
+        if (w.shown) {
+          visitors.place(w.index, { hidden: true });
+          icons.hide(w.i);
+          w.shown = false;
+        }
+        continue;
+      }
+      w.shown = true;
+      let pose = 'walk';
+      let y = 0;
+      // Tired visitors sit if there's a bench free; some always do. Others stop at an enclosure.
+      const s = (w.habit === 'sit' || w.emotion === 'tired') && seat < seats.length ? seats[seat++] : null;
+      const v = !s && w.habit === 'view' && views.length ? views[(view++ + w.seed) % views.length] : null;
+      if (s) {
+        Object.assign(w, { x: s.x, z: s.z, yaw: s.yaw });
+        y = s.y;
+        pose = 'sit';
+      } else if (v) {
+        // A few in a loose row at the fence.
+        const k = Math.floor(view / views.length);
+        w.x = v.x + Math.cos(v.yaw) * (w.side + k * 0.7);
+        w.z = v.z - Math.sin(v.yaw) * (w.side + k * 0.7);
+        w.yaw = v.yaw;
+        pose = w.emotion === 'wowed' ? 'cheer' : 'idle';
+      } else {
+        w.t += (w.speed * dt) / TILE;
+        while (w.t >= 1) {
+          w.t -= 1;
+          w.prev = w.from;
+          w.from = w.to;
+          w.to = nextTile(w);
+        }
+        const ax = (w.from % n) + 0.5;
+        const az = Math.floor(w.from / n) + 0.5;
+        const bx = (w.to % n) + 0.5;
+        const bz = Math.floor(w.to / n) + 0.5;
+        const dx = bx - ax;
+        const dz = bz - az;
+        const len = Math.hypot(dx, dz) || 1;
+        // Each keeps to their own side of the path.
+        w.x = (ax + dx * w.t - (dz / len) * w.side * 0.4) * TILE;
+        w.z = (az + dz * w.t + (dx / len) * w.side * 0.4) * TILE;
+        if (len > 0.01 && (dx || dz)) w.yaw = Math.atan2(dx, dz);
+      }
+      if (!y) y = groundY(map, w.x, w.z);
+      w.pose = pose;
+      visitors.place(w.index, { x: w.x, y, z: w.z, yaw: w.yaw, pose, hidden: false });
+      if (w.emotion) icons.show(w.i, w.x, y + headTop(w.look, pose), w.z, w.emotion);
+      else icons.hide(w.i);
+    }
+    visitors.update();
+    icons.update();
+  }
+
+  // ---- Staff ------------------------------------------------------------------------------------------------------
+
+  /** @type {ReturnType<typeof createCrowd> | null} */
+  let staffCrowd = null;
+  let staffKey = '';
+  /** The figures by employee id: where they are (tiles), their route and its target. */
+  const figures = new Map();
+
+  /** Where an employee is heading (tiles) and what they do there. */
+  function targetOf(state, m, grid, hour) {
+    const minute = state.clock.minute;
+    const zone = zoneOf(state, m);
+    if (m.role === 'guard') {
+      // Patrol: the front of a zone enclosure, a new one every hour.
+      if (!zone.length) return wander(m, hour);
+      const p = zone[(hour + m.id) % zone.length];
+      const d = doorTile(p);
+      return { key: `door:${p.id}`, x: d.x + 0.5, z: d.z + 0.5, pose: 'idle' };
+    }
+    const task = m.task && minute - m.task.minute < TASK_MINUTES ? m.task : null;
+    const p = task?.enclosure != null ? state.placements.find((q) => q.id === task.enclosure) : null;
+    if (!p) return { ...wander(m, hour), pose: task ? 'work' : 'idle' };
+    if (p.kind !== 'enclosure') {
+      const d = doorTile(p);
+      return { key: `door:${p.id}`, x: d.x + 0.5, z: d.z + 0.5, pose: 'work' };
+    }
+    // Inside the enclosure, a tile in from the keeper's gate (like the keeper's quick-travel).
+    const g = gateTile(p);
+    const f = frameOf(p);
+    const [ix, iz] = f.toMap(((m.id % 3) - 1) * 1.2, f.d / 2 - 1.5);
+    const r = footprintRect(p);
+    const x = Math.min(r.x1 - 1.5, Math.max(r.x0 + 1.5, ix));
+    const z = Math.min(r.z1 - 1.5, Math.max(r.z0 + 1.5, iz));
+    return fits(grid, n, x, z) ? { key: `in:${p.id}`, x, z, pose: 'work' } : { key: `gate:${p.id}`, x: g.x + 0.5, z: g.z + 0.5, pose: 'work' };
+  }
+
+  /** A path tile to stroll to, a new one every hour. */
+  function wander(m, hour) {
+    if (!pathTiles.length) return { key: 'none', x: -1, z: -1, pose: 'idle' };
+    const t = pathTiles[hashString(`${m.seed}:${hour}`) % pathTiles.length];
+    return { key: `path:${t}`, x: (t % n) + 0.5, z: Math.floor(t / n) + 0.5, pose: 'idle' };
+  }
+
+  /** Where a new figure appears: the staff quarters for the night shift, else the storehouse, else the gate. */
+  function spawn(state, m) {
+    const at = state.placements.find((p) => p.kind === (m.night ? 'quarters' : 'storehouse')) ?? state.placements.find((p) => p.kind === 'storehouse') ?? state.placements.find((p) => p.kind === 'entrance-gate');
+    const d = doorTile(at);
+    return { x: d.x + 0.5, z: d.z + 0.5 };
+  }
+
+  function stepStaff(state, grid, dt) {
+    const hour = Math.floor(state.clock.minute / MINUTES_PER_HOUR);
+    const on = (state.staff ?? []).filter((m) => onShift(m, hour % HOURS_PER_DAY));
+    const key = on.map((m) => `${m.id}:${m.role}`).join(',');
+    if (key !== staffKey) {
+      staffKey = key;
+      if (staffCrowd) {
+        group.remove(staffCrowd.group);
+        staffCrowd.dispose();
+      }
+      staffCrowd = createCrowd({ capacity: Math.max(1, on.length), geometries, materials: crowdMaterials, name: 'staff', shadows });
+      group.add(staffCrowd.group);
+      const keep = new Set(on.map((m) => m.id));
+      for (const id of [...figures.keys()]) if (!keep.has(id)) figures.delete(id);
+      for (const m of on) {
+        const look = staffLook(m.role, m.seed);
+        const cur = figures.get(m.id) ?? { k: { ...spawn(state, m), facing: 0 }, route: [], target: '', pose: 'idle', role: m.role };
+        cur.index = staffCrowd.add(look, { pose: 'idle', phase: m.seed * 0.31 });
+        figures.set(m.id, cur);
+      }
+    }
+    for (const m of on) {
+      const f = figures.get(m.id);
+      const to = targetOf(state, m, grid, hour);
+      if (to.key !== f.target) {
+        f.target = to.key;
+        f.route = to.x < 0 ? [] : (findRoute(grid, n, f.k.x, f.k.z, to.x, to.z) ?? []);
+      }
+      if (f.route.length) f.route = followRoute(f.k, grid, n, f.route, KEEPER_SPEED * 0.8 * dt);
+      f.pose = f.route.length ? 'walk' : to.pose;
+      const x = f.k.x * TILE;
+      const z = f.k.z * TILE;
+      staffCrowd.place(f.index, { x, y: groundY(map, x, z), z, yaw: f.k.facing ?? 0, pose: f.pose });
+    }
+    staffCrowd?.update();
+  }
+
+  // ---- Litter -----------------------------------------------------------------------------------------------------
+
+  let litter = null;
+  let litterCount = -1;
+  function syncLitter(state, force) {
+    const count = Math.min(LITTER_DRAWN, Math.floor(state.crowd?.litter ?? 0));
+    if (!force && Math.abs(count - litterCount) < 3 && !(count === 0 && litterCount > 0)) return;
+    litterCount = count;
+    dropLitter();
+    if (!count || !pathTiles.length) return;
+    const kits = { solid: createKit(), smooth: createKit() };
+    for (let i = 0; i < count; i++) {
+      const rng = createRng(hashString(`${state.seed}:litter:${i}`));
+      const tile = pathTiles[Math.floor(rng.next() * pathTiles.length)];
+      const x = ((tile % n) + rng.range(0.15, 0.85)) * TILE;
+      const z = (Math.floor(tile / n) + rng.range(0.15, 0.85)) * TILE;
+      addLitterBit(kits, rng, { x, y: groundY(map, x, z) + 0.06, z });
+    }
+    litter = new THREE.Group();
+    litter.name = 'litter';
+    for (const [kit, mat, name] of [[kits.solid, materials.flat, 'solid'], [kits.smooth, materials.smooth, 'smooth']]) {
+      const mesh = kit.mesh(mat, { name, shadows: false });
+      if (mesh) litter.add(mesh);
+    }
+    group.add(litter);
+  }
+  function dropLitter() {
+    if (!litter) return;
+    group.remove(litter);
+    litter.traverse((o) => o.isMesh && o.geometry.dispose());
+    litter = null;
+  }
+
+  return {
+    group,
+    /** After the world changed (paths, benches, enclosures): the walkers start again on the new paths. */
+    setNetwork(state, network) {
+      setNetwork(state, network);
+      syncLitter(state, true);
+      mixHour = -1;
+    },
+    /**
+     * One frame: the visitors in the park (up to the cap), the staff on shift and the litter.
+     * @param {number} t animation time (seconds)
+     */
+    update(state, grid, t, dt) {
+      CROWD_UNIFORMS.uPeopleTime.value = t;
+      icons.uniforms.uTime.value = t;
+      stepVisitors(state, Math.min(cap, Math.round(state.crowd?.inPark ?? 0)), dt);
+      stepStaff(state, grid, dt);
+      syncLitter(state, false);
+    },
+    /** Visitors shown now. */
+    get visitorCount() {
+      return walkers.filter((w) => w.shown).length;
+    },
+    /** Emotion icons shown now. */
+    get iconCount() {
+      return icons.mesh.count;
+    },
+    /**
+     * Puts every staff figure at the end of its route at once, working (for screenshots and tests: walking there
+     * takes many frames). Takes effect from the next update.
+     */
+    settle() {
+      for (const f of figures.values()) {
+        const last = f.route.at(-1);
+        if (last) Object.assign(f.k, { x: last.x, z: last.z });
+        f.route = [];
+      }
+    },
+    /** The staff drawn: id, role, where (metres) and the pose. */
+    staffFigures: () => [...figures.entries()].map(([id, f]) => ({ id, role: f.role, x: f.k.x * TILE, z: f.k.z * TILE, pose: f.pose })),
+    /** Litter bits drawn. */
+    get litterCount() {
+      return Math.max(0, litterCount);
+    },
+    /** The walkers shown: where (metres), the pose and the emotion (for the screenshot script). */
+    visitorList: () => walkers.filter((w) => w.shown).map((w) => ({ x: w.x, z: w.z, pose: w.pose, emotion: w.emotion })),
+    dispose() {
+      dropLitter();
+      if (staffCrowd) staffCrowd.dispose();
+      staffCrowd = null;
+      visitors.dispose();
+      icons.dispose();
+      geometries.dispose();
+      crowdMaterials.dispose();
+    },
+  };
+}

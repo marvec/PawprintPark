@@ -14,7 +14,10 @@ import { addXp } from './core/progression.js';
 import { fillGoals, tutorialSteps, yearAwards } from './core/goals.js';
 import { marketOf } from './core/market.js';
 import { appealOf, reputationTarget, visitorsPerDay, zooValue, loanLimit } from './core/economy.js';
-import { unlocksAt } from './core/progression.js';
+import { pieceLevel, unlocksAt } from './core/progression.js';
+import { capacityOf, payday, roleLevel, workloadOf } from './core/staff.js';
+import { crowdOf, emotionMix, visitorMood } from './core/visitors.js';
+import { ECONOMY } from './data/economy.js';
 
 const DEV_MARKER = 'pawprint-dev-helpers';
 
@@ -347,7 +350,10 @@ export function attach({ game, renderer, scene, camera }) {
       game.render();
       return r.ok ? r.animal : r;
     },
-    /** Opens a screen with its state: `market` (listing i), `part` (`sell:id`), `stats` (tab), `prices`, `goals` (tab), `stars`, `shop` (section). */
+    /**
+     * Opens a screen with its state: `market` (listing i), `part` (`sell:id`), `stats` (tab), `prices`, `goals` (tab),
+     * `stars`, `shop` (section), `staff` (tab), `zones` (a staff id).
+     */
     open(screen, arg) {
       const g = game.g;
       if (screen === 'market') {
@@ -362,6 +368,8 @@ export function attach({ game, renderer, scene, camera }) {
       else if (screen === 'prices') g.feeStep = arg ?? game.session.state.prices.entrance;
       else if (screen === 'shop') g.shopSection = arg ?? 'animals';
       else if (screen === 'stars') g.exchange = Math.max(1, Math.min(5, game.session.state.stars));
+      else if (screen === 'staff') g.staffTab = arg ?? 'hire';
+      else if (screen === 'zones') g.zoneFor = arg ?? game.session.state.staff[0]?.id ?? null;
       game.show(screen);
       return g.screen;
     },
@@ -380,6 +388,82 @@ export function attach({ game, renderer, scene, camera }) {
       g.tipAfter = 0;
       game.show(id ? 'tip' : 'hud');
       return g.tip;
+    },
+    // ---- Staff and visitors (milestone 8) ----
+    /** Hires this week's first candidate for a role (unlocking the role and paying nothing); `night` needs quarters. */
+    hire(role = 'caretaker', { night = false, zone = null, pick = 0 } = {}) {
+      const st = game.session.state;
+      st.level = Math.max(st.level, roleLevel(role));
+      st.coins = Math.max(st.coins, 5000);
+      const c = game.session.hiringList().filter((x) => x.role === role)[pick];
+      const r = game.session.hire(c.id);
+      if (!r.ok) return r;
+      if (zone) game.session.setZone(r.staff.id, zone);
+      if (night) game.session.setShift(r.staff.id, true);
+      game.render();
+      return r.staff;
+    },
+    /** Everyone on the staff: role, name, capacity, zone, shift, unpaid, and what they did last. */
+    staff: () => game.session.state.staff.map((m) => ({ id: m.id, role: m.role, name: m.name, capacity: Math.round(capacityOf(m)), zone: m.zone, night: m.night, unpaid: m.unpaid, task: m.task })),
+    /** Each role's work against capacity, with the hint. */
+    workload: () => workloadOf(game.session.state),
+    /** Runs payday now; `missed` empties the till first, so nobody is paid (twice: they quit). */
+    payday(missed = false) {
+      const st = game.session.state;
+      if (missed) st.coins = 0;
+      const events = payday(st, st.clock.minute);
+      game.events(events);
+      game.session.refreshAlerts();
+      game.render();
+      return events;
+    },
+    /** Sets the crowd (`inPark`, `litter`, `toilets`, `dayVisitors`) and returns the visitors' mood and emotions. */
+    crowd(values = {}) {
+      const st = game.session.state;
+      Object.assign(crowdOf(st), values);
+      game.session.touch();
+      game.render();
+      return { ...visitorMood(st), emotions: emotionMix(st) };
+    },
+    /** A visitor incident at an animal now (feeding, litter or glass), with its notice. */
+    incident(id, kind = 'glass') {
+      const st = game.session.state;
+      const a = st.animals.find((b) => b.id === id) ?? st.animals[0];
+      a.incident = { kind, minute: st.clock.minute };
+      game.events([{ type: 'incident', kind, enclosure: a.enclosure, animal: a.id }]);
+      game.session.refreshAlerts();
+      game.render();
+      return a.incident;
+    },
+    /**
+     * Opens build mode with a facility, decoration or landmark (by id) near the view's middle, unlocking it and adding
+     * the coins; `place()` puts it down.
+     */
+    piece(id = 'hotdog') {
+      const st = game.session.state;
+      st.level = Math.max(st.level, pieceLevel(id));
+      st.coins = Math.max(st.coins, 600000);
+      game.g.screen = 'hud';
+      game.startPlacing({ kind: 'piece', id });
+      return { spot: game.g.spot, check: game.g.check };
+    },
+    /** Adds a yearly award (for the trophy shelf): `id` welfare, visitors, conservation or clean; grade 0–2. */
+    award(id = 'welfare', grade = 2, year = null) {
+      const pr = game.session.state.progress;
+      pr.awards.push({ year: year ?? pr.awards.length + 1, id, grade });
+      game.session.touch();
+      game.render();
+      return pr.awards;
+    },
+    /** Funds a conservation project (adding the coins and the level it needs), for the wall's pins and plaques. */
+    fund(id = ECONOMY.projects[0].id) {
+      const st = game.session.state;
+      st.level = Math.max(st.level, ECONOMY.conservationUnlock);
+      st.coins = Math.max(st.coins, 1000 * st.level + 100);
+      const r = game.session.fund(id);
+      game.session.touch();
+      game.render();
+      return r;
     },
     /**
      * GPU memory and draw calls, to check that rebuilding the world doesn't leak. three.js uploads a geometry the
@@ -407,7 +491,7 @@ export function attach({ game, renderer, scene, camera }) {
       return { ...r.info.memory, calls: r.info.render.calls, triangles: r.info.render.triangles };
     },
   });
-  console.info('Pawprint Park game helpers: __pawprint.{ newZoo(seed, name), time(when), build(size, biome), place(), land(), view(what), walk(x, z), stars(n), coins(n), save(), snapshot(), loaded(), loseContext(), memory({ all }), state(), game, animals(), addAnimal(species, o), stats(id, v), ill(id, illness, severity), care(id, v), store(food, medicine), chore(start), alerts(), travel(to), enter(id), panel(id, tab), enclosurePanel(id), breed(id, days), hours(n), tutorial(on), die(id, cause), join(a, b), split(id), parts(id), joinMode(a, b), xp(n, { level }), levelUp(level), reputation(n), economy(), steps(), skipTutorial(), market(), buy(i, enclosure), open(screen, arg), goals(awards), tip(id) }');
+  console.info('Pawprint Park game helpers: __pawprint.{ newZoo(seed, name), time(when), build(size, biome), place(), land(), view(what), walk(x, z), stars(n), coins(n), save(), snapshot(), loaded(), loseContext(), memory({ all }), state(), game, animals(), addAnimal(species, o), stats(id, v), ill(id, illness, severity), care(id, v), store(food, medicine), chore(start), alerts(), travel(to), enter(id), panel(id, tab), enclosurePanel(id), breed(id, days), hours(n), tutorial(on), die(id, cause), join(a, b), split(id), parts(id), joinMode(a, b), xp(n, { level }), levelUp(level), reputation(n), economy(), steps(), skipTutorial(), market(), buy(i, enclosure), open(screen, arg), goals(awards), tip(id), hire(role, o), staff(), workload(), payday(missed), crowd(v), incident(id, kind), piece(id), award(id, grade), fund(id) }');
 }
 
 console.info('Pawprint Park dev helpers: __pawprint.{ mockup(), worldMockup(query), uiMockup(query), world(seed), map(seed), slots(), saveNew(seed) }, __step(frames)');

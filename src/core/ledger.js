@@ -3,11 +3,11 @@
 // last four weeks.
 
 /**
- * Income: tickets, food and drinks, souvenirs (M8), animal sales, refunds (sold enclosures), exchange (stars), rewards
- * (the tutorial). Expenses: wages (M8), animal food, upkeep, vet and medicine, building (enclosures, land, upgrades,
+ * Income: tickets, food and drinks, souvenirs, animal sales, refunds (sold enclosures and pieces), exchange (stars),
+ * rewards (the tutorial). Expenses: wages, animal food, goods (what the stands sold), upkeep, vet and medicine, building (enclosures, land, upgrades,
  * the storehouse), equipment, animals, conservation, loan interest.
  * @typedef {'tickets' | 'food' | 'souvenirs' | 'animalSales' | 'refunds' | 'exchange' | 'rewards'} IncomeKind
- * @typedef {'wages' | 'food' | 'upkeep' | 'vet' | 'building' | 'equipment' | 'animals' | 'conservation' | 'loan'} ExpenseKind
+ * @typedef {'wages' | 'food' | 'goods' | 'upkeep' | 'vet' | 'building' | 'equipment' | 'animals' | 'conservation' | 'loan'} ExpenseKind
  * @typedef {{ income: Record<string, number>, expenses: Record<string, number> }} MonthBook
  * @typedef {{ month: MonthBook, months: (MonthBook & { index: number, reputation: number })[], days: { day: number, visitors: number,
  *   happiness: number }[], today: { visitors: number } , carry: number }} Ledger

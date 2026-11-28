@@ -10,7 +10,7 @@
 // zoom, the joystick and the action button, tap to place the ghost).
 
 import * as THREE from 'three';
-import { candidateFor, canMove, enclosureCost, isBuildItem } from '../core/build.js';
+import { candidateFor, canMove, isBuildItem, isPiece, itemCost } from '../core/build.js';
 import { headOf, isHouse, partsOf } from '../core/enclosure.js';
 import { joinSide } from '../core/joining.js';
 import { footprintRect } from '../core/paths.js';
@@ -21,7 +21,7 @@ import { createWorld, DEFAULT_ZOO_NAME, serialize } from '../core/state.js';
 import { createStrings } from '../core/strings.js';
 import { isNight } from '../core/time.js';
 import { ECONOMY } from '../data/economy.js';
-import { ENCLOSURE_SIZES } from '../data/world.js';
+import { ENCLOSURE_SIZES, FOOTPRINTS } from '../data/world.js';
 import { groundY, TILE } from '../scene/world/index.js';
 import { clockText, renderHud } from '../ui/hud.js';
 import { warningsOf } from '../core/alerts.js';
@@ -49,7 +49,8 @@ import {
   goalsSheet, levelUpDialog, marketDialog, moveDialog, partDialog, pricesDialog, ribbonDialog, starsDialog, statsScreen, tipCard,
   tutorialPanel,
 } from '../ui/economy.js';
-import { conservationModel, goalsModel, listingModel, marketModel, moveModel, partModel, pricesModel, recordsModel, statsModel } from '../ui/model.js';
+import { conservationModel, goalsModel, listingModel, marketModel, moveModel, partModel, piecesModel, pricesModel, recordsModel, staffModel, statsModel, zonesModel } from '../ui/model.js';
+import { staffScreen, zonesSheet } from '../ui/staff.js';
 import { pendingTip, tutorialActive, tutorialStep, tutorialTarget } from '../core/goals.js';
 import { isBuilt, speciesLevel } from '../core/progression.js';
 import { SPECIES } from '../data/species.js';
@@ -144,6 +145,10 @@ export function createGame(env) {
     /** Stars to exchange in "Get stars", and the fee step on the slider before Set. */
     exchange: 5,
     feeStep: 2,
+    standStep: 2,
+    /** The staff sheet's tab, and the person whose work zone is being picked. */
+    staffTab: 'hire',
+    zoneFor: null,
     /** Level-ups waiting for their card, the one shown, and a new biome's ribbon. */
     levelQueue: [],
     levelUp: null,
@@ -263,6 +268,7 @@ export function createGame(env) {
     if (g.screen === 'move-animal') return g.moving && session.state.animals.some((a) => a.id === g.moving.id) ? openAnimal(g.moving.id) : show('hud');
     if (g.screen === 'part') return show(g.back === 'shop' ? 'shop' : g.animal != null && session.state.animals.some((a) => a.id === g.animal) ? 'animal' : 'hud');
     if (g.screen === 'prices') return show(g.back === 'stats' ? 'stats' : 'hud');
+    if (g.screen === 'zones') return actions['zone-done']();
     if (g.screen === 'levelup') return actions['levelup-ok']();
     if (g.screen === 'ribbon') return actions['ribbon-cut'](g.ribbon?.biome);
     if (g.screen === 'tip') return actions['tip-ok']();
@@ -407,11 +413,7 @@ export function createGame(env) {
 
   /** The footprint's size in tiles at a rotation. */
   function footprintSize(rot) {
-    if (g.mode === 'place') {
-      const s = ENCLOSURE_SIZES[g.item.size];
-      return { w: s, d: s };
-    }
-    const r = footprintRect({ ...selectedPlacement(), rot });
+    const r = footprintRect(g.mode === 'place' ? { ...candidateFor(g.item, g.spot), rot } : { ...selectedPlacement(), rot });
     return { w: r.w, d: r.d };
   }
 
@@ -437,7 +439,8 @@ export function createGame(env) {
 
   /** The nearest spot (spiralling out from a point in metres) that passes `test`, or the point itself. */
   function nearbySpot(test, at) {
-    const size = g.item ? ENCLOSURE_SIZES[g.item.size] : 6;
+    const f = g.item?.kind === 'piece' ? FOOTPRINTS[g.item.id] : null;
+    const size = f ? Math.max(f.w, f.d) : g.item ? ENCLOSURE_SIZES[g.item.size] : 6;
     const cx = Math.round(at.x / TILE - size / 2);
     const cz = Math.round(at.z / TILE - size / 2);
     for (let r = 0; r <= 40; r += 2) {
@@ -463,7 +466,7 @@ export function createGame(env) {
       const r = session.place(g.item, g.spot);
       if (!r.ok) return refreshGhost(true);
       const p = r.placement;
-      flash(strings.t('toast.built', { place: placeName(ctx(), { biome: p.biome, n: enclosureNumberOf(p.id) }) }), 'check');
+      flash(strings.t('toast.built', { place: placeName(ctx(), describe(p)) }), 'check');
       // Another of the same, if it's affordable; otherwise back to playing.
       setMode('play');
     } else if (g.mode === 'move') {
@@ -515,6 +518,58 @@ export function createGame(env) {
       render();
     },
     build: (size) => startPlacing({ kind: 'enclosure', size, biome: g.biome }),
+    /** A facility, decoration or landmark from the shop: build mode places it (refused ones say why). */
+    'build-piece': (id) => {
+      const p = piecesModel(session.state, g.shopSection);
+      const row = [...p.facilities, ...p.decorations, ...p.landmarks].find((x) => x.id === id);
+      if (!row || row.locked || row.owned) return flash(strings.t(row?.owned ? 'build.reason.owned' : 'build.reason.level'), 'info');
+      startPlacing({ kind: 'piece', id });
+    },
+    // ---- Staff (PRD §9) ----
+    staff: () => show('staff'),
+    'staff-tab': (tab) => {
+      g.staffTab = tab;
+      render();
+    },
+    hire: (id) => {
+      const r = session.hire(id);
+      if (r.ok) {
+        flash(strings.t('toast.hired', { name: r.staff.name, role: strings.t(`role.${r.staff.role}.one`) }), 'people');
+        g.staffTab = 'team';
+      } else flash(strings.t(r.reason === 'level' ? 'staff.locked' : 'build.reason.coins', { level: r.level }), 'info');
+      render();
+    },
+    fire: (id) => {
+      const r = session.fire(Number(id));
+      if (r.ok) flash(strings.t('toast.fired', { name: r.staff.name }), 'people');
+      render();
+    },
+    zone: (id) => {
+      g.zoneFor = Number(id);
+      show('zones');
+    },
+    'zone-toggle': (arg) => {
+      const m = session.state.staff.find((x) => x.id === g.zoneFor);
+      if (!m) return;
+      if (arg === 'all') session.setZone(m.id, null);
+      else {
+        const id = Number(arg);
+        const zone = m.zone ?? [];
+        session.setZone(m.id, zone.includes(id) ? zone.filter((e) => e !== id) : [...zone, id]);
+      }
+      render();
+    },
+    'zone-done': () => {
+      g.staffTab = 'team';
+      show('staff');
+    },
+    shift: (id) => {
+      const m = session.state.staff.find((x) => x.id === Number(id));
+      if (!m) return;
+      const r = session.setShift(m.id, !m.night);
+      if (!r.ok) flash(strings.t(r.reason === 'beds' ? 'staff.noBeds' : 'staff.needsQuarters'), 'moon');
+      render();
+    },
     plots: () => startPlots(),
     plot: (index) => {
       g.plot = Number(index);
@@ -609,10 +664,12 @@ export function createGame(env) {
     },
     prices: () => {
       g.feeStep = session.state.prices.entrance;
+      g.standStep = session.state.prices.stands ?? ECONOMY.fairStep;
       g.back = g.screen;
       show('prices');
     },
     'set-price': () => {
+      session.setPrice(g.standStep, 'stands');
       const r = session.setPrice(g.feeStep);
       if (r.ok) flash(strings.t('toast.priceSet', { fee: num(ctx(), r.fee) }), 'ticket');
       onEvents(r.events ?? []);
@@ -938,7 +995,11 @@ export function createGame(env) {
       } else if (e.type === 'ill') flash(strings.t('event.ill', { name: name(e.animal), illness: strings.t(`illness.${e.illness}`) }), 'cross');
       else if (e.type === 'worse') flash(strings.t('event.worse', { name: name(e.animal), illness: strings.t(`illness.${e.illness}`), severity: strings.t(`severity.${e.severity}`) }), 'cross');
       else if (e.type === 'recovered') flash(strings.t('event.recovered', { name: name(e.animal) }), 'check');
-      else if (e.type === 'vet') flash(strings.t(e.cured ? 'vet.cured' : 'vet.visit', { name: name(e.animal) }), 'cross');
+      else if (e.type === 'vet' && (e.by == null || e.cured)) flash(strings.t(e.cured ? 'vet.cured' : 'vet.visit', { name: name(e.animal) }), 'cross');
+      // ---- Staff and visitors ----
+      else if (e.type === 'incident') flash(strings.t(`event.incident.${e.kind}`, { name: name(e.animal) }), 'info');
+      else if (e.type === 'unpaid') flash(strings.t('toast.unpaid', { count: e.count }), 'info');
+      else if (e.type === 'quit') flash(strings.t('toast.quit', { count: e.count, names: e.names.join(', ') }), 'people');
       else if (e.type === 'fence-broke') flash(strings.t('event.fenceBroke', { place: placeText(e.enclosure) }), 'fence');
       else if (e.type === 'fight') flash(strings.t('event.fight', { name: name(e.animal) }), 'cross');
       else if (e.type === 'arrived' && e.animal != null && st.animals.some((a) => a.id === e.animal)) openAnimal(e.animal);
@@ -1010,10 +1071,11 @@ export function createGame(env) {
     }
   });
   ui.addEventListener('input', (e) => {
-    if (/** @type {HTMLElement} */ (e.target).id === 'fee-step') {
-      g.feeStep = Number(/** @type {HTMLInputElement} */ (e.target).value);
+    const sliderId = /** @type {HTMLElement} */ (e.target).id;
+    if (sliderId === 'fee-step' || sliderId === 'stand-step') {
+      g[sliderId === 'fee-step' ? 'feeStep' : 'standStep'] = Number(/** @type {HTMLInputElement} */ (e.target).value);
       render();
-      /** @type {HTMLElement | null} */ (ui.querySelector('#fee-step'))?.focus();
+      /** @type {HTMLElement | null} */ (ui.querySelector(`#${sliderId}`))?.focus();
       return;
     }
     if (/** @type {HTMLElement} */ (e.target).id === 'animal-name' && g.naming) g.naming.value = /** @type {HTMLInputElement} */ (e.target).value;
@@ -1109,13 +1171,14 @@ export function createGame(env) {
       if (building) {
         hud = renderHud(c, { parts: 'top', ...hudOpts }) + cams;
         const m = { mode: g.mode, item: g.item, check: g.check };
-        if (g.mode === 'place') m.cost = enclosureCost(st, g.item.size);
+        if (g.mode === 'place') m.cost = itemCost(st, g.item);
         if (g.mode === 'move' || g.mode === 'select' || g.mode === 'join') {
           const p = selectedPlacement();
           const joined = !!p && partsOf(st, p).length > 1;
           m.place = p ? describe(p) : null;
           m.canMove = canMove(p) && !joined;
-          m.canSell = p?.kind === 'enclosure';
+          m.canSell = p?.kind === 'enclosure' || isPiece(p?.kind);
+          m.details = p?.kind === 'enclosure';
           m.canJoin = joinable(p);
           m.joined = joined;
         }
@@ -1152,7 +1215,7 @@ export function createGame(env) {
       }
       else if (g.screen === 'levelup' && g.levelUp) layer += levelUpDialog(c, g.levelUp);
       else if (g.screen === 'ribbon' && g.ribbon) layer += ribbonDialog(c, g.ribbon);
-    } else if (g.screen === 'shop') layer = shopScreen(c, shopModel(st, g.biome), g.shopSection, careShopModel(st, g.equipFor), { market: marketModel(st), conservation: conservationModel(st) });
+    } else if (g.screen === 'shop') layer = shopScreen(c, shopModel(st, g.biome), g.shopSection, careShopModel(st, g.equipFor), { market: marketModel(st), conservation: conservationModel(st), pieces: piecesModel(st, g.shopSection) });
     else if (g.screen === 'market') {
       const l = listingModel(st, g.listing, g.listingPlace);
       layer = l ? marketDialog(c, l) : '';
@@ -1161,7 +1224,14 @@ export function createGame(env) {
       layer = statsScreen(c, statsModel(st), g.statsTab);
     } else if (g.screen === 'prices') {
       hud = renderHud(c, { parts: 'top', ...hudOpts });
-      layer = pricesDialog(c, pricesModel(st), g.feeStep);
+      layer = pricesDialog(c, pricesModel(st), g.feeStep, g.standStep);
+    } else if (g.screen === 'staff') {
+      hud = renderHud(c, { parts: 'top', ...hudOpts });
+      layer = staffScreen(c, staffModel(st), g.staffTab);
+    } else if (g.screen === 'zones') {
+      hud = renderHud(c, { parts: 'top', ...hudOpts });
+      const z = zonesModel(st, g.zoneFor);
+      layer = z ? zonesSheet(c, z) : '';
     }
     else if (['alerts', 'animal', 'enclosure', 'travel', 'goals'].includes(g.screen)) {
       // Side panels keep the world and its HUD in view (bottom sheets on phones).
@@ -1318,6 +1388,7 @@ export function createGame(env) {
       else if (g.screen === 'levelup') actions[g.levelUp?.unlocks.some((u) => u.kind === 'biome') ? 'ribbon' : 'levelup-ok']();
       else if (g.screen === 'ribbon') actions['ribbon-cut'](g.ribbon?.biome);
       else if (g.screen === 'tip') actions['tip-ok']();
+      else if (g.screen === 'zones') actions['zone-done']();
       else if (dialog) return;
       else if (g.mode === 'place' || g.mode === 'move') commitGhost();
       else if (g.mode === 'join') commitJoin();
@@ -1334,6 +1405,7 @@ export function createGame(env) {
     else if (k === 't' && (g.screen === 'hud' || g.screen === 'travel')) show(g.screen === 'travel' ? 'hud' : 'travel');
     else if (k === 'g' && (g.screen === 'hud' || g.screen === 'goals') && g.mode === 'play') show(g.screen === 'goals' ? 'hud' : 'goals');
     else if (k === 'i' && (g.screen === 'hud' || g.screen === 'stats') && g.mode === 'play') show(g.screen === 'stats' ? 'hud' : 'stats');
+    else if (k === 'k' && (g.screen === 'hud' || g.screen === 'staff' || g.screen === 'stats') && g.mode === 'play') show(g.screen === 'staff' ? 'hud' : 'staff');
     else if ((k === ' ' || (k === 'e' && g.mode === 'play')) && ['hud', 'animal', 'enclosure', 'alerts', 'travel'].includes(g.screen) && g.mode === 'play') {
       if (g.screen !== 'hud') show('hud');
       doAction();

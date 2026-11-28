@@ -6,29 +6,29 @@
 import { ENCLOSURE_SIZES } from '../data/world.js';
 import { careShopSection } from './care.js';
 import { animalsSection, conservationSection } from './economy.js';
+import { piecesSection } from './staff.js';
 import { icon, starIcon } from './icons.js';
 import { ago, btn, coins, esc, num, placeName, sheet, stars } from './widgets.js';
 
 /** Why a build or sale is refused, for the ghost tag and the bar. */
 export const reasonText = (ctx, reason) => ctx.t(`build.reason.${reason}`);
 
-/**
- * The shop's sections in the mockup's order (PRD §11.5); "Get stars" opens its own dialog. Facilities and decorations
- * are built from milestone 8, so their tabs show but are disabled until then.
- */
+/** The shop's sections in the mockup's order (PRD §11.5); "Get stars" opens its own dialog. */
 export const SHOP_SECTIONS = ['animals', 'food', 'medicine', 'enclosures', 'equipment', 'facilities', 'decorations', 'conservation'];
-export const SHOP_LATER = ['facilities', 'decorations'];
+/** Sections that don't exist yet: none since milestone 8. */
+export const SHOP_LATER = [];
 const SECTION_ICONS = { animals: 'heart', food: 'food', medicine: 'pill', enclosures: 'grid', equipment: 'wrench', facilities: 'home', decorations: 'leaf', conservation: 'shield' };
 
 /**
  * The shop: Animals (the market), Food and Medicine for the storehouse, Enclosures (pick a biome, then a size, which
- * starts build mode; or buy land), Equipment for an enclosure, Conservation, and "Get stars". Biomes still locked
- * show the level they open at.
+ * starts build mode; or buy land), Equipment for an enclosure, Facilities and Decorations (with the landmarks; each
+ * starts build mode too), Conservation, and "Get stars". Things still locked show the level they open at.
  * @param {{ biome: string, biomes: string[], sizes: { size: string, stars: number, coins: number, short: string | null }[],
  *   plot: { stars: number, buyable: number, short: string | null }, coins: number, stars: number }} m
  * @param {string} [section]
  * @param {ReturnType<typeof import('./model.js').careShopModel>} [care]
- * @param {{ market: ReturnType<typeof import('./model.js').marketModel>, conservation: ReturnType<typeof import('./model.js').conservationModel> }} [more]
+ * @param {{ market: ReturnType<typeof import('./model.js').marketModel>, conservation: ReturnType<typeof import('./model.js').conservationModel>,
+ *   pieces?: ReturnType<typeof import('./model.js').piecesModel> }} [more]
  */
 export function shopScreen(ctx, m, section = 'enclosures', care = null, more = null) {
   const locks = m.biomeLocks ?? {};
@@ -77,7 +77,9 @@ export function shopScreen(ctx, m, section = 'enclosures', care = null, more = n
         ? animalsSection(ctx, more.market)
         : section === 'conservation' && more
           ? conservationSection(ctx, more.conservation)
-          : careShopSection(ctx, section, care);
+          : (section === 'facilities' || section === 'decorations') && more?.pieces
+            ? piecesSection(ctx, section, more.pieces)
+            : careShopSection(ctx, section, care);
   return sheet(ctx, {
     title: ctx.t('hud.shop'),
     cls: 'full shop',
@@ -114,7 +116,7 @@ export function buildScreen(ctx, m) {
   if (m.mode === 'select') {
     const bar = `<div class="build-bar" role="toolbar">
       <div class="build-item"><b>${placeName(ctx, m.place)}</b><small>${ctx.t('build.selected')}</small></div>
-      ${m.canSell ? btn(ctx.t('enclosure.details'), { icon: 'info', key: 'i', act: 'details' }) : ''}
+      ${m.details ?? m.canSell ? btn(ctx.t('enclosure.details'), { icon: 'info', key: 'i', act: 'details' }) : ''}
       ${m.canJoin ? btn(ctx.t('build.join'), { icon: 'plus', key: 'j', act: 'join' }) : ''}
       ${m.joined ? btn(ctx.t('build.split'), { icon: 'minus', key: 'u', act: 'split' }) : ''}
       ${btn(ctx.t('build.rotate'), { icon: 'rotate', key: 'r', act: 'rotate', disabled: !m.canMove })}
@@ -128,8 +130,8 @@ export function buildScreen(ctx, m) {
   const tag = ok
     ? `<div class="ghost-tag ok" data-anchor="ghost">${icon('check', { size: 16 })}${ctx.t('build.valid')}</div>`
     : `<div class="ghost-tag bad" data-anchor="ghost">${icon('close', { size: 16 })}${reasonText(ctx, m.check?.reason ?? 'overlap')}</div>`;
-  const title = m.mode === 'move' ? placeName(ctx, m.place) : `${ctx.t(`biome.${m.item.biome}`)} · ${ctx.t(`size.${m.item.size}`)}`;
-  const sub = m.mode === 'move' ? ctx.t('build.moving') : `${stars(ctx, m.cost.stars)} ${coins(ctx, m.cost.coins)}`;
+  const title = m.mode === 'move' ? placeName(ctx, m.place) : m.item.kind === 'piece' ? placeName(ctx, { building: m.item.id }) : `${ctx.t(`biome.${m.item.biome}`)} · ${ctx.t(`size.${m.item.size}`)}`;
+  const sub = m.mode === 'move' ? ctx.t('build.moving') : m.cost.stars ? `${stars(ctx, m.cost.stars)} ${coins(ctx, m.cost.coins)}` : coins(ctx, m.cost.coins);
   const bar = `<div class="build-bar" role="toolbar">
     <div class="build-item"><b>${title}</b><small>${sub}</small></div>
     ${btn(ctx.t('build.rotate'), { icon: 'rotate', key: 'r', act: 'rotate' })}
@@ -139,7 +141,7 @@ export function buildScreen(ctx, m) {
   return `${banner}${tag}${bar}`;
 }
 
-/** Selling an enclosure: only an empty one, with the refund shown. */
+/** Selling an enclosure (only an empty one) or a facility, decoration or landmark, with the refund shown. */
 export function sellDialog(ctx, { place, refund, reason = null }) {
   const body = reason ? `<p>${reasonText(ctx, reason)}</p>` : `<p>${ctx.t('build.sellBody', { place: placeName(ctx, place) })}</p><p class="refund">${ctx.t('build.refund')} ${coins(ctx, refund)}</p>`;
   return `<div class="modal-back"></div><section class="dialog" role="alertdialog" aria-label="${ctx.t('build.sellTitle')}"><h2>${ctx.t('build.sellTitle')}</h2>${body}<div class="dialog-actions">${btn(ctx.t('ui.cancel'), { act: 'back', key: 'escape' })}${reason ? '' : btn(ctx.t('build.sellConfirm'), { cls: 'bad', act: 'sell-confirm', key: 'enter' })}</div></section>`;

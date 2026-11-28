@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import { createAnimal } from '../src/core/animals.js';
 import { doChore } from '../src/core/chores.js';
 import {
-  appealOf, borrow, canFund, deathPenalty, exchangeStars, fairFee, feeAt, fundProject, loanLimit, pricePrediction,
+  appealOf, borrow, canFund, dayEconomy, deathPenalty, exchangeStars, fairFee, feeAt, fundProject, loanLimit, pricePrediction,
   repay, reputationTarget, setPrice, speciesPrice, spoilFood, stepReputation, storeCapacity, upgradeStore, visitorsPerDay,
   zooValue,
 } from '../src/core/economy.js';
@@ -199,10 +199,10 @@ describe('visitors, prices and reputation (PRD §11.2, §11.3)', () => {
     expect(appealOf(s)).toBeLessThan(up);
   });
 
-  test('visitors = 12 × Appeal^0.5 × (0.5 + reputation/100) × price; the fair fee rises with appeal and reputation', () => {
+  test('visitors = 14 × Appeal^0.5 × (0.5 + reputation/100) × price; the fair fee rises with appeal and reputation', () => {
     const { s } = zoo();
     const appeal = appealOf(s);
-    expect(visitorsPerDay(s)).toBeCloseTo(12 * Math.sqrt(appeal) * (0.5 + s.reputation / 100), 6);
+    expect(visitorsPerDay(s)).toBeCloseTo(ECONOMY.visitorK * Math.sqrt(appeal) * (0.5 + s.reputation / 100), 6);
     // At reputation 50 the fair fee is economy.md's 4 + 0.15 × √Appeal; reputation moves it ±10%.
     s.reputation = 50;
     expect(fairFee(s, 1)).toBe(4);
@@ -419,13 +419,17 @@ describe('the pacing simulation on the real core (economy.md §7)', () => {
     const run = Bun.spawnSync(['bun', 'scripts/economy-sim.js', '--v1', '--until=1'], { cwd: `${import.meta.dir}/..` });
     const out = run.stdout.toString();
     expect(run.exitCode).toBe(0);
-    const row = (time) => out.split('\n').find((l) => l.startsWith(`${time} `))?.split(/\s{2,}/);
-    // Time, level, enclosures, species, animals … deaths (economy.md §1: L2 at 10 minutes, L4 at 30, L7 at 1 hour).
-    expect(Number(row('10 min')[1])).toBeGreaterThanOrEqual(2);
-    expect(Number(row('30 min')[1])).toBeGreaterThanOrEqual(4);
-    expect(Number(row('1 h')[1])).toBeGreaterThanOrEqual(6);
-    expect(Number(row('1 h')[2])).toBeGreaterThanOrEqual(3);
-    expect(Number(row('1 h')[18])).toBe(0);
+    const lines = out.split('\n');
+    const head = lines.find((l) => l.startsWith('Time ')).split(/\s{2,}/);
+    const cell = (time, name) => Number(lines.find((l) => l.startsWith(`${time} `))?.split(/\s{2,}/)[head.indexOf(name)]);
+    // economy.md §1: L2 at 10 minutes, L4 at 30, L7 at 1 hour; 3–4 enclosures; a first hire and a first stand.
+    expect(cell('10 min', 'Lvl')).toBeGreaterThanOrEqual(2);
+    expect(cell('30 min', 'Lvl')).toBeGreaterThanOrEqual(4);
+    expect(cell('1 h', 'Lvl')).toBeGreaterThanOrEqual(6);
+    expect(cell('1 h', 'Encl')).toBeGreaterThanOrEqual(3);
+    expect(cell('1 h', 'Staff')).toBeGreaterThanOrEqual(1);
+    expect(cell('1 h', 'Fac')).toBeGreaterThanOrEqual(1);
+    expect(cell('1 h', 'Deaths')).toBe(0);
     expect(out).toContain('tutorial done');
   }, 120000);
 });
@@ -504,7 +508,7 @@ describe('goals, achievements, awards and tips (PRD §12.2–§12.4, §15.1)', (
     expect(done.goal.id).toBe(g.id);
     expect(done.stars).toBeGreaterThanOrEqual(3);
     expect(done.stars).toBeLessThanOrEqual(5);
-    expect(done.xp).toBe(60 + 10 * 1);
+    expect(done.xp).toBe(ECONOMY.goalXp + ECONOMY.goalXpPerLevel * 1);
     expect(s.stars).toBeGreaterThanOrEqual(stars + done.stars);
     expect(s.progress.goals.length).toBe(3);
     expect(s.progress.goals.some((x) => x.id === g.id)).toBe(false);
@@ -560,14 +564,21 @@ describe('goals, achievements, awards and tips (PRD §12.2–§12.4, §15.1)', (
 });
 
 describe('the clock’s work, saves and determinism', () => {
-  test('the happy-zoo star comes on days every animal is happy', () => {
+  test('the happy-zoo star comes on every second day every animal is happy', () => {
     const { s, sheep } = zoo();
-    const stars = s.stars;
     sheep.stats.happiness = 95;
     runHours(s, 24);
     const happy = s.progress.happyDays;
     expect(happy).toBe(sheep.stats.happiness >= ECONOMY.happyThreshold ? 1 : 0);
-    expect(s.stars).toBeGreaterThanOrEqual(stars + happy);
+    // Count the stars from happy days alone over four happy days.
+    let stars = 0;
+    const day0 = Math.ceil(s.clock.minute / MINUTES_PER_DAY);
+    for (let d = day0; d < day0 + 4; d++) {
+      for (const a of s.animals) a.stats.happiness = 100;
+      stars += dayEconomy(s, d).filter((e) => e.type === 'happy-star').reduce((n, e) => n + e.stars, 0);
+    }
+    expect(ECONOMY.happyStarDays).toBe(2);
+    expect(stars).toBe((4 / ECONOMY.happyStarDays) * ECONOMY.happyStars);
   });
 
   test('the economy saves and loads; a milestone-5 save (version 2) gets its defaults', () => {

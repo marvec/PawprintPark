@@ -1,0 +1,181 @@
+// The game's view of milestone 8 (no WebGL needed): facilities, decorations and landmarks from the state, the trophy
+// shelf and the conservation wall, the walking sample of visitors with their emotions, the staff on shift, litter,
+// build mode's piece ghosts, and freeing all of it.
+
+import { describe, expect, test } from 'bun:test';
+import * as THREE from 'three';
+import { createAnimal } from '../src/core/animals.js';
+import { generateMap } from '../src/core/map.js';
+import { createSession } from '../src/core/session.js';
+import { createWorld } from '../src/core/state.js';
+import { DAYS_PER_YEAR, MINUTES_PER_DAY } from '../src/core/time.js';
+import { QUALITY } from '../src/data/quality.js';
+import { statuesReady } from '../src/scene/world/statues.js';
+import { shelfAwards, wallProjects } from '../src/scene/world/zoo-pieces.js';
+
+const map = generateMap(7);
+
+/** A zoo with a few pieces, goats, staff on shift and visitors in the park, at midday. */
+function setup() {
+  const state = createWorld({ seed: 7 });
+  state.flags.tutorial = 'done';
+  state.level = 50;
+  state.coins = 1_000_000;
+  const session = createSession(state, { map });
+  // Midday, when the zoo is open and the day shift works.
+  const day = Math.ceil(state.clock.minute / MINUTES_PER_DAY);
+  state.clock.minute = day * MINUTES_PER_DAY + 12 * 60;
+  const pen = state.placements.filter((p) => p.kind === 'enclosure')[1];
+  for (let i = 0; i < 3; i++) createAnimal(state, { species: 'domestic-goat', sex: i ? 'female' : 'male', enclosure: pen.id, bornMinute: state.clock.minute - 3 * DAYS_PER_YEAR * MINUTES_PER_DAY });
+  const placed = {};
+  for (const id of ['bench', 'hotdog', 'flowers', 'giraffe-statue']) {
+    for (let z = map.start.z0; z < map.start.z1 && !placed[id]; z += 1) {
+      for (let x = map.start.x0; x < map.start.x1 && !placed[id]; x += 1) {
+        for (const rot of [0, 1, 2, 3]) {
+          const r = session.place({ kind: 'piece', id }, { x, z, rot });
+          if (r.ok) {
+            placed[id] = r.placement;
+            break;
+          }
+        }
+      }
+    }
+  }
+  for (const role of ['caretaker', 'guard']) session.hire(session.hiringList().find((c) => c.role === role).id);
+  state.staff[0].task = { enclosure: pen.id, kind: 'feed', minute: state.clock.minute };
+  state.crowd.inPark = 30;
+  state.crowd.litter = 25;
+  return { state, session, placed, pen };
+}
+
+const camera = new THREE.PerspectiveCamera(38, 1, 0.3, 5000);
+const rig = { target: new THREE.Vector3(240, 0, 460), dist: 30 };
+camera.position.set(260, 30, 480);
+camera.lookAt(rig.target);
+camera.updateMatrixWorld();
+
+describe('the view of staff, visitors and pieces (milestone 8)', async () => {
+  const { createWorldView } = await import('../src/game/view.js');
+
+  test('every piece placed is drawn where it stands; the shelf and the wall follow awards and projects', async () => {
+    const { session, placed, state } = setup();
+    const scene = new THREE.Scene();
+    const view = createWorldView(scene, session, { quality: 'low', sign: () => null });
+    view.update(camera, rig, 0, { walking: false, dt: 0.016 });
+    for (const p of Object.values(placed)) {
+      expect(view.pieces.pieceOf(p.id)).not.toBeNull();
+      const c = view.pieceCentre(p.id);
+      expect(Math.hypot(c.x - view.pieces.pieceOf(p.id).position.x, c.z - view.pieces.pieceOf(p.id).position.z)).toBeLessThan(1e-6);
+      expect(view.anchorAt(`piece:${p.id}`)).not.toBeNull();
+    }
+    const shelf = state.placements.find((p) => p.kind === 'trophy-shelf');
+    const wall = state.placements.find((p) => p.kind === 'conservation-wall');
+    // Gate pieces, plus the four placed here.
+    expect(view.pieces.count).toBe(6);
+    const before = view.pieces.pieceOf(shelf.id);
+    for (let y = 0; y < 14; y++) state.progress.awards.push({ year: y + 1, id: 'welfare', grade: y % 3 });
+    state.progress.projects['coral-reef'] = 2;
+    view.update(camera, rig, 0.1, { walking: false, dt: 0.016 });
+    expect(view.pieces.pieceOf(shelf.id)).not.toBe(before);
+    expect(shelfAwards(state)).toHaveLength(12);
+    expect(shelfAwards(state)[0].grade).toBe(2 % 3);
+    expect(wallProjects(state)).toEqual(['coral-reef']);
+    expect(view.pieces.pieceOf(wall.id)).not.toBeNull();
+    // The statues arrive once their simplifier has loaded.
+    await statuesReady;
+    await Promise.resolve();
+    view.update(camera, rig, 0.2, { walking: false, dt: 0.016 });
+    let statue = false;
+    view.pieces.pieceOf(placed['giraffe-statue'].id).traverse((o) => (statue ||= !!o.userData.statue));
+    expect(statue).toBe(true);
+    // Selling a piece takes it away.
+    session.sell(placed.flowers.id);
+    view.update(camera, rig, 0.3, { walking: false, dt: 0.016 });
+    expect(view.pieces.pieceOf(placed.flowers.id)).toBeNull();
+    view.dispose();
+  }, 30000);
+
+  test('visitors walk the paths as the crowd says, up to the tier’s cap, with emotions; none after closing', () => {
+    const { session, state } = setup();
+    const scene = new THREE.Scene();
+    const view = createWorldView(scene, session, { quality: 'low', sign: () => null });
+    view.update(camera, rig, 0, { walking: false, dt: 0.016 });
+    expect(view.crowdCount()).toBe(30);
+    const before = view.visitorList().map((v) => `${v.x},${v.z}`);
+    for (let i = 0; i < 20; i++) view.update(camera, rig, i * 0.1, { walking: false, dt: 0.1 });
+    const after = view.visitorList();
+    expect(after.filter((v, i) => `${v.x},${v.z}` !== before[i]).length).toBeGreaterThan(5);
+    // On the paths (or a bench or a fence beside one).
+    const path = session.network.path;
+    const near = (v) => [-1, 0, 1].some((dx) => [-1, 0, 1].some((dz) => path[(Math.floor(v.z / 2) + dz) * map.size + Math.floor(v.x / 2) + dx]));
+    expect(after.every(near)).toBe(true);
+    expect(after.some((v) => v.emotion)).toBe(true);
+    expect(view.iconCount()).toBe(after.filter((v) => v.emotion).length);
+    state.crowd.inPark = 10_000;
+    view.update(camera, rig, 3, { walking: false, dt: 0.016 });
+    expect(view.crowdCount()).toBe(QUALITY.low.visitorCap);
+    state.crowd.inPark = 0;
+    view.update(camera, rig, 3.1, { walking: false, dt: 0.016 });
+    expect(view.crowdCount()).toBe(0);
+    expect(view.iconCount()).toBe(0);
+    view.dispose();
+  }, 30000);
+
+  test('staff on shift walk to their task and work there; off shift they’re gone', () => {
+    const { session, state, pen } = setup();
+    const scene = new THREE.Scene();
+    const view = createWorldView(scene, session, { quality: 'low', sign: () => null });
+    view.update(camera, rig, 0, { walking: false, dt: 0.016 });
+    expect(view.staffFigures().map((f) => f.role).sort()).toEqual(['caretaker', 'guard']);
+    for (let i = 0; i < 400; i++) view.update(camera, rig, i * 0.1, { walking: false, dt: 0.1 });
+    const caretaker = view.staffFigures().find((f) => f.role === 'caretaker');
+    expect(caretaker.pose).toBe('work');
+    const r = { x0: pen.x * 2, z0: pen.z * 2, x1: (pen.x + 6) * 2, z1: (pen.z + 6) * 2 };
+    expect(caretaker.x > r.x0 - 3 && caretaker.x < r.x1 + 3 && caretaker.z > r.z0 - 3 && caretaker.z < r.z1 + 3).toBe(true);
+    // Night: the day shift goes home.
+    state.clock.minute += 11 * 60;
+    view.update(camera, rig, 50, { walking: false, dt: 0.016 });
+    expect(view.staffFigures()).toEqual([]);
+    view.dispose();
+  }, 30000);
+
+  test('litter on the paths follows the crowd’s; piece ghosts come and go; dispose frees it all', () => {
+    const { session, state } = setup();
+    const scene = new THREE.Scene();
+    const view = createWorldView(scene, session, { quality: 'low', sign: () => null });
+    view.update(camera, rig, 0, { walking: false, dt: 0.016 });
+    expect(view.litterCount()).toBe(25);
+    state.crowd.litter = 0;
+    view.update(camera, rig, 0.1, { walking: false, dt: 0.016 });
+    expect(view.litterCount()).toBe(0);
+    state.crowd.litter = 400;
+    view.update(camera, rig, 0.2, { walking: false, dt: 0.016 });
+    expect(view.litterCount()).toBeLessThanOrEqual(90);
+
+    const live = new Set();
+    const track = () =>
+      scene.traverse((o) => {
+        for (const r of [o.geometry, ...[o.material].flat()]) {
+          if (!r || live.has(r) || o.userData.statue) continue;
+          live.add(r);
+          r.addEventListener('dispose', () => live.delete(r));
+        }
+      });
+    // The ghost of a piece is the piece itself; moving it keeps the model, and changing kind frees the old one.
+    view.setGhost({ id: -1, kind: 'restaurant', x: 110, z: 200, rot: 0 }, true);
+    const ghost = scene.getObjectByName('ghost-piece');
+    expect(ghost).toBeDefined();
+    view.setGhost({ id: -1, kind: 'restaurant', x: 112, z: 200, rot: 1 }, false);
+    expect(scene.getObjectByName('ghost-piece')).toBe(ghost);
+    track();
+    view.setGhost({ id: -1, kind: 'bench', x: 112, z: 200, rot: 1 }, true);
+    track();
+    view.setGhost(null);
+    expect(scene.getObjectByName('ghost-piece')).toBeUndefined();
+    track();
+    const animalParts = new Set();
+    for (const a of view.animals) a.group.traverse((o) => [o.geometry, o.material].forEach((r) => r && animalParts.add(r)));
+    view.dispose();
+    expect([...live].filter((r) => !animalParts.has(r))).toEqual([]);
+  }, 30000);
+});

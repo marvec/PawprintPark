@@ -53,9 +53,9 @@ describe('plots', () => {
 });
 
 describe('starting layout', () => {
-  test('gate, storehouse and two Farmyard enclosures sit in the start area without overlapping', () => {
+  test('gate, storehouse, two Farmyard enclosures, the wall and the trophy shelf sit in the start area without overlapping', () => {
     const kinds = world.placements.map((p) => p.kind);
-    expect(kinds).toEqual(['entrance-gate', 'storehouse', 'enclosure', 'enclosure']);
+    expect(kinds).toEqual(['entrance-gate', 'storehouse', 'enclosure', 'enclosure', 'conservation-wall', 'trophy-shelf']);
     expect(world.placements.filter((p) => p.kind === 'enclosure').every((p) => p.biome === 'farmyard')).toBe(true);
     const used = new Set();
     for (const p of world.placements) {

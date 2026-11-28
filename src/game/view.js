@@ -1,5 +1,6 @@
 // The game's 3D view of a session: the world scene (approved in milestone 2) built from the world state, the
-// atmosphere following the clock, the keeper, the animals, and build mode's overlays (the ghost, the selection, the
+// atmosphere following the clock, the keeper, the animals, the facilities, decorations, landmarks, trophy shelf and
+// conservation wall, the visitors and staff (milestone 8), and build mode's overlays (the ghost, the selection, the
 // land for sale). Rebuilds what changed when the session's world changes, and frees the GPU memory of what it drops.
 
 import * as THREE from 'three';
@@ -11,13 +12,18 @@ import { footprintRect } from '../core/paths.js';
 import { hashString } from '../core/rng.js';
 import { CARE, NEEDS } from '../data/animals.js';
 import { plotCoords } from '../core/plots.js';
+import { createStrings } from '../core/strings.js';
 import { hourOf } from '../core/time.js';
-import { PLOT_SIZE } from '../data/world.js';
+import { FOOTPRINTS, PLOT_SIZE } from '../data/world.js';
 import { QUALITY } from '../data/quality.js';
 import { animate, buildAnimal, createAnimalMaterial } from '../scene/animals/index.js';
 import { createAtmosphere } from '../scene/world/atmosphere.js';
 import { buildWorldScene, groundY, TILE } from '../scene/world/index.js';
 import { createWorldMaterials } from '../scene/world/kit.js';
+import { paintEmotionAtlas } from '../scene/world/emotions.js';
+import { paintConservationWall } from '../scene/world/wall-paint.js';
+import { createZooPeople } from '../scene/world/zoo-people.js';
+import { createZooPieces, pieceFrame } from '../scene/world/zoo-pieces.js';
 import { animateKeeper, buildCart, buildKeeper } from '../scene/world/people.js';
 import { paintSignTexture } from '../scene/world/sign.js';
 import { buildTerrain } from '../scene/world/terrain.js';
@@ -71,6 +77,14 @@ const insideFrame = (f, x, z) => {
   return Math.abs(lx) <= f.w / 2 && Math.abs(lz) <= f.d / 2;
 };
 
+/** The conservation wall's painted face (a canvas, so only in a browser). */
+const browserWall = (projects) => (typeof document === 'undefined' ? null : paintConservationWall(projects, createStrings('en').t));
+/** The emotion icons' atlas (a canvas, so only in a browser). */
+const browserAtlas = () => (typeof document === 'undefined' ? null : paintEmotionAtlas());
+
+/** Whether a placement kind is a piece the shop sells (a facility, decoration or landmark). */
+const isShopPiece = (kind) => ['facility', 'decoration', 'landmark'].includes(FOOTPRINTS[kind]?.group) && kind !== 'storehouse';
+
 const GHOST_OK = 0x4cc76a;
 const GHOST_BAD = 0xe2513c;
 const SELECTED = 0x8fd3ff;
@@ -78,10 +92,12 @@ const SELECTED = 0x8fd3ff;
 /**
  * @param {THREE.Scene} scene
  * @param {ReturnType<typeof import('../core/session.js').createSession>} session
- * @param {{ quality: keyof typeof QUALITY, reduced?: boolean, sign?: (name: string) => THREE.Texture | null }} opts
- *   `sign` paints the gate's name board (a canvas, so tests pass one that returns null)
+ * @param {{ quality: keyof typeof QUALITY, reduced?: boolean, sign?: (name: string) => THREE.Texture | null,
+ *   wall?: (projects: string[]) => THREE.Texture | null, atlas?: () => THREE.Texture | null }} opts
+ *   `sign` paints the gate's name board, `wall` the conservation wall's face and `atlas` the emotion icons (canvases,
+ *   so tests pass ones that return null; the defaults do so outside a browser)
  */
-export function createWorldView(scene, session, { quality, reduced = false, sign = paintSignTexture }) {
+export function createWorldView(scene, session, { quality, reduced = false, sign = paintSignTexture, wall = browserWall, atlas: paintAtlas = browserAtlas }) {
   const { map, state } = session;
   let tier = QUALITY[quality];
   let materials = createWorldMaterials();
@@ -111,6 +127,20 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
   let cart = buildCart(materials);
   cart.group.visible = false;
   scene.add(cart.group);
+  // Facilities, decorations, landmarks and the entrance's pieces; the visitors, staff and litter.
+  let atlas = paintAtlas();
+  let pieces = createZooPieces({ map, materials, detail: tier.detail, wall });
+  scene.add(pieces.group);
+  let people = createZooPeople({ map, materials, detail: tier.detail, cap: tier.visitorCap, shadows: tier.shadows, atlas });
+  scene.add(people.group);
+  /** The awards and projects the shelf and the wall were last built for. */
+  let builtProgress = '';
+  /** Build mode's ghost of a piece: the piece itself, see-through, kept while the same kind moves around. */
+  let ghostPiece = null;
+  const ghostMaterials = {
+    ok: new THREE.MeshBasicMaterial({ color: GHOST_OK, transparent: true, opacity: 0.55, depthWrite: false }),
+    bad: new THREE.MeshBasicMaterial({ color: GHOST_BAD, transparent: true, opacity: 0.55, depthWrite: false }),
+  };
   let builtRev = -1;
   let builtPlots = -1;
   let builtName = '';
@@ -148,6 +178,8 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     // Enclosures may have moved: every animal starts again from its enclosure's spots.
     disposeAnimals();
     syncAnimals();
+    syncPieces();
+    people.setNetwork(state, session.network);
     builtRev = session.rev;
     builtCare = session.careRev;
     builtName = state.name;
@@ -357,6 +389,14 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     }
   }
 
+  /** What the shelf and the wall show (awards won, projects funded): when it changes, they're rebuilt. */
+  const progressKey = () => `${state.progress?.awards?.length ?? 0}:${Object.values(state.progress?.projects ?? {}).filter((v) => v > 0).length}`;
+
+  function syncPieces() {
+    pieces.sync(state);
+    builtProgress = progressKey();
+  }
+
   function sync() {
     if (session.plotsRev !== builtPlots) {
       terrain.setPlots(state.plots);
@@ -364,6 +404,8 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     }
     if (session.rev !== builtRev || state.name !== builtName) buildWorld();
     else if (session.careRev !== builtCare) syncCare();
+    // Statues arrive once their simplifier has loaded; trophies and plaques when they're won or funded.
+    if (pieces.stale || progressKey() !== builtProgress) syncPieces();
   }
 
   // ---- Overlays -------------------------------------------------------------------------------------------------
@@ -399,11 +441,41 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     return { group: g, top: new THREE.Vector3(cx, y + height + 1, cz) };
   }
 
-  /** Shows the ghost of a placement (`ok` colours it) or hides it with null. */
+  function dropGhostPiece() {
+    if (!ghostPiece) return;
+    overlay.remove(ghostPiece.group);
+    pieces.free(ghostPiece.group);
+    ghostPiece = null;
+  }
+
+  /**
+   * Shows the ghost of a placement (`ok` colours it) or hides it with null. A facility, decoration or landmark shows
+   * itself, see-through, over a flat outline of its footprint.
+   */
   function setGhost(candidate, ok) {
     clearPart('ghost');
+    if (!candidate || !isShopPiece(candidate.kind)) dropGhostPiece();
     if (!candidate) return;
-    const s = slab(footprintRect(candidate), ok ? GHOST_OK : GHOST_BAD);
+    if (isShopPiece(candidate.kind)) {
+      if (ghostPiece?.kind !== candidate.kind) {
+        dropGhostPiece();
+        const g = pieces.preview(candidate.kind);
+        g.name = 'ghost-piece';
+        overlay.add(g);
+        ghostPiece = { kind: candidate.kind, group: g };
+      }
+      const f = pieceFrame(map, candidate);
+      ghostPiece.group.position.set(f.x, f.y + 0.05, f.z);
+      ghostPiece.group.rotation.y = f.yaw;
+      const mat = ok ? ghostMaterials.ok : ghostMaterials.bad;
+      ghostPiece.group.traverse((o) => {
+        if (!o.isMesh) return;
+        o.material = mat;
+        o.castShadow = false;
+        o.renderOrder = 2;
+      });
+    }
+    const s = slab(footprintRect(candidate), ok ? GHOST_OK : GHOST_BAD, isShopPiece(candidate.kind) ? { height: 0.3, opacity: 0.35 } : undefined);
     // The front (where the path joins) is marked with a small arrow-like bar.
     parts.ghost = s.group;
     overlay.add(s.group);
@@ -515,6 +587,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     // No animal models in the overview (PRD §17.1), and none outside the view (skinned meshes skip three's culling).
     frustum.setFromProjectionMatrix(projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     stepAnimals(t, Math.min(f.dt, 0.1), rig.dist < 260);
+    people.update(state, session.grid, reduced ? t * 0.5 : t, Math.min(f.dt, 0.1));
   }
 
   /** The animal under a screen ray (the closest one whose body the ray passes near), or null. */
@@ -561,11 +634,34 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       const z = (list.reduce((s, q) => s + frameOf(q).cz * areaOf(q), 0) / groundOf(state, p)) * TILE;
       return new THREE.Vector3(x, groundY(map, x, z) + (isHouse(p) ? 7 : p.biome === 'aviary' ? 11 : 4), z);
     }
+    if (name.startsWith('piece:')) return pieceTop(Number(name.slice(6)));
     return anchors[name] ?? null;
+  }
+
+  /** Over the top of a piece (metres), or null when it isn't drawn. */
+  function pieceTop(id) {
+    const g = pieces.pieceOf(id);
+    if (!g) return null;
+    const box = new THREE.Box3().setFromObject(g);
+    return new THREE.Vector3((box.min.x + box.max.x) / 2, box.max.y + 1, (box.min.z + box.max.z) / 2);
+  }
+
+  /** A piece's centre on the ground and its size (metres), for the camera to look at it; null when not drawn. */
+  function pieceCentre(id) {
+    const p = state.placements.find((q) => q.id === id);
+    if (!p || !pieces.pieceOf(id)) return null;
+    const f = pieceFrame(map, p);
+    return { x: f.x, y: f.y, z: f.z, size: Math.max(f.w, f.d) };
   }
 
   function disposeAll() {
     for (const name of Object.keys(parts)) clearPart(name);
+    dropGhostPiece();
+    scene.remove(pieces.group, people.group);
+    pieces.dispose();
+    people.dispose();
+    atlas?.dispose();
+    atlas = null;
     if (world) {
       scene.remove(world.group);
       disposeAnimals();
@@ -579,6 +675,15 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     cart.group.traverse((o) => o.isMesh && o.geometry.dispose());
     materials.dispose();
     animalMaterial.dispose();
+  }
+
+  /** The pieces and people for the current tier and materials (after a quality change). */
+  function createLayers() {
+    atlas = paintAtlas();
+    pieces = createZooPieces({ map, materials, detail: tier.detail, wall });
+    scene.add(pieces.group);
+    people = createZooPeople({ map, materials, detail: tier.detail, cap: tier.visitorCap, shadows: tier.shadows, atlas });
+    scene.add(people.group);
   }
 
   buildWorld();
@@ -596,6 +701,23 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     },
     animalAt,
     keeper: () => keeper,
+    /** The pieces layer: facilities, decorations, landmarks, the shelf and the wall (`pieceOf(id)`, `count`). */
+    get pieces() {
+      return pieces;
+    },
+    /** Visitors walking now (the sample, up to the tier's cap). */
+    crowdCount: () => people.visitorCount,
+    /** Emotion icons shown now. */
+    iconCount: () => people.iconCount,
+    /** The visitors shown: where (metres), pose and emotion. */
+    visitorList: () => people.visitorList(),
+    /** Staff on shift: id, role, where (metres) and pose. */
+    staffFigures: () => people.staffFigures(),
+    /** Staff figures straight to where they're heading (screenshots). */
+    settlePeople: () => people.settle(),
+    /** Litter bits drawn on the paths. */
+    litterCount: () => people.litterCount,
+    pieceCentre,
     update,
     setGhost,
     setSelected,
@@ -619,11 +741,14 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       scene.add(cart.group);
       scene.add(overlay);
       scene.add(animalGroup);
+      createLayers();
       buildWorld();
       builtPlots = session.plotsRev;
     },
     dispose() {
       disposeAll();
+      ghostMaterials.ok.dispose();
+      ghostMaterials.bad.dispose();
       scene.remove(overlay);
     },
   };

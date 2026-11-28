@@ -46,7 +46,7 @@ in-game days (PRD §2). "Z" means ZooCoins.
 ### 2.2 Visitors per day
 
 ```
-visitors/day = 12 × Appeal^0.5 × reputationFactor × priceFactor × weatherFactor
+visitors/day = 14 × Appeal^0.5 × reputationFactor × priceFactor × weatherFactor
 ```
 
 - `reputationFactor = 0.5 + reputation / 100`, so it ranges from 0.5 to 1.5.
@@ -55,6 +55,8 @@ visitors/day = 12 × Appeal^0.5 × reputationFactor × priceFactor × weatherFac
   as they come.
 - The square root keeps late-game income in check. A first version with exponent 0.6 piled up millions of coins by
   30 hours (§8).
+- The constant was 12 until milestone 8; with stands and staff in, 14 brings the first enclosures and levels a little
+  sooner (§7, §8).
 
 ### 2.3 Prices
 
@@ -79,7 +81,10 @@ is no single best setting. Cheap prices are a real tool for rebuilding reputatio
 
 ### 2.4 Stands
 
-Fair prices are below. 40% of every sale is the cost of the goods. One stand serves up to 250 visitors a day.
+Fair prices are below. 40% of every sale is the cost of the goods (the "Stock for the stands" expense). One stand
+serves up to 250 visitors a day, a restaurant 500. All the stands share one price slider (PRD §11.2), next to the
+entrance fee's: its step multiplies the prices, scales how many buy like the fee's visitors column, and has half the
+fee's effect on visitor happiness.
 
 | Item | Fair price | Chance a visitor buys |
 |---|---|---|
@@ -98,6 +103,31 @@ Fair prices are below. 40% of every sale is the cost of the goods. One stand ser
 | 10 h | ~240 | ~16k | ~12k |
 | 30 h | ~570 | ~55k | ~41k |
 | 100 h | ~1,380 | ~200k | ~130k |
+
+### 2.6 Visitors' needs and happiness (PRD §10)
+
+The core counts the whole crowd (`src/core/visitors.js`). Visitors stay 3 hours, so the crowd in the zoo is the last
+three hours' arrivals. Each need is met by facilities against the day's visitors; with nothing to meet it, it sits
+at a floor:
+
+| Need | Met by (visitors a day each) | Floor | Weight |
+|---|---|---|---|
+| Food | hotdog, ice cream (250), restaurant (500) | 40 | 20% |
+| Drinks | drinks, coffee (250) | 40 | 20% |
+| Toilets | toilet (300, less when dirty) | 35 | 20% |
+| Rest and shade | bench (40), tree or bush (25) | 45 | 15% |
+| Fun | playground, carousel (300), show arena (800), souvenir shop (250) | 55 | 25% |
+
+Visitor happiness is the weighted average, plus the price steps (entrance, and half the stands'), less litter, plus
+landmarks (+1 each, at most +5) and decorations (+0.2 each, at most +3). It is 25% of the reputation target (§6).
+
+- **Litter:** 0.08 pieces per visitor; bins catch 85% where they serve the crowd (150 visitors a bin); a tenth blows
+  away each night; janitors pick up 10 pieces a work point. Litter costs happiness (0.3 a piece per 100 visitors, at
+  most 30) and lowers the zoo's cleanliness.
+- **Toilets** lose 12 points of cleanliness per 100 visits per toilet; a janitor (or the keeper) cleans them.
+- **Incidents** (PRD §10.3): each open hour, each enclosure with animals has 0.4% × visitors in the zoo / 100 of a
+  chance, at most 4%, and 85% less where a guard covers it. A zoo of 300 visitors a day (about 90 in the zoo at a
+  time) and 10 enclosures has one about every three days without guards.
 
 ## 3. Costs
 
@@ -154,7 +184,13 @@ levels 3, 7, 12 and 20. Stored food spoils slowly: 1.5% of each stock a day (a s
 | Caretaker | 150–450 | 30–70 work points per day |
 | Janitor | 120–360 | 30–70 work points per day |
 | Guard | 180–500 | Covers a radius of 4–7 enclosures |
-| Vet | 800–2000 | About 40 animals |
+| Vet | 800–2000 | 25–55 animals (about 40) |
+
+Speed (0.8–1.25) multiplies the capacity and moves the wage ±10%. The hiring list has 3 candidates per role and
+refreshes weekly; quality 1 is the commonest (25%, 30%, 25%, 14%, 6% for 1–5). Roles unlock at levels 3 (caretaker),
+4 (janitor), 6 (guard) and 9 (vet). Wages are paid on the 1st of each month, in hiring order while the coins last;
+an unpaid person works at 60% and quits at the next missed payday. Night shifts (18:00–6:00) need staff quarters,
+6 beds each.
 
 Work points per chore:
 
@@ -166,6 +202,8 @@ Work points per chore:
 | Treatment | 2 |
 | Repair | 3 |
 | Clean the enclosure | 3 |
+| Clean the toilets | 2 |
+| Pick up litter | 0.1 a piece |
 
 The keeper does about 20 work points a day by hand. One caretaker looks after roughly 15–30 animals. The hiring
 hint on the statistics page divides the daily work by these capacities.
@@ -204,8 +242,23 @@ landPlotStars  = 15 × (1 + 0.25 × plotsOwned)
 | Hotdog stand | 1,200 |
 | Playground | 2,000 |
 | Souvenir shop | 2,500 |
+| Carousel | 3,000 |
 | Staff quarters | 4,000 |
 | Restaurant | 6,000 |
+| Show arena | 15,000 |
+
+Monthly upkeep: toilets and drinks 60, coffee and ice cream 80, hotdog and playground 100, carousel and staff quarters
+150, souvenir shop 200, restaurant and show arena 400; bins and benches none.
+
+| Decoration | Price | Level |
+|---|---|---|
+| Bush, flower bed, hedge, tree | 30–60 | 1–2 |
+| Planter, boulders | 50–80 | 2 |
+| Bird bath | 300 | 3 |
+| Fountain (20 Z a month) | 1,500 | 5 |
+| Lion statue, elephant statue | 2,500, 3,000 | 7, 9 |
+
+Facilities, decorations and landmarks sell back for half their price.
 
 | Equipment | Price |
 |---|---|
@@ -235,7 +288,7 @@ Without these, the simulation piled up 1.8M coins by 80 hours with nothing to bu
   - Each gives a small visitor-happiness bonus. The total from all landmarks is capped at +5 visitor happiness, so
     they barely raise income.
   - All of them together cost about 3–5M Z, roughly 15 hours of late-game surplus. Players aim for these first.
-  - The simulation doesn't model them yet. Conservation projects stand in for all late-game spending there.
+  - The simulation buys them, cheapest first, once three months of costs are put by, before conservation.
 - **Conservation projects** (PRD §11.9): fund a real-world-style project. These take over once the landmarks are
   built.
   - Cost: 1,000 Z × keeper level.
@@ -259,7 +312,7 @@ Without these, the simulation piled up 1.8M coins by 80 hours with nothing to bu
 
 | Source | Stars |
 |---|---|
-| Happy-zoo bonus: every animal at or above 75% happiness that day | 1 per day (up to about 30 an hour), the main source |
+| Happy-zoo bonus: every animal at or above 75% happiness that day | 1 every second such day (up to about 15 an hour), the main source |
 | Level-up | 2, plus 1 per 10 levels |
 | Goal | 3–5 (picked by the seed) |
 | First birth of a species | 3 |
@@ -267,8 +320,9 @@ Without these, the simulation piled up 1.8M coins by 80 hours with nothing to bu
 | Yearly award | 5, 7 or 10 (bronze, silver, gold) |
 | Transfer to a partner zoo | ⌈tier ÷ 2⌉ |
 
-The simulation also tried 1 happy-zoo star every 2 days. That left too few stars in mid-game, so it stays at 1 per
-day.
+The old simplified model tried 1 happy-zoo star every 2 days and found too few stars in mid-game. On the real core
+(milestone 8) a well-run zoo is happy on most days and exchanged over 3,600 spare stars by 100 hours at 1 a day, so it
+is 1 every second happy day now (`happyStarDays`).
 
 ### 4.2 Spending
 
@@ -316,12 +370,13 @@ The total XP to reach the cap (level 50) is about 246k.
 | Treat | 10 |
 | Birth | 25 |
 | First time owning a species | 25 + 25 × tier |
-| Goal | 60 + 10 × level |
+| Goal | 100 + 20 × level |
 | Yearly award | 150 |
 | Inspection | 50–100 |
 
 Only the keeper's own chores earn XP. Goal XP was 20 × level at first, but that made late levels come too fast
-(level 50 at 60 hours).
+(level 50 at 60 hours) in the old model. It was 60 + 10 × level until milestone 8, when staff took over chores the
+keeper earned XP from; 100 + 20 × level puts level 50 back between 80 and 100 hours (§7).
 
 **When each tier unlocks:**
 
@@ -344,7 +399,7 @@ XP still counts).
 - **Goals** (PRD §12.2): always three, picked by the seed from the kinds that fit the zoo now (a species just
   unlocked, a pair to breed, an empty biome, the next step up in visitors, animals, species, reputation, happy days,
   an upgrade, a conservation project, a month's profit), never two of a kind. Owning, breeding and opening are picked
-  most often. Each pays 3–5 stars and 60 + 10 × level XP. A goal still open after 21 in-game days (3 months, about 42
+  most often. Each pays 3–5 stars and 100 + 20 × level XP. A goal still open after 21 in-game days (3 months, about 42
   minutes) makes way for a fresh one; in the simulation goals otherwise stalled on things the player couldn't reach.
 - **Achievements** (PRD §12.3): 20 permanent feats, from saving the neglected sheep to owning all 30 species, 500
   visitors in a day, a level 3 habitat, 10 conservation projects or no preventable deaths for 5 years.
@@ -369,9 +424,10 @@ single good day doesn't fix it.
 
 - A new zoo starts at 30.
 - **Animal welfare**: each animal's happiness or health, whichever is lower, on average.
-- **Visitor happiness**: 60, plus the price step's effect, until M8 gives visitors their needs.
+- **Visitor happiness**: the crowd's mood (§2.6): its needs, the prices, litter, landmarks and decorations.
 - **Variety and rarity**: 100 × (1 − e^(−points / 25)), a point per species plus a quarter per tier above the first.
-- **Cleanliness**: the enclosures' average (litter on the paths joins in M8).
+- **Cleanliness**: the enclosures' average, less for litter on the paths (a point per 4 pieces per 100 visitors, at
+  most 30).
 - **Last inspection**: 50 until inspections arrive (M9).
 - **Conservation projects and transfers** add their reputation at once, and it also counts in the target for a year,
   fading, so the daily drift doesn't take it straight back.
@@ -380,52 +436,58 @@ single good day doesn't fix it.
 ## 7. Simulation results
 
 `bun run sim` plays the real core (milestone 6): a world from `createWorld`, every in-game hour through `runHour`
-(care, visitors, money, reputation, rewards, goals), the market, build mode's rules, the keeper's chores and the shop.
-Flags: `--v1` (the real core only has the 30 v1 species, so every run is a v1 run), `--until=180` for a long run,
-`--seed=7`, `--profile=careless|greedy|cautious`, `--sinks=0`, `--trace` (the books every month, illnesses, XP by
+(care, staff, visitors, money, reputation, rewards, goals), the market, build mode's rules, the keeper's chores and
+the shop. Flags: `--v1` (the real core only has the 30 v1 species, so every run is a v1 run), `--until=180` for a long
+run, `--seed=7`, `--profile=careless|greedy|cautious`, `--sinks=0`, `--trace` (the books every month, illnesses, XP by
 source), or `--key=value` to override any number in `src/data/economy.js` (comma lists for arrays and S,M,L,XL tables).
 
 The scripted player does the tutorial in the first minutes, works 20 points of chores a day by hand (feeding and water
-first), buys food, medicine and the vet, stocks each enclosure from the market with a small breeding group, switches
-breeding off once a group is big enough and sends surplus young to partner zoos, builds an enclosure for the best
-species it can afford, buys land when there's no room, adds the equipment the animals ask for, works toward goals it
-can act on (funding, upgrades, breeding), exchanges spare stars when coins are short or a month lost money, borrows
-before food runs out, and spends any surplus on habitat upgrades and conservation. **Two stand-ins until milestone 8:**
-caretakers (a 300 Z wage, 50 work points a day, no XP) so the zoo can grow past what one keeper does, and no visitor
-stands, so income is tickets only.
+first), buys food (the scarcest first), medicine and the vet, stocks each enclosure from the market with a small
+breeding group, switches breeding off once a group is big enough and sends surplus young to partner zoos. It builds
+an enclosure for the best species it can afford, and once it has three species it saves for the cheapest species of
+the best tier unlocked when that costs at most twice its coins. It buys land when there's no room (and leaves a
+species for later after three plots didn't make room), adds the equipment the animals ask for, works toward goals it
+can act on, exchanges spare stars when coins are short or a month lost money on running costs, and borrows before
+food runs out. **Since milestone 8** it hires from the weekly list (a first caretaker when the keeper leaves work
+undone, then whoever the workload hints ask for, the best value candidate), builds stands, toilets, benches, bins and
+attractions along the paths for yesterday's visitors once it has three enclosures, buys landmarks (cheapest first,
+with three months of costs put by) and spends the rest on habitat upgrades and conservation.
 
-**v1, the real core** (`bun run sim --v1`, seed 6, profile good):
+**v1, the real core** (`bun run sim --v1`, seed 6, profile good; milestone 8, after the tuning in §8):
 
-| Time | Level | Enclosures | Species | Animals | Coins | Stars | Rep | Target |
-|---|---|---|---|---|---|---|---|---|
-| 10 min | 4 | 3 | 3 | 4 | 494 | 14 | 35 | L2, sheep healthy, goat bought ✓ |
-| 30 min | 5 | 3 | 4 | 6 | 453 | 30 | 45 | L4, 3–4 enclosures, 6–8 animals, first hire ~ (3 enclosures, 6 animals, first hire at 47 min) |
-| 1 h | 7 | 4 | 5 | 9 | 974 | 53 | 60 | L7 ✓, first baby ✓ (1.3 h), first tier 3 ✗ (4.9 h) |
-| 5 h | 13 | 10 | 10 | 21 | 2.9k | 28 | 71 | L15 at 6.9 h ~, ~8 enclosures ✓ |
-| 10 h | 17 | 13 | 13 | 38 | 20k | 75 | 77 | L20 at 13.6 h ~, lions ✓ (tier 4), 3–4 biomes ✓ |
-| 30 h | 26 | 24 | 25 | 84 | 26k | 107 | 78 | L32 at 50 h ✗, elephants and polar bears ✗ (tier 6 at ~60 h) |
-| 80 h | 38 | 27 | 27 | 85 | 30k | 115 | 84 | L50 ✗ |
-| 100 h | 42 | 27 | 27 | 87 | 37k | 115 | 78 | L50 ✗; every v1 species but the giant panda |
+| Time | Level | Enclosures | Species | Animals | Staff | Facilities | Coins | Stars | Rep | Target |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 10 min | 5 | 3 | 4 | 5 | 0 | 1 | 370 | 13 | 35 | L2, sheep healthy, goat bought ✓ |
+| 30 min | 5 | 4 | 5 | 7 | 1 | 1 | 648 | 12 | 45 | L4 ✓, 3–4 enclosures ✓, 6–8 animals ✓, first hire ✓ (21 min), first stand ~ (54 min) |
+| 1 h | 6 | 5 | 6 | 11 | 1 | 2 | 1.1k | 19 | 60 | L7 ~ (1.5 h), first baby ~ (1.2 h), first tier 3 ✗ (3.5 h) |
+| 5 h | 11 | 8 | 8 | 25 | 2 | 12 | 22k | 80 | 79 | L15 ✗ (8.7 h), ~8 enclosures ✓, 5–6 staff ✗ (2) |
+| 10 h | 15 | 10 | 10 | 26 | 4 | 15 | 37k | 184 | 79 | L20 ✗ (16.3 h), lions ✓ (tier 4), 3–4 biomes ✓ |
+| 30 h | 26 | 23 | 23 | 86 | 13 | 25 | 161k | 126 | 85 | L32 ~ (45.5 h), tier 5; elephants and polar bears later |
+| 80 h | 49 | 30 | 30 | 93 | 16 | 33 | 65k | 127 | 89 | L50 ✓ (81.9 h), every v1 species ✓ |
+| 100 h | 50 | 30 | 30 | 93 | 16 | 33 | 46k | 124 | 87 | L50 ✓, every species owned ✓ |
 
-- Income per month: 1.1k at 1 h, 3.5k at 5 h, 7.7k at 10 h, 10k at 30 h, 14k at 80 h. Running costs: 0.8k, 2.8k,
-  4.5k, 9.8k and 11k. Visitors a day: 46, 112, 166, 232, 273.
-- No preventable deaths in 100 hours; the happy-zoo star came on 2,706 of 3,000 days; 3,626 spare stars were
-  exchanged for coins (902 by 30 hours, as the old simulation predicted); 77 goals were finished.
-- `--profile=careless` (12 points of chores a day, a third of them skipped) and `--profile=greedy` (pricey tickets)
-  land within a level or two of the good player by 30 hours: the caretaker stand-in covers what they skip.
+- Income per month: 2.1k at 1 h, 9.6k at 5 h, 16k at 10 h, 33k at 30 h, 51k at 80 h (at 80 hours: tickets about half,
+  food and drinks 38%, souvenirs 10%). Running costs: 2.2k, 4.8k, 9.8k, 23k and 48k (with landmarks and
+  conservation). Visitors a day: 62, 136, 169, 332, 466; visitor happiness 100 once the stands are in.
+- No preventable deaths in 100 hours. The happy-zoo star came on 1,058 of the 2,116 happy days; 2,308 spare stars
+  were exchanged (milestone 6: 3,626); 247 goals were finished. XP by source: goals 216k, chores 87k, awards 17k.
+- The first landmark (the clock tower) at 21.6 hours, 7 by 80 hours; 131 conservation projects by 100 hours.
+- `--profile=careless` and `--profile=greedy` land within a level of the good player by 30 hours (levels 25 and 26,
+  25 and 22 enclosures): staff cover what the careless player skips.
 
-**The gaps** (logged in `docs/v1-checklist.md` → Problems):
+**What milestone 8 changed** against milestone 6's run: stands and staff are in; goal XP, the visitor constant and the
+happy-zoo star are tuned (§8). Level 50 now comes at 82 hours (milestone 6: level 42 at 100 hours), level 32 at 46
+hours (50), every v1 species is owned by 80 hours (the giant panda was missing at 100), the first tier 3 species
+comes at 3.5 hours (4.9), and fewer spare stars are exchanged.
 
-1. **Coins limit the expensive species more than planned.** Without stands, income is tickets only, and food is a
-   third to a half of the running costs. The first tier 3 species comes at 4.9 hours (target 1 hour), tier 6 at about
-   60 hours (target 30), and the giant panda (35,000 Z plus an XL enclosure) not within 100 hours. Milestone 8 adds
-   the stands' income (about 40% more in the old model); rerun then before changing prices.
-2. **Levels run about 20% late after 5 hours** (L32 at 50 h instead of 34 h; L42 at 100 h instead of 50 at 80–100 h).
-   The old model assumed a finished goal every 6 days; the real goals finish about every 39 days, even with expiry.
-   Chores bring most of the XP (116k of 165k). Candidates once staff exist: goal XP up from 60 + 10 × level, or
-   shorter goal expiry.
-3. **Stars pile up** and get exchanged (3,626 by 100 hours) because the happy-zoo star comes almost every day, as the
-   old model's open item 2 warned. The real happiness model keeps a well-run zoo above 75% (91% average).
+**The gaps left** (logged in `docs/v1-checklist.md` → Problems, for milestone 12's tuning):
+
+1. **The early levels come late:** L15 at 8.7 hours (target 5), L20 at 16.3 (target 10), L7 at 1.5 hours (target
+   1). Staff take over the chores that gave the keeper most of the early XP, and goals are few at first.
+2. **The first tier 3 species at 3.5 hours** (target 1 hour): coins are still short in the first hours, before the
+   stands pay.
+3. **Few staff early** (2 at 5 hours, target 5–6): one caretaker covers a small zoo's work, so the hints don't ask
+   for more; by 30 hours there are 13.
 
 The old simplified model's results (full catalogue, a perfect player), for comparison:
 
@@ -455,6 +517,13 @@ The old simplified model's results (full catalogue, a perfect player), for compa
    those fixed (overfeeding counts snacks; a top-up freshens the feeder; the player switches breeding off and
    transfers surplus young), a 100-hour run has no preventable deaths. Goals now expire after 21 days and favour
    kinds ordinary play reaches. No economy number changed; the remaining gaps are in §7.
+
+5. **Staff and stands** (milestone 8). With stands, staff and the crowd in, coins stopped limiting progress but
+   levels came later: staff do the chores the keeper earned XP from (L15 at 9.7 hours, L32 at 53, level 44 at 100
+   hours), and the happy-zoo star still came almost every day. The tuning milestone 6 proposed is applied: goal XP
+   from 60 + 10 × level to 100 + 20 × level, the visitor constant from 12 to 14, and the happy-zoo star on every
+   second happy day (`happyStarDays` 2). Tried and not taken: goal XP 120 + 25 × level (level 50 at 71 hours, too
+   soon) and 150 + 20 × level (much the same as 100 + 20 × level).
 
 ## 9. Open items
 

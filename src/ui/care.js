@@ -107,6 +107,7 @@ export function animalScreen(ctx, a, tab = 'overview') {
       ${statBar(ctx, ctx.t('stat.hunger'), s.food, icon('food', { size: 16 }))}
       ${statBar(ctx, ctx.t('stat.thirst'), s.water, icon('water', { size: 16 }))}
     </div>
+    ${a.incident ? `<div class="callout warn">${warningIcon('info', 'warn', { size: 22 })}<span>${ctx.t(`animal.incident.${a.incident.kind}`)} <small>${ago(ctx, a.incident.ago)} · ${ctx.t('animal.incidentHint')}</small></span></div>` : ''}
     <h4>${ctx.t('animal.happinessWhy')}</h4><ul class="drivers">${rows}</ul>
     <h4>${ctx.t('animal.traits')}</h4><div class="chips">${a.traits.map((t) => `<span class="trait">${ctx.t(`trait.${t}`)}<small>${ctx.t(`trait.${t}.effect`)}</small></span>`).join('')}</div>
     <h4>${ctx.t('animal.care')}</h4><div class="actions care-actions">${care}</div>${chuteOnly ? `<p class="hint">${icon('shield', { size: 14 })}${ctx.t('animal.chute')}</p>` : ''}`;

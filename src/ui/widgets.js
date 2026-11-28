@@ -3,6 +3,7 @@
 
 import { stretchText } from '../core/strings.js';
 import { SPECIES } from '../data/species.js';
+import { FOOTPRINTS } from '../data/world.js';
 import { coinIcon, icon, starIcon } from './icons.js';
 
 /**
@@ -70,4 +71,10 @@ export function sheet(ctx, { title, body, cls = '', icon: ic = '', back = '', fo
 export const ago = (ctx, minutes) => (minutes < 1 ? ctx.t('time.justNow') : minutes < 60 ? ctx.t('time.minutesAgo', { count: minutes }) : minutes < 60 * 24 ? ctx.t('time.hoursAgo', { count: Math.round(minutes / 60) }) : ctx.t('time.daysAgo', { count: Math.round(minutes / 1440) }));
 
 /** An enclosure's or building's display name, e.g. "Savanna 2" (`p.n` is its number within the biome). */
-export const placeName = (ctx, p) => (p ? (p.building ? ctx.t(`building.${p.building}`) : ctx.t('place.enclosure', { biome: ctx.t(`biome.short.${p.biome}`), n: p.n })) : ctx.t('place.wholeZoo'));
+export const placeName = (ctx, p) => (p ? (p.building ? buildingName(ctx, p.building) : ctx.t('place.enclosure', { biome: ctx.t(`biome.short.${p.biome}`), n: p.n })) : ctx.t('place.wholeZoo'));
+
+/** A building's name: facilities, decorations and landmarks by their shop names, the rest (the gate…) as buildings. */
+export function buildingName(ctx, kind) {
+  const group = FOOTPRINTS[kind]?.group;
+  return ctx.t(group === 'facility' || group === 'decoration' || group === 'landmark' ? `${group}.${kind}` : `building.${kind}`);
+}

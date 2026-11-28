@@ -35,13 +35,13 @@ bun run dev        # dev server with hot reload → http://localhost:5427 (PORT=
 bun run build      # website → dist/ (mockup pages are dev-only and not built)
 bun run preview    # serve dist/ → http://localhost:4427
 bun test           # all tests (they gate the deploy)
-bun run sim        # pacing simulation on the real core (docs/economy.md §7): [--v1] [--until=180] [--seed=7] [--profile=careless|greedy|cautious] [--sinks=0] [--trace] [--key=value]
+bun run sim        # pacing simulation on the real core, staff and stands included (docs/economy.md §7): [--v1] [--until=180] [--seed=7] [--profile=careless|greedy|cautious] [--sinks=0] [--trace] [--key=value]
 bun scripts/species-from-md.js            # regenerate src/data/species.js after editing docs/species.md
 bun scripts/screenshot.js <url> <out.png> # headless-Chrome screenshot (port 9438, CDP_PORT overrides); WIDTH, HEIGHT, WAIT env vars; .jpg saves JPEG
 bun scripts/world-mockup-shots.js [--only=a,b]   # world mockup screenshots, High and Low → docs/mockups/world/ (dev server on 5428)
 bun scripts/ui-mockup-shots.js [--only=phone,desktop] [--screens=hud,shop]   # UI mockup screenshots → docs/mockups/ui/
 bun scripts/people-mockup-shots.js [--only=a,b] [--perf] [--perf=landmarks]   # people and buildings mockup, High and Low → docs/mockups/people/; --perf prints the crowd's cost per tier, --perf=landmarks each landmark's own cost per tier
-bun scripts/game-shots.js [--set=m06] [--only=desktop,phone] [--shots=walk,build]   # game screenshots → docs/game/<set>/ (m04 world and build mode, m05 animals, care and joining, m06 the tutorial, shop, market, statistics, prices, goals, level-up), and a save-reload check
+bun scripts/game-shots.js [--set=m08] [--only=desktop,phone] [--shots=walk,build]   # game screenshots → docs/game/<set>/ (m04 world and build mode, m05 animals, care and joining, m06 the tutorial, shop, market, statistics, prices, goals, level-up, m08 a busy zoo: staff, visitors, facilities, landmarks, the shelf and the wall, the staff sheet), and a save-reload check
 ```
 
 Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analytics.
@@ -54,7 +54,9 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   (pseudo-Czech text). A new zoo runs the neglected-sheep tutorial (its panel top left, a pointer at what to do,
   Skip). Keys: WASD/arrows walk (pan in the overview and build mode), E/Space do the chore in reach,
   N alerts, T quick-travel, Q/R turn, +/−/wheel zoom, V overview, 0–3 speed, F skip the night, B shop, I statistics,
-  G goals (achievements, awards), Esc/P menu; the price slider takes the arrow keys and Enter; in
+  K staff (hire, the team, work zones, shifts), G goals (achievements, awards), Esc/P menu; the price sliders (the
+  entrance fee and the stands) take the arrow keys and Enter; the shop's Facilities and Decorations (with the
+  landmarks) start build mode like an enclosure does; in
   build mode R rotates, Enter places, M moves, X sells, I opens the enclosure's panel, J joins it with a neighbour (J
   again picks the next one, Enter joins), U splits a joined one, and Q/E turn. Mouse and touch:
   click or tap an animal for its panel, anywhere else to walk; drag to pan, pinch to zoom, the joystick and the action
@@ -120,12 +122,16 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
 - `src/core/paths.js`: automatic paths. A placement is `{ id, kind, x, z, rot, size? }`; its front (+z at rot 0)
   connects to the network. `buildPathNetwork(map, plots, placements)` replays placements in order: the gate's
   12-tile avenue, then the cheapest route from each door. `canPlace(...)` returns `{ ok, route }` or a `reason`
-  (`off-map`, `locked`, `water`, `steep`, `overlap`, `path`, `no-path`). Paths are derived, never saved.
-- `src/core/layout.js`: the starting layout: gate, storehouse, two Farmyard S enclosures.
-- `src/core/state.js`: the world state (`SAVE_VERSION` 3).
+  (`off-map`, `locked`, `water`, `steep`, `overlap`, `path`, `no-path`). Paths are derived, never saved. Decorations
+  need no path (`needsPath`: `FOOTPRINTS[kind].path === false`), so they stand anywhere free.
+- `src/core/layout.js`: the starting layout: gate, storehouse, two Farmyard S enclosures; `ENTRANCE`/`entranceSpot`:
+  the conservation wall and the trophy shelf west of the gate's avenue (added after the sheep, so a new zoo's ids
+  don't move; `addEntrance` in session.js adds them to older zoos where the ground is free). They can't move or sell.
+- `src/core/state.js`: the world state (`SAVE_VERSION` 4).
   - `createWorld({ seed, name })` builds a new zoo, including the neglected sheep and its tutorial.
   - `serialize` / `deserialize` handle saves. Loading merges the save over defaults (and `clock`, `flags`, `keeper`,
-    `store`, `prices`, `ledger`, `market` and `progress` one level down), brings version-1 enclosures and animals up to
+    `store`, `prices`, `ledger`, `market`, `progress`, `crowd`, `work` and `hiring` one level down), brings version-1
+    enclosures and animals up to
     the current model, counts a version-2 zoo's species as already owned, and refuses saves from newer versions.
   - State keys: `version`, `seed`, `name`, `clock`, `coins`, `stars`, `plots`, `placements` (enclosures carry
     `biome`, `name`, `care`, `equipment` and `upgrade`; a part of a joined enclosure carries `joined`, its head's id,
@@ -133,15 +139,21 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     (`food` portions and `medicine` doses in the storehouse, its upgrade `level`, `spoil` fractions), `vetCalls`
     (`animal`, `arrive`), `keeper` (`x`, `z` in tiles, `facing`), `flags` (`tutorial`: `active` keeps animals from
     dying, then `done` or `skipped`; `feeSet`), `nextId`, `level` and `xp` (toward the next level), `reputation`
-    (0–100), `prices` (`entrance`: the slider step 0–4, 2 fair), `loan`, `inspection` (M9), `ledger` (the books:
+    (0–100), `prices` (`entrance` and `stands`: slider steps 0–4, 2 fair), `loan`, `inspection` (M9), `ledger` (the books:
     this `month`'s income and expenses by category, the last 12 `months`, the last 28 `days` of visitors, `today`),
     `market` (`week`, the listings `bought`), `progress` (species `owned` and `bred`, `births`, the active `goals`,
     `achievements`, `awards`, conservation `projects`, `transfers`, `tips` seen, fading reputation `boosts`, this
-    `year`'s measures for the awards) and `tutorial` (`sheep`, `enclosure`, steps `done`).
+    `year`'s measures for the awards), `tutorial` (`sheep`, `enclosure`, steps `done`), `staff` (employees: `id`,
+    `role`, `name`, `seed`, `quality` 1–5, `speed`, `wage`, `zone` (enclosure ids or null for the whole zoo), `night`,
+    `hired`, `unpaid` (paydays missed in a row), `carry`/`done` (work points), `task` (what they did last, for the
+    scene)), `hiring` (this `week`'s candidates `taken`), `crowd` (`arrivals` of the last open hours, `inPark`,
+    `litter` pieces, `toilets` cleanliness, `happiness`, `dayVisitors`, the day's happiness sums, this month's `sales`
+    per stand) and `work` (points worked per role, `day` and `last`).
   - An animal: `id`, `species`, `sex`, `name`, `seed`, `enclosure`, `bornMinute`, `stats` (`happiness`, `health`,
     `food`, `water`, 0–100 with 100 good), `illness` (`id`, `severity`, `visits`/`needed`, `nextCheck`), `history`,
     `traits`, `breeding`, `pregnancy` (`father`, `due`, `litter`), `parents`, `origin`, `care` (last pet, brush,
-    treat), `ate`, `overfed`, `lastAte`, `lastDrank`, `restUntil`, `inbred`, `mate`.
+    treat), `ate`, `overfed`, `lastAte`, `lastDrank`, `restUntil`, `inbred`, `mate`, `incident` (the last visitor
+    incident: `kind`, `minute`).
   - An enclosure's `care`: `cleanliness`, `poop` (pile serials), `feeder` (portions by food), `fedAt`, `water`,
     `waterQuality`, `fence`, `broken`, `nextPile`.
 - `src/core/slots.js`: `createSlotStore(storage)` works on any localStorage-like store, under the `pawprint.`
@@ -156,38 +168,60 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   meet, and pools block),
   `stepKeeper` (walks with wall sliding), `findRoute` (A* plus straightening, for tap to walk),
   `followRoute`, `startKeeper` (on the avenue). Walks at `KEEPER_SPEED` in real time, whatever the game speed.
-- `src/core/build.js`: build mode's rules. `enclosureCost`, `plotCost`, `shortOf`, `checkPlace` / `placeItem`,
-  `checkMove` / `movePlacement` (a moved thing goes last in the replay order), `sellInfo` / `sellPlacement` (empty
-  enclosures only, `sellRefund` of the coins), `buyPlot`, `addStars`, `enclosureNumber`. Refusals come back as a
-  `reason` (`build.reason.*` in the strings).
+- `src/core/build.js`: build mode's rules. A build item is an enclosure (`{ kind: 'enclosure', size, biome }`) or a
+  piece (`{ kind: 'piece', id }`: a facility, decoration or landmark; the placement's `kind` is the id; `isPiece`,
+  `piecePrice`, `itemCost`, `ownsLandmark`: one of each). `enclosureCost`, `plotCost`, `shortOf`, `checkPlace` /
+  `placeItem`, `checkMove` / `movePlacement` (a moved thing goes last in the replay order), `sellInfo` /
+  `sellPlacement` (empty enclosures for `sellRefund` of the coins, pieces for `pieceRefund`; the gate, storehouse and
+  entrance pieces stay), `buyPlot`, `addStars`, `enclosureNumber`. Refusals come back as a `reason`
+  (`build.reason.*` in the strings).
 - `src/core/session.js`: `createSession(state, { map })`: one loaded zoo with its map, path network and walk grid;
   `step(dt, { move, paused })` is the main loop (clock, `runHour` each in-game hour, keeper, chore ring with its XP) and
   returns the clock's boundaries (`days` drives the autosave) and `happened` (births, deaths, illness, finished
   chores…). Also `walkTo`, `travelTo` (quick-travel, 2.5× faster), `place`, `move`, `sell`, `buyPlot`, `setSpeed`,
   `skipNight`, `chores`/`bestChore`/`startChore`, `callVet`, `buyFood`, `buyMedicine`, `addEquipment`, `upgrade`,
   `setBreeding`, `rename`, `alerts`, `checkJoin`/`join`, `checkSplit`/`split`, `buyAnimal`, `moveAnimal`,
-  `sellAnimal`, `transferAnimal`, `setPrice`, `borrow`, `repay`, `exchange`, `upgradeStore`, `fund`, `skipTutorial`,
-  `seeTip`, `progress` (goals and the tutorial, checked now), `cart` (the golf cart is unlocked); `rev`, `plotsRev` and
-  `careRev` count changes for the scene.
+  `sellAnimal`, `transferAnimal`, `setPrice(step, 'entrance' | 'stands')`, `borrow`, `repay`, `exchange`,
+  `upgradeStore`, `fund`, `skipTutorial`, `seeTip`, `progress` (goals and the tutorial, checked now), `cart` (the golf
+  cart is unlocked), staff (`hiringList`, `hire`, `fire`, `setZone`, `setShift`, `workload`) and `visitors` (the
+  crowd's mood); `rev`, `plotsRev` and `careRev` count changes for the scene.
 - Economy and progression (PRD §11, §12, §15.1; every number in `src/data/economy.js`):
-  - `src/core/zoo.js`: `runHour(state, hour)` (care, visitors and tickets; at midnight the daily care, upkeep, food
-    spoiling, reputation and the happy-zoo star; monthly interest and the books; yearly awards; rewards, the tutorial,
-    goals, achievements), `checkProgress`, `runHours` (tests, helpers, the simulation).
+  - `src/core/zoo.js`: `runHour(state, hour)` (care, the staff's shift, visitors, tickets and the crowd; at midnight
+    the daily care, upkeep, food spoiling, reputation and the happy-zoo star; monthly upkeep of the pieces, interest,
+    the books and payday; yearly awards; rewards, the tutorial, goals, achievements), `checkProgress`, `runHours`
+    (tests, helpers, the simulation).
   - `src/core/ledger.js`: `earn`/`spend` by category (every coin goes through them), `closeMonth`, `closeDay`,
     `total`.
   - `src/core/progression.js`: `addXp` (level-ups pay stars and list their unlocks), `unlocksAt`, `isUnlocked`
-    (species, biome, equipment, facility, cart, conservation), `speciesLevel`, `noteSpecies` (first of a species),
-    `rewardEvents` (births), `progressOf`, `FACILITIES_OPEN` (false until M8).
+    (species, biome, equipment, facility, decoration, landmark, staff, cart, conservation), `speciesLevel`,
+    `pieceLevel`, `noteSpecies` (first of a species), `rewardEvents` (births), `progressOf`.
   - `src/core/economy.js`: `appealOf`, `visitorsPerDay`, `fairFee`, `feeAt`, `pricePrediction`, `setPrice`,
     `reputationTarget` (and its drivers), `stepReputation`, `boostReputation`, `zooValue`, `loanLimit`, `borrow`,
     `repay`, `exchangeStars`, the storehouse (`storeCapacity`, `upgradeStore`, `spoilFood`), conservation
-    (`projectCost`, `fundProject`), `hourEconomy`, `dayEconomy`, `monthEconomy`.
+    (`projectCost`, `fundProject`), `hourEconomy`, `dayEconomy`, `monthEconomy`, `piecesUpkeep`. `cleanlinessOf` counts
+    litter on the paths; `visitorHappiness` is the crowd's mood.
+  - `src/core/staff.js` (PRD §9): `ROLES`, `hiringList` (candidates per role from the seed and the week),
+    `wageOf`, `capacityOf` (work points for caretakers and janitors, enclosures for guards, animals for vets; quality ×
+    speed; less when unpaid), `hire`, `fire`, `setZone`, `setShift` (night needs a bed in the staff quarters:
+    `nightBeds`), `onShift`, `zoneOf`, `guardCoverage`, `staffHour` (each hour of a shift: caretakers feed, water,
+    pick up poop and clean, janitors repair fences, clean the toilets and pick up litter, vets check and treat, all
+    through `doChore`/`vetVisit` and without XP), `staffDay`, `payday` (paid in hiring order while the coins last;
+    unpaid, then quitting), `wageDue`, `monthlyWages`, `workloadOf` (work against capacity per role with the hint),
+    `litterPerDay`.
+  - `src/core/visitors.js` (PRD §10): the whole crowd. `crowdHour` (arrivals stay `stayHours`; the stands sell at the
+    stands' price step and cost their goods; litter the bins don't catch; the toilets get dirty; the hour's
+    happiness), `crowdClosed`, `crowdDay` (litter fades), `needScores` (hunger, thirst, toilet, rest, fun from the
+    facilities), `visitorMood` (happiness and its reasons, the prices, litter, the capped landmark and decoration
+    bonus: `sightsBonus`), `emotionMix`/`emotionFor` (the walking sample's icons), `incidentChance`/`incidentsHour`
+    (each open hour per enclosure with animals, by the crowd and guard coverage), `standPrice`, `countKinds`.
   - `src/core/market.js`: `marketOf` (8 listings a week from the seed and the week, a goat pair during the tutorial,
     locked and "Coming soon" silhouettes), `fitOf`, `buyListing`, `moveAnimal`, `sellPrice`, `sellAnimal`,
     `transferAnimal`, `canPart` (babies and the tutorial's sheep stay), `bredForSale`.
   - `src/core/goals.js`: the tutorial (`tutorialSteps`, `tickTutorial`, `endTutorial`, `tutorialTarget`), goals
     (`fillGoals`, `checkGoals`, `goalProgress`; three at once, replaced when done or after 21 days), achievements
     (`achievementsOf`, `checkAchievements`), awards (`yearAwards`), tips (`TIPS`, `pendingTip`, `seeTip`).
+  - `src/core/chores.js` also has the visitors' mess: `toilet` (at a toilet's door) and `litter` (anywhere outside
+    an enclosure, `LITTER_PICK` pieces), for the keeper when there are no janitors.
 - Animals and care (PRD §5, §6), all pure and seeded per animal and hour:
   - `src/core/animals.js`: `createAnimal`, `lifeStage` (baby, juvenile, adult, elderly), `ageYears`, `rollTraits`,
     `suggestName`, `related`, `familyOf`, `compatibility` (same species good; predators never with others; same biome
@@ -218,7 +252,8 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     move or be sold until split (`build.reason.joined`).
   - `src/core/shop.js`: `buyFood`, `buyMedicine`, `checkEquipment`/`addEquipment`, `upgradeCost`/`upgradeEnclosure`.
   - `src/core/alerts.js`: `alertsOf` (warnings before things become critical, each pointing at an enclosure and an
-    animal) and `warningsOf` (the icons over animals and enclosures).
+    animal; unpaid staff, a role's workload over capacity with the hint, recent visitor incidents) and `warningsOf`
+    (the icons over animals and enclosures).
   - `src/core/behaviour.js`: `activityOf` (sleep, eat, drink, walk, idle, play) and `asleepAt` (nocturnal species by
     day).
 - `src/core/strings.js` + `src/data/strings.js`: the strings table (all UI text). `createStrings(lang).t(key,
@@ -235,7 +270,9 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   `model.js` (view models from the state: `hudModel`, `shopModel`, `plotsModel`, `slotRows`, `dayOfPlay`,
   `alertRows`, `animalModel`, `enclosureModel`, `travelRows`, `careShopModel`, `marketModel`, `listingModel`,
   `placesFor`, `moveModel`, `partModel`, `goalsModel`, `recordsModel`, `pricesModel`, `statsModel`,
-  `conservationModel`), `economy.js` (the shop's Animals and Conservation sections, a market listing, moving, selling
+  `conservationModel`, `visitorsModel`, `piecesModel`, `staffModel`, `zonesModel`, `speedPips`), `staff.js` (the staff
+  sheet's Hire and Your team tabs, the work-zone sheet, the shop's Facilities and Decorations sections with the
+  landmarks), `economy.js` (the shop's Animals and Conservation sections, a market listing, moving, selling
   and transferring an animal, "Get stars" with the exchange, the statistics page, the price slider, the goals sheet
   with achievements and awards, the tutorial's panel and pointer, tips, the level-up card and the ribbon cutting) and
   `charts.js` (line, bar and horizontal-bar charts, shared with the UI mockup). All pure, tested in
@@ -245,16 +282,24 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   `rev` changes, keeping the terrain; one enclosure is rebuilt when its look changes (`lookKey`); animals walk to
   the feeder, the water and the toy, wander, play and sleep as `activityOf` says, babies use the baby model and
   juveniles a smaller adult; a joined enclosure's parts draw with the shared care and no fence between them, and its
-  animals wander all of it; keeper (in the golf cart on quick-travel once it unlocks), ghost, selection, join-target and land overlays; frees what it drops), `portraits.js` (species pictures
+  animals wander all of it; keeper (in the golf cart on quick-travel once it unlocks), ghost (a piece's ghost is the
+  piece itself), selection, join-target and land overlays; the zoo's pieces and people (milestone 8: `pieces`,
+  `pieceCentre(id)`, `anchorAt('piece:<id>')`, `crowdCount`, `iconCount`, `visitorList`, `staffFigures`,
+  `settlePeople` (staff straight to where they're heading, for screenshots), `litterCount`); frees what it drops),
+  `portraits.js` (species pictures
   for the panels from the game's renderer; silhouettes for locked and unbuilt species), `camera.js`
   (the 3/4 follow camera: `NEAR_DIST`, `OVERVIEW_DIST`, 90° turns, pan), `saves.js` (slots on localStorage, the
   last slot played, thumbnails). Autosave runs every in-game day, on going to the background and on `pagehide`.
 - `src/data/world.js`: map, plot and start-area sizes, `ENCLOSURE_SIZES`, `BIOMES` (16, the first 8 in v1; ids
-  match `species.js`), `FOOTPRINTS` (the gate, the 14 facilities and the 18 landmarks in tiles, each with its `group`;
+  match `species.js`), `FOOTPRINTS` (the gate, the 14 facilities, the 18 landmarks, the 10 decorations (`path: false`)
+  and the trophy shelf and conservation wall (`entrance`) in tiles, each with its `group`;
   `kindsOf(group)` lists one group in the shop's order). `src/data/economy.js`: `ECONOMY`, every economy number (building, upkeep,
   animal prices and selling, appeal, visitors and the price steps, reputation, food and the storehouse, medicine, the
-  vet, equipment, facilities, `landmarks` (18, each with its price and unlock level), loans, XP and levels, unlock levels, stars, conservation projects, the tutorial reward,
-  goals, achievements and awards) and `xpToNext`.
+  vet, equipment, facilities, decorations, `landmarks` (18, each with its price and unlock level), the crowd (stands,
+  attractions, needs, litter, toilets, the landmark and decoration bonus, incidents), staff (roles' wages and
+  capacity, the hiring list, work points, shifts, the unpaid share), loans, XP and levels, unlock levels, stars,
+  conservation projects, the tutorial reward, goals, achievements and awards) and `xpToNext`. `src/data/people.js`:
+  staff names.
 - `src/data/animals.js`: the animal model's data. `NEEDS` per v1 species (space per animal, group size, comfort
   temperature, drink or swim, food and portions per day, enrichment, lifespan, maturity, gestation in real days,
   litter, nocturnal, contact tame/wild/dangerous, predator, size), `FOODS`, `EQUIPMENT` and its slots and warming or
@@ -297,6 +342,13 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     flower beds and a pond at 3), equipment, poop and dirt, the Reptile House (tanks, liftable roof) and the Aviary
     (net). `look.open` takes the fence down along spans of a side (joined enclosures; `buildWorldScene` fills it in
     from the placements' `joined`), and `look.piles` draws a joined part's own poop piles.
+  - In the game (milestone 8): `zoo-pieces.js` (`createZooPieces`: every facility, decoration and landmark placed,
+    and the trophy shelf (`shelfAwards`: the 12 newest) and the conservation wall (`wallProjects`: one pin and plaque
+    per project funded), built with `buildPiece` and rebuilt only when they change; statues after `statuesReady`;
+    `pieceFrame`, `isDrawnPiece`) and `zoo-people.js` (`createZooPeople`: the walking sample, as many as are in the
+    zoo up to the tier's `visitorCap`, along the paths, sitting on benches and looking into the pens, each with an
+    icon from `emotionFor`; staff on shift walking the keeper's grid to their last task and working there, guards
+    patrolling; litter on the paths; `settle()`).
   - People and buildings (milestone 7 and 7b mockup; M8 places them in the game): `crowd.js` (`createCrowd`: visitors and
     staff as one instanced figure plus one instanced mesh per item kind, colours, shape and pose per instance, limbs
     posed in the vertex shader; `createPeopleGeometries(detail)`, `createCrowdMaterials`, `ITEMS`, `PERSON_POSES`
@@ -349,6 +401,11 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   `.steps()` (the tutorial's steps), `.skipTutorial()`, `.market()`, `.buy(i, enclosure)`, `.open(screen, arg)`
   (`market` i, `part` `sell:id`, `stats` tab, `prices` step, `goals` tab, `stars`, `shop` section), `.goals(awards)`
   (fill the goals; `true` runs the year's awards), `.tip(id)`.
+- Staff and visitors: `__pawprint.hire(role, { night, zone, pick })` (this week's candidate, unlocking the role),
+  `.staff()`, `.workload()`, `.payday(missed)` (`true`: nobody is paid; twice and they quit), `.crowd({ inPark,
+  litter, toilets, dayVisitors })` (the mood and emotions), `.incident(animal, kind)`, `.piece(id)` (build mode with a
+  facility, decoration or landmark; `.place()` puts it down), `.award(id, grade)` (a trophy for the shelf),
+  `.fund(id)` (a pin and plaque on the wall), `.open('staff', tab)`, `.open('zones', staffId)`.
 - `__pawprint.worldMockup(query)`: open the world mockup with URL parameters. `__pawprint.uiMockup(query)`: the same
   for the UI mockup.
 - `__people.{ state, rig, focusOn(section), focusLandmark(id), focusFacility(id), setTime(t), setWeather(w),

@@ -40,8 +40,8 @@ export const BIOMES = [
 /**
  * Footprints of placeable things, in tiles at rotation 0 (`w` along x, `d` along z). The front faces +z at rotation 0
  * and is where the path connects (an enclosure's viewing side, a building's door). Enclosures take their size from
- * `ENCLOSURE_SIZES`. `group` sorts the rest: the gate, facilities (PRD §11.5) and landmarks (PRD §11.9), each group
- * in the shop's order (landmarks cheapest first).
+ * `ENCLOSURE_SIZES`. `group` sorts the rest: the gate, facilities (PRD §11.5), landmarks (PRD §11.9), decorations
+ * and the entrance's trophy shelf and conservation wall, each group in the shop's order (landmarks cheapest first).
  */
 export const FOOTPRINTS = {
   // The gate starts the path network with a straight avenue into the zoo, `avenue` tiles long.
@@ -80,6 +80,21 @@ export const FOOTPRINTS = {
   'ferris-wheel': { w: 6, d: 4, group: 'landmark' },
   'light-show': { w: 5, d: 5, group: 'landmark' },
   'golden-ark': { w: 8, d: 5, group: 'landmark' },
+  // Decorations: small, and they need no path (`path: false`), so they can stand anywhere free, next to the gate too.
+  flowers: { w: 1, d: 1, group: 'decoration', path: false },
+  bush: { w: 1, d: 1, group: 'decoration', path: false },
+  tree: { w: 1, d: 1, group: 'decoration', path: false },
+  planter: { w: 1, d: 1, group: 'decoration', path: false },
+  hedge: { w: 2, d: 1, group: 'decoration', path: false },
+  rock: { w: 1, d: 1, group: 'decoration', path: false },
+  'bird-bath': { w: 1, d: 1, group: 'decoration', path: false },
+  fountain: { w: 2, d: 2, group: 'decoration', path: false },
+  'statue-lion': { w: 1, d: 1, group: 'decoration', path: false },
+  'statue-elephant': { w: 2, d: 2, group: 'decoration', path: false },
+  // By the gate, facing the avenue: the trophy shelf (PRD §12.4) and the conservation wall (PRD §11.9). They come
+  // with every zoo and stay put.
+  'trophy-shelf': { w: 3, d: 1, group: 'entrance' },
+  'conservation-wall': { w: 6, d: 2, group: 'entrance' },
 };
 
 /** The kinds in one footprint group, in order. */

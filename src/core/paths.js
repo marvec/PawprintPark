@@ -15,6 +15,9 @@ import { plotMask, plotOfTile } from './plots.js';
  * 1 faces +x, 2 faces −z, 3 faces −x.
  */
 
+/** Whether a placement connects to the path network (decorations don't). */
+export const needsPath = (p) => FOOTPRINTS[p.kind]?.path !== false;
+
 /** Width (x) and depth (z) of a placement at rotation 0. */
 function baseSize(p) {
   if (p.kind === 'enclosure') {
@@ -184,7 +187,7 @@ export function buildPathNetwork(map, plots, placements) {
   }
   routes.set(gate.id, avenue);
   for (const p of placements) {
-    if (p === gate) continue;
+    if (p === gate || !needsPath(p)) continue;
     const tiles = route(map, walkable, path, doorTile(p));
     if (!tiles) {
       failed.push(p.id);
@@ -217,6 +220,7 @@ export function canPlace(map, plots, placements, candidate, network = buildPathN
     else if (network.path[z * size + x]) reason = 'path';
   });
   if (reason) return { ok: false, reason };
+  if (!needsPath(candidate)) return { ok: true, route: [] };
   const all = routingContext(map, plots, [...placements, candidate]);
   const tiles = route(map, all.walkable, network.path, doorTile(candidate));
   if (!tiles) return { ok: false, reason: 'no-path' };

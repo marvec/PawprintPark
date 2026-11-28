@@ -1,6 +1,7 @@
 // XP and levels (PRD §12.1): the keeper's own chores earn small XP; births, new species, goals and awards earn more.
-// Each level-up pays stars and unlocks species tiers, biomes, equipment, storehouse upgrades and the golf cart
-// (facilities and staff upgrades from M8). Stars also come from the happy-zoo day and first births (PRD §11.1).
+// Each level-up pays stars and unlocks species tiers, biomes, equipment, storehouse upgrades, the golf cart,
+// facilities, decorations, landmarks and staff roles. Stars also come from the happy-zoo day and first births
+// (PRD §11.1).
 
 import { ECONOMY, xpToNext } from '../data/economy.js';
 import { NEEDS } from '../data/animals.js';
@@ -11,8 +12,6 @@ export { xpToNext };
 
 const SPECIES_BY_ID = Object.fromEntries(SPECIES.map((s) => [s.id, s]));
 
-/** Facilities are built from milestone 8; until then their unlocks aren't announced. */
-export const FACILITIES_OPEN = false;
 
 /** Species that are built (they have a model and needs); the rest are "Coming soon" (PRD §8). */
 export const isBuilt = (species) => !!NEEDS[species];
@@ -27,10 +26,15 @@ export function speciesLevel(species) {
 export const biomeLevel = (biome) => ECONOMY.biomeUnlock[biome] ?? Infinity;
 export const equipmentLevel = (id) => ECONOMY.equipmentUnlock[id] ?? 1;
 export const facilityLevel = (id) => ECONOMY.facilityUnlock[id] ?? 1;
+export const decorationLevel = (id) => ECONOMY.decorationUnlock[id] ?? 1;
+export const landmarkLevel = (id) => ECONOMY.landmarks.find((l) => l.id === id)?.level ?? Infinity;
+/** The level a facility, decoration or landmark unlocks at. */
+export const pieceLevel = (id) =>
+  id in ECONOMY.facilityUnlock ? facilityLevel(id) : id in ECONOMY.decorationUnlock ? decorationLevel(id) : landmarkLevel(id);
 
 /**
  * Whether something is unlocked at the zoo's level.
- * @param {'species' | 'biome' | 'equipment' | 'facility' | 'cart' | 'conservation'} kind
+ * @param {'species' | 'biome' | 'equipment' | 'facility' | 'decoration' | 'landmark' | 'staff' | 'cart' | 'conservation'} kind
  */
 export function isUnlocked(state, kind, id) {
   const level = state.level ?? 1;
@@ -38,6 +42,9 @@ export function isUnlocked(state, kind, id) {
   if (kind === 'biome') return biomeLevel(id) <= level;
   if (kind === 'equipment') return equipmentLevel(id) <= level;
   if (kind === 'facility') return facilityLevel(id) <= level;
+  if (kind === 'decoration') return decorationLevel(id) <= level;
+  if (kind === 'landmark') return landmarkLevel(id) <= level;
+  if (kind === 'staff') return (ECONOMY.staffUnlock[id] ?? 1) <= level;
   if (kind === 'cart') return ECONOMY.cartUnlock <= level;
   if (kind === 'conservation') return ECONOMY.conservationUnlock <= level;
   return true;
@@ -45,7 +52,7 @@ export function isUnlocked(state, kind, id) {
 
 /**
  * What a level unlocks, for the level-up card: biomes first, then built species, equipment, storehouse upgrades,
- * the golf cart, conservation (and facilities once they exist).
+ * the golf cart, conservation, staff roles, facilities, decorations and landmarks.
  * @returns {{ kind: string, id: string }[]}
  */
 export function unlocksAt(level) {
@@ -58,7 +65,10 @@ export function unlocksAt(level) {
   });
   if (ECONOMY.cartUnlock === level) out.push({ kind: 'cart', id: 'cart' });
   if (ECONOMY.conservationUnlock === level) out.push({ kind: 'conservation', id: 'conservation' });
-  if (FACILITIES_OPEN) for (const [id, l] of Object.entries(ECONOMY.facilityUnlock)) if (l === level && level > 1) out.push({ kind: 'facility', id });
+  for (const [id, l] of Object.entries(ECONOMY.staffUnlock)) if (l === level && level > 1) out.push({ kind: 'staff', id });
+  for (const [id, l] of Object.entries(ECONOMY.facilityUnlock)) if (l === level && level > 1) out.push({ kind: 'facility', id });
+  for (const [id, l] of Object.entries(ECONOMY.decorationUnlock)) if (l === level && level > 1) out.push({ kind: 'decoration', id });
+  for (const l of ECONOMY.landmarks) if (l.level === level) out.push({ kind: 'landmark', id: l.id });
   return out;
 }
 

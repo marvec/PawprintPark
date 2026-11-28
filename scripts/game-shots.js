@@ -4,7 +4,10 @@
 // under way, poop and a dirty enclosure, a sick animal, a baby, the details panel…, and joining two enclosures) into
 // docs/game/m05/. `--set=m06`: economy and progression (each tutorial step, the shop and the market, the statistics
 // page, prices, goals, achievements and awards, a tip, a level-up and its ribbon cutting, selling an animal, the golf
-// cart) into docs/game/m06/. Each set checks that a saved zoo reloads identically.
+// cart) into docs/game/m06/. `--set=m08`: a busy zoo (staff at work, visitors with their emotions, facilities,
+// landmarks, the trophy shelf and the conservation wall, the staff sheet and zones, the shop's facilities and
+// decorations, workload and visitor statistics, the stands' price, an incident) into docs/game/m08/. Each set checks
+// that a saved zoo reloads identically.
 //
 //   PORT=5428 bun run dev &                      (the dev server for agents and tools)
 //   bun scripts/game-shots.js [base-url] [--set=m05] [--only=desktop,phone] [--shots=walk,build]
@@ -121,7 +124,79 @@ const M06 = [
   { name: 'cart', run: `(() => { __pawprint.game.show('hud'); __pawprint.xp(0, { level: 8 }); __pawprint.game.g.levelQueue.length = 0; __pawprint.game.g.tipAfter = 1e12; __pawprint.game.session.setSpeed(0); __pawprint.enter(${PEN}); __pawprint.travel(${EMPTY}); __step(20); return __pawprint.game.session.cart; })()`, frames: 4 },
 ];
 
-const SHOTS = { m04: M04, m05: M05, m06: M06 }[set];
+/**
+ * Milestone 8: a busy zoo. The setup builds stands, a playground, benches, bins, toilets, decorations by the gate and
+ * two landmarks near the entrance (the first free spot outward from the avenue), hires one of each role, wins six
+ * trophies and funds three projects, and fills the zoo with visitors at 11:00.
+ */
+const BUSY = `(() => {
+  __pawprint.newZoo(7, 'Pawprint Park');
+  const g = __pawprint.game;
+  const s = g.session;
+  const st = s.state;
+  __pawprint.skipTutorial();
+  __pawprint.xp(0, { level: 35 });
+  g.g.levelQueue.length = 0;
+  g.g.tipAfter = 1e12;
+  s.setSpeed(0);
+  __pawprint.coins(900000);
+  for (const [sex, name] of [['male', 'Basil'], ['female', 'Clover'], ['female', 'Daisy']]) __pawprint.addAnimal('domestic-goat', { enclosure: ${EMPTY}, sex, name });
+  const put = (id, cx, cz, r = 14) => {
+    for (let d = 0; d <= r; d++) for (let dz = -d; dz <= d; dz++) for (let dx = -d; dx <= d; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) !== d) continue;
+      for (const rot of [0, 1, 2, 3]) {
+        const spot = { x: cx + dx, z: cz + dz, rot };
+        if (s.checkPlace({ kind: 'piece', id }, spot).ok) return s.place({ kind: 'piece', id }, spot).placement.id;
+      }
+    }
+    return null;
+  };
+  const placed = {};
+  for (const [id, x, z] of [['hotdog', 122, 228], ['drinks', 122, 224], ['coffee', 116, 230], ['toilet', 126, 228], ['bench', 121, 232], ['bench', 119, 226], ['bench', 121, 236], ['bin', 121, 230], ['bin', 119, 224], ['playground', 128, 222], ['souvenir', 114, 232], ['clock-tower', 126, 216], ['panda-statue', 112, 216], ['quarters', 132, 230]]) placed[id] = put(id, x, z);
+  for (const [id, x, z] of [['flowers', 116, 238], ['flowers', 124, 238], ['planter', 116, 237], ['planter', 124, 237], ['tree', 115, 236], ['tree', 125, 236], ['bush', 126, 238], ['statue-lion', 114, 238]]) put(id, x, z, 4);
+  for (const role of ['caretaker', 'janitor', 'guard', 'vet']) __pawprint.hire(role, { zone: role === 'caretaker' ? [${EMPTY}] : null });
+  __pawprint.hire('caretaker', { pick: 1, zone: [${PEN}] });
+  for (const [id, grade] of [['welfare', 2], ['visitors', 1], ['clean', 2], ['conservation', 0], ['welfare', 1], ['clean', 0]]) __pawprint.award(id, grade);
+  for (const id of ['snow-leopard-valley', 'turtle-beach', 'coral-reef']) __pawprint.fund(id);
+  __pawprint.time('09:00');
+  for (const p of st.placements.filter((q) => q.kind === 'enclosure')) Object.assign(p.care, { water: 30, cleanliness: 55 });
+  __pawprint.hours(2);
+  __pawprint.reputation(80);
+  __pawprint.crowd({ inPark: 160, litter: 25, dayVisitors: 420 });
+  g.show('hud');
+  window.__placed = placed;
+  return placed;
+})()`;
+/** Looks at a tile from a distance (metres) with the crowd and the staff in place; `turn` quarter-turns the camera. */
+const at = (x, z, dist, turn = 0) => `(() => { const g = __pawprint.game; g.show('hud'); g.setMode('play'); __pawprint.crowd({ inPark: 160 }); __step(2); g.view.settlePeople(); g.cam.turn(${turn}); g.cam.focus(${x} * 2, ${z} * 2, ${dist}); return { visitors: g.view.crowdCount(), icons: g.view.iconCount(), staff: g.view.staffFigures().map((f) => f.role + ':' + f.pose) }; })()`;
+/** Looks at a piece; `turn` quarter-turns the camera first (the shelf and the wall face the avenue, east). */
+const atPiece = (kind, dist, turn = 0) => `(() => { const g = __pawprint.game; g.show('hud'); g.setMode('play'); const p = __pawprint.state().placements.find((q) => q.kind === '${kind}'); const c = g.view.pieceCentre(p.id); g.cam.turn(${turn}); g.cam.focus(c.x, c.z, ${dist}); return { kind: '${kind}', centre: c }; })()`;
+const M08 = [
+  { name: 'busy', run: BUSY, frames: 2 },
+  { name: 'busy', run: at(120, 226, 120), frames: 3 },
+  { name: 'emotions', run: at(120, 230, 46), frames: 3 },
+  { name: 'staff-work', run: `(() => { const g = __pawprint.game; const p = __pawprint.state().placements.find((q) => q.id === ${EMPTY}); __step(2); g.view.settlePeople(); const r = { x: p.x + 3, z: p.z + 3 }; g.cam.focus(r.x * 2, r.z * 2, 40); return g.view.staffFigures(); })()`, frames: 3 },
+  { name: 'facilities', run: at(122, 226, 60), frames: 3 },
+  { name: 'landmark', run: atPiece('clock-tower', 60), frames: 3 },
+  { name: 'statue', run: atPiece('panda-statue', 50), frames: 3 },
+  { name: 'shelf', run: atPiece('trophy-shelf', 15, 1), frames: 3 },
+  { name: 'wall', run: atPiece('conservation-wall', 32), frames: 3 },
+  // The shelf turned the camera a quarter; the entrance turns it back.
+  { name: 'entrance', run: at(120, 236, 50, -1), frames: 3 },
+  { name: 'staff-hire', run: `__pawprint.open('staff', 'hire')`, frames: 2 },
+  { name: 'staff-team', run: `(() => { __pawprint.state().staff[1].unpaid = 1; return __pawprint.open('staff', 'team'); })()`, frames: 2 },
+  { name: 'zones', run: `__pawprint.open('zones', __pawprint.state().staff[0].id)`, frames: 2 },
+  { name: 'shop-facilities', run: `(() => { __pawprint.game.show('hud'); return __pawprint.open('shop', 'facilities'); })()`, frames: 2 },
+  { name: 'shop-decorations', run: `__pawprint.open('shop', 'decorations')`, frames: 2 },
+  { name: 'stats-staff', run: `(() => { __pawprint.game.show('hud'); return __pawprint.open('stats', 'staff'); })()`, frames: 2 },
+  { name: 'stats-visitors', run: `__pawprint.open('stats', 'visitors')`, frames: 2 },
+  { name: 'prices', run: `(() => { __pawprint.game.show('hud'); return __pawprint.open('prices'); })()`, frames: 2 },
+  { name: 'incident', run: `(() => { __pawprint.game.show('hud'); const goat = __pawprint.state().animals.find((a) => a.name === 'Basil'); __pawprint.incident(goat.id, 'glass'); __pawprint.panel(goat.id, 'overview'); return goat.incident; })()`, frames: 2 },
+  { name: 'build-piece', run: `(() => { const g = __pawprint.game; g.show('hud'); g.cam.focus(134 * 2, 218 * 2, 70); __step(1); return __pawprint.piece('carousel'); })()`, frames: 2 },
+  { name: 'night', run: `(() => { const g = __pawprint.game; g.setMode('play'); g.show('hud'); __pawprint.time('21:00'); __pawprint.hours(1); g.cam.focus(120 * 2, 228 * 2, 90); return { visitors: g.view.crowdCount(), inPark: __pawprint.state().crowd.inPark }; })()`, frames: 3 },
+];
+
+const SHOTS = { m04: M04, m05: M05, m06: M06, m08: M08 }[set];
 
 
 mkdirSync(out, { recursive: true });

@@ -5,7 +5,8 @@
 import { CARE, NEEDS } from '../data/animals.js';
 import { dailyNeed, enclosuresOf } from './care.js';
 import { drivers, feltTemperature, placementOf } from './needs.js';
-import { MINUTES_PER_DAY } from './time.js';
+import { MINUTES_PER_DAY, MINUTES_PER_HOUR } from './time.js';
+import { workloadOf } from './staff.js';
 
 /**
  * @typedef {{ id: string, kind: string, level: 'warn' | 'critical', key: string,
@@ -89,6 +90,21 @@ export function alertsOf(state, minute) {
   const store = state.placements.find((p) => p.kind === 'storehouse');
   for (const [food, k] of Object.entries(zooNeed)) {
     if ((state.store.food[food] ?? 0) < k) add({ id: `stock:${food}`, kind: 'info', level: 'warn', key: 'alert.stockLow', params: { food }, enclosure: store?.id ?? null });
+  }
+
+  // Staff (PRD §9): unpaid staff, and roles with more work than hands (hire hints).
+  const unpaid = (state.staff ?? []).filter((m) => m.unpaid).length;
+  if (unpaid) add({ id: 'unpaid', kind: 'info', level: 'critical', key: 'alert.unpaid', params: { count: unpaid }, enclosure: null });
+  if ((state.staff ?? []).length) {
+    for (const w of workloadOf(state)) {
+      if (!w.staff || !w.hire) continue;
+      add({ id: `workload:${w.role}`, kind: 'info', level: 'warn', key: 'alert.workloadHire', params: { role: w.role, percent: Math.round((w.load ?? 0) * 100), count: w.hire }, enclosure: null });
+    }
+  }
+  // Visitor incidents in the last few hours (PRD §10.3): the animal's details say what happened.
+  for (const a of state.animals) {
+    if (!a.incident || minute - a.incident.minute > 3 * MINUTES_PER_HOUR) continue;
+    add({ id: `incident:${a.id}`, kind: 'info', level: 'warn', key: `alert.incident.${a.incident.kind}`, params: { animal: a.id }, enclosure: a.enclosure, animal: a.id });
   }
 
   return out.sort((a, b) => Number(b.level === 'critical') - Number(a.level === 'critical'));

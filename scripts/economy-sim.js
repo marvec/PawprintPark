@@ -12,19 +12,23 @@
 //   bun run sim --sinks=0          no habitat upgrades or conservation projects
 //   bun run sim --visitorExp=0.6 --enclosureCoins=300,1500,10000,40000   override any number in src/data/economy.js
 //
-// Until milestone 8 the core has no staff or visitor stands. The script stands in for caretakers (economy.md §3.3: a
-// wage, 50 work points a day, no XP) so a zoo can grow past what one keeper can do; stands are not modelled, so
-// income is tickets only.
+// Since milestone 8 the player hires real staff from the weekly hiring list when the workload asks for them (the core's
+// staff do the chores the keeper leaves, without XP), builds stands, toilets, benches and bins as the crowd grows, and
+// buys landmarks before conservation projects (economy.md §3.8).
 
 import { ECONOMY } from '../src/data/economy.js';
 import { NEEDS } from '../src/data/animals.js';
 import { SPECIES } from '../src/data/species.js';
 import { ENCLOSURE_SIZES } from '../src/data/world.js';
 import { createWorld } from '../src/core/state.js';
-import { generateMap } from '../src/core/map.js';
-import { buildPathNetwork } from '../src/core/paths.js';
-import { checkPlace, enclosureCost, placeItem, buyPlot, plotCost } from '../src/core/build.js';
-import { buyablePlots, plotCoords } from '../src/core/plots.js';
+import { generateMap, isLand } from '../src/core/map.js';
+import { buildPathNetwork, doorTile, eachTile, needsPath } from '../src/core/paths.js';
+import { candidateFor, checkPlace, enclosureCost, placeItem, buyPlot, plotCost, piecePrice } from '../src/core/build.js';
+import { capacityOf, hire, hiringList, isRoleUnlocked, monthlyWages, workloadOf } from '../src/core/staff.js';
+import { countKinds } from '../src/core/visitors.js';
+import { piecesUpkeep } from '../src/core/economy.js';
+import { pieceLevel } from '../src/core/progression.js';
+import { buyablePlots, plotCoords, plotMask, plotOfTile } from '../src/core/plots.js';
 import { runHour } from '../src/core/zoo.js';
 import { doChore, CHORES } from '../src/core/chores.js';
 import { enclosuresOf, dailyNeed } from '../src/core/care.js';
@@ -41,7 +45,7 @@ const goalProgressOf = (g) => goalProgress(state, g);
 import { isUnlocked, speciesLevel } from '../src/core/progression.js';
 import { lifeStage } from '../src/core/animals.js';
 import { drivers } from '../src/core/needs.js';
-import { total, spend } from '../src/core/ledger.js';
+import { total } from '../src/core/ledger.js';
 import { groundOf, slotsOf, kitOf } from '../src/core/enclosure.js';
 import { DAYS_PER_MONTH, HOURS_PER_DAY, MINUTES_PER_HOUR } from '../src/core/time.js';
 
@@ -77,17 +81,15 @@ for (const [k, v] of Object.entries(args)) {
   }
 }
 
-// Staff stand-in until milestone 8 (economy.md §3.3, quality 3).
-const CARETAKER = { wage: 300, points: 50 };
 // Work points per chore (economy.md §3.3).
-const POINTS = { poop: 0.5, water: 1, feed: 1, medicine: 2, repair: 3, clean: 3 };
+const POINTS = ECONOMY.workPoints;
 const MIN_PER_DAY = 2;
 
 // ---- The zoo --------------------------------------------------------------------------------------------------------
 
 const map = generateMap(SEED);
 const state = createWorld({ seed: SEED, name: 'Sim Park' });
-const sim = { caretakers: 0, log: [], hash: 0 };
+const sim = { log: [], hash: 0 };
 const log = (what) => sim.log.push({ hour: hour(), what });
 const hour = () => Math.floor(state.clock.minute / MINUTES_PER_HOUR);
 const startHour = hour();
@@ -104,12 +106,12 @@ const monthlyCosts = () => {
   let daily = 0;
   for (const p of state.placements) if (p.kind === 'enclosure') daily += ECONOMY.enclosureUpkeep[p.size];
   for (const [food, n] of Object.entries(zooFoodNeed(state))) daily += n * ECONOMY.foodPrices[food];
-  return daily * DAYS_PER_MONTH + sim.caretakers * CARETAKER.wage + (state.loan ?? 0) * ECONOMY.loanInterest;
+  return daily * DAYS_PER_MONTH + monthlyWages(state) + piecesUpkeep(state) + (state.loan ?? 0) * ECONOMY.loanInterest;
 };
 const reserve = () => monthlyCosts() * profile.reserve;
 const canAfford = (cost) => state.coins - cost >= reserve();
 
-// ---- Chores: the keeper first (XP), then the caretakers ---------------------------------------------------------
+// ---- Chores: the keeper's own (XP); the staff work in the core's clock work ----------------------------------------
 
 function choreList() {
   const out = [];
@@ -133,7 +135,6 @@ function choreList() {
 
 function doChores(keeperPoints, rounds) {
   let keeper = keeperPoints;
-  let staff = (sim.caretakers * CARETAKER.points) / rounds;
   let left = 0;
   for (const c of choreList()) {
     const pts = POINTS[c.kind];
@@ -147,9 +148,6 @@ function doChores(keeperPoints, rounds) {
       const r = doChore(state, c, state.clock.minute);
       keeper -= pts;
       if (r.ok) events(gainXp(state, r.xp, 'chore'));
-    } else if (staff >= pts) {
-      doChore(state, c, state.clock.minute);
-      staff -= pts;
     } else left += pts;
   }
   return left;
@@ -187,23 +185,86 @@ function careForIll() {
 
 function stockFood() {
   const need = zooFoodNeed(state);
-  for (const [food, n] of Object.entries(need)) {
+  // The scarcest food first (days it lasts), so a full storehouse doesn't squeeze out a small stock.
+  const order = Object.entries(need).sort(([a, x], [b, y]) => (state.store.food[a] ?? 0) / x - (state.store.food[b] ?? 0) / y);
+  for (const [food, n] of order) {
     const have = state.store.food[food] ?? 0;
     if (have >= n * 4) continue;
-    let want = Math.min(storeRoom(state), Math.ceil(n * 8 - have));
+    let want = Math.min(storeRoom(state), Math.ceil(n * 6 - have));
     const up = storeUpgrade(state);
     if (want < n * 2 && up && state.level >= up.level && canAfford(up.price)) {
       upgradeStore(state);
-      want = Math.min(storeRoom(state), Math.ceil(n * 8 - have));
+      want = Math.min(storeRoom(state), Math.ceil(n * 6 - have));
     }
     if (want > 0 && ensureCash(want * ECONOMY.foodPrices[food])) buyFood(state, food, want);
   }
 }
 
-function hireCaretakers(left) {
-  if (left > 4 && state.coins > CARETAKER.wage * 2 + reserve() * 0.5) {
-    sim.caretakers++;
-    if (sim.caretakers === 1) log('first caretaker (stand-in)');
+/**
+ * Hiring: a first caretaker when the keeper leaves work undone, then whoever the workload hints ask for (janitors once
+ * there's litter to pick up, guards once crowds come, a vet for a big zoo), the best value candidate on the list.
+ */
+function hireStaff(left) {
+  const want = new Set();
+  const w = Object.fromEntries(workloadOf(state).map((x) => [x.role, x]));
+  if (left > 4 && !w.caretaker.staff) want.add('caretaker');
+  if (w.caretaker.staff && w.caretaker.hire) want.add('caretaker');
+  const visitors = state.ledger.days.at(-1)?.visitors ?? 0;
+  if ((state.crowd.litter > 30 || state.crowd.toilets < 60) && (w.janitor.hire || !w.janitor.staff)) want.add('janitor');
+  if (visitors > 150 && w.guard.hire) want.add('guard');
+  if (state.animals.length > 30 && w.vet.hire) want.add('vet');
+  for (const role of want) {
+    if (!isRoleUnlocked(state, role)) continue;
+    const best = hiringList(state)
+      .filter((c) => c.role === role)
+      .sort((a, b) => capacityOf({ ...b, unpaid: 0 }) / b.wage - capacityOf({ ...a, unpaid: 0 }) / a.wage)[0];
+    if (!best || state.coins < best.wage * 2 + reserve() * 0.5) continue;
+    if (hire(state, best.id).ok) {
+      sim.hired = (sim.hired ?? 0) + 1;
+      if (!sim.firstHire) {
+        sim.firstHire = true;
+        log(`first hire (${role})`);
+      }
+    }
+  }
+}
+
+/**
+ * Facilities for the crowd, once the zoo has three enclosures: enough stands, toilets, benches and bins for
+ * yesterday's visitors (economy.md §2.4), in the order they unlock, and the attractions once the zoo can afford them.
+ */
+function buildFacilities() {
+  if (enclosuresOf(state).length < 3) return;
+  const visitors = Math.max(20, state.ledger.days.at(-1)?.visitors ?? 0);
+  const n = countKinds(state);
+  const wanted = [
+    ['bin', Math.ceil(visitors / ECONOMY.binServes)],
+    ['drinks', Math.ceil(visitors / ECONOMY.stands.drinks.serves)],
+    ['toilet', Math.ceil(visitors / ECONOMY.toiletServes)],
+    ['bench', Math.min(12, Math.ceil(visitors / ECONOMY.benchServes))],
+    ['coffee', 1],
+    ['hotdog', Math.ceil(visitors / ECONOMY.stands.hotdog.serves)],
+    ['ice-cream', 1],
+    ['playground', Math.ceil(visitors / ECONOMY.attractions.playground)],
+    ['souvenir', 1],
+    ['carousel', visitors > 200 ? 1 : 0],
+    ['restaurant', visitors > 150 ? Math.ceil(visitors / ECONOMY.stands.restaurant.serves) : 0],
+    ['show-arena', visitors > 400 ? 1 : 0],
+  ];
+  for (const [id, count] of wanted) {
+    if ((n[id] ?? 0) >= count || (state.level ?? 1) < pieceLevel(id)) continue;
+    if (!canAfford(piecePrice(id))) return;
+    const item = { kind: 'piece', id };
+    const spot = findSpot(item);
+    if (!spot || spot === 'no-room') return;
+    if (placeItem(state, map, item, spot, net).ok) {
+      sim.facilities = (sim.facilities ?? 0) + 1;
+      if (!sim.firstStand && ECONOMY.stands[id]) {
+        sim.firstStand = true;
+        log(`first stand (${id})`);
+      }
+    }
+    return;
   }
 }
 
@@ -254,8 +315,12 @@ function stockAnimals() {
 }
 
 let net = null;
-/** The first spot in unlocked land where an enclosure fits, searching outward from the gate. */
+/** Searches that found no room, until more land is bought (a full search is slow; the player never sells). */
+const noRoom = new Set();
+/** The first spot in unlocked land where an enclosure or a piece fits, searching outward from the gate. */
 function findSpot(item) {
+  const key = `${item.kind === 'piece' ? item.id : item.size}:${state.plots.length}`;
+  if (noRoom.has(key)) return 'no-room';
   net = buildPathNetwork(map, state.plots, state.placements);
   const gate = state.placements.find((p) => p.kind === 'entrance-gate');
   const spots = [];
@@ -264,14 +329,65 @@ function findSpot(item) {
     for (let z = pz * 24; z < pz * 24 + 24; z += 2) for (let x = px * 24; x < px * 24 + 24; x += 2) spots.push({ x, z, d: Math.hypot(x - gate.x, z - gate.z) });
   }
   spots.sort((a, b) => a.d - b.d);
+  // Spots whose door can't reach the paths over free land are skipped before the route search: they would fail
+  // anyway, and a failing search explores everything it can reach, which is slow. Decorations need no path.
+  // Facilities and landmarks go along the paths there are (their door on a path), so they don't cut up the land with
+  // new paths of their own.
+  const reach = pathReach();
+  const nearPath = (spot) => {
+    if (item.kind === 'piece' && !needsPath({ kind: item.id })) return true;
+    const d = doorTile(candidateFor(item, spot));
+    if (!(d.x >= 0 && d.z >= 0 && d.x < map.size && d.z < map.size)) return false;
+    return item.kind === 'piece' ? net.path[d.z * map.size + d.x] === 1 : reach[d.z * map.size + d.x] === 1;
+  };
+  // Pieces try every tile (they're small); enclosures every second one.
+  if (item.kind === 'piece') {
+    spots.length = 0;
+    for (const i of state.plots) {
+      const { px, pz } = plotCoords(i);
+      for (let z = pz * 24; z < pz * 24 + 24; z++) for (let x = px * 24; x < px * 24 + 24; x++) spots.push({ x, z, d: Math.hypot(x - gate.x, z - gate.z) });
+    }
+    spots.sort((a, b) => a.d - b.d);
+  }
   for (const s of spots) {
     for (const rot of [0, 1, 2, 3]) {
+      if (!nearPath({ x: s.x, z: s.z, rot })) continue;
       const r = checkPlace(state, map, item, { x: s.x, z: s.z, rot }, net);
       if (r.ok) return { x: s.x, z: s.z, rot };
       if (r.reason === 'stars' || r.reason === 'coins' || r.reason === 'level') return null;
     }
   }
+  noRoom.add(key);
   return 'no-room';
+}
+
+/** The tiles from which a route can reach the path network over free, unlocked land (1), as `canPlace` routes. */
+function pathReach() {
+  const size = map.size;
+  const reach = new Uint8Array(size * size);
+  const mask = plotMask(state.plots);
+  const blocked = new Uint8Array(size * size);
+  for (const p of state.placements) eachTile(p, (x, z) => { if (x >= 0 && z >= 0 && x < size && z < size) blocked[z * size + x] = 1; });
+  const queue = [];
+  for (let i = 0; i < size * size; i++) if (net.path[i]) {
+    reach[i] = 1;
+    queue.push(i);
+  }
+  for (let q = 0; q < queue.length; q++) {
+    const i = queue[q];
+    const x = i % size;
+    const z = (i - x) / size;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx;
+      const nz = z + dz;
+      const j = nz * size + nx;
+      if (nx < 0 || nz < 0 || nx >= size || nz >= size || reach[j]) continue;
+      if (blocked[j] || !mask[plotOfTile(nx, nz)] || !isLand(map, nx, nz)) continue;
+      reach[j] = 1;
+      queue.push(j);
+    }
+  }
+  return reach;
 }
 
 function expand() {
@@ -284,7 +400,13 @@ function expand() {
   if (empty.length) return;
   // The best species the zoo can afford to house and stock now.
   const price = (x) => ECONOMY.enclosureCoins[sizeFor(x.id)] + target(x.id) * speciesPrice(x.id);
-  const sp = wantedSpecies().find((x) => canAfford(price(x)));
+  // Once the zoo has a few species, the player saves up for the cheapest species of the best tier unlocked when it's
+  // within reach (twice the coins at most) instead of filling in cheap ones.
+  // A species whose enclosure found no room after three more plots of land is left for later.
+  const wanted = wantedSpecies().filter((x) => (sim.landFor?.[x.id] ?? 0) < 3);
+  const best = wanted.filter((x) => x.tier === wanted[0].tier).sort((a, b) => price(a) - price(b))[0];
+  const saving = best && owned().size >= 3 && price(best) <= 2 * state.coins;
+  const sp = saving ? (canAfford(price(best)) ? best : null) : wanted.find((x) => canAfford(price(x)));
   if (!sp) return;
   const item = { kind: 'enclosure', size: sizeFor(sp.id), biome: sp.biome };
   const cost = enclosureCost(state, item.size);
@@ -292,7 +414,7 @@ function expand() {
   const spot = findSpot(item);
   if (spot === 'no-room') {
     const plot = buyablePlots(state.plots).sort((a, b) => Math.abs(plotCoords(a).px - 4.5) + plotCoords(b).pz - (Math.abs(plotCoords(b).px - 4.5) + plotCoords(a).pz))[0];
-    if (plot != null && state.stars >= plotCost(state).stars) buyPlot(state, plot);
+    if (plot != null && state.stars >= plotCost(state).stars && buyPlot(state, plot).ok) (sim.landFor ??= {})[sp.id] = (sim.landFor[sp.id] ?? 0) + 1;
     return;
   }
   if (!spot) return;
@@ -381,7 +503,9 @@ function money() {
   const sp = wantedSpecies()[0];
   const wanted = sp ? ECONOMY.enclosureCoins[sizeFor(sp.id)] + target(sp.id) * speciesPrice(sp.id) : 0;
   const lastMonth = state.ledger.months.at(-1);
-  const losing = lastMonth && total(lastMonth.income) < total(lastMonth.expenses);
+  // A month loses money on running costs; building and conservation are the player's choice, not a loss.
+  const running = (m) => total(m.expenses) - (m.expenses.building ?? 0) - (m.expenses.conservation ?? 0);
+  const losing = lastMonth && total(lastMonth.income) - (lastMonth.income.exchange ?? 0) < running(lastMonth);
   if (spare > 0 && (state.coins < 2 * reserve() + wanted || losing)) {
     exchangeStars(state, spare);
     sim.exchanged = (sim.exchanged ?? 0) + spare;
@@ -395,6 +519,15 @@ function money() {
     }
   } else if (state.loan && state.coins > state.loan + 3 * reserve()) repay(state, state.loan);
   if (!SINKS) return;
+  // Landmarks first (economy.md §3.8): the cheapest unlocked one not built yet, with three months of costs put by.
+  const lm = ECONOMY.landmarks.find((l) => l.level <= state.level && !state.placements.some((p) => p.kind === l.id));
+  if (lm && state.coins - lm.price > 3 * monthlyCosts() + wanted) {
+    const spot = findSpot({ kind: 'piece', id: lm.id });
+    if (spot && spot !== 'no-room' && placeItem(state, map, { kind: 'piece', id: lm.id }, spot, net).ok) {
+      sim.landmarks = (sim.landmarks ?? 0) + 1;
+      if (sim.landmarks === 1) log(`first landmark (${lm.id})`);
+    }
+  }
   // Habitat upgrades: the cheapest one, once the next expansion is funded.
   const up = enclosuresOf(state)
     .filter((p) => state.animals.some((a) => a.enclosure === p.id) && upgradeCost(state, p) != null)
@@ -486,19 +619,19 @@ while (ci < marks.length) {
     careForIll();
     stockFood();
     const left = doChores(profile.keeperPoints / 3, 3);
-    if (inDay === 17) hireCaretakers(left);
+    if (inDay === 17) hireStaff(left);
   }
   if (inDay === 9) {
     equip();
     stockAnimals();
     expand();
+    buildFacilities();
     transferSurplus();
     planBreeding();
     pursueGoals();
     money();
   }
   if (inDay === 0 && (h / HOURS_PER_DAY) % DAYS_PER_MONTH === 0) {
-    spend(state, 'wages', sim.caretakers * CARETAKER.wage);
     // --trace prints every month: the books, the zoo and why animals died.
     if (args.trace) {
       const m = state.ledger.months.at(-1);
@@ -517,8 +650,10 @@ while (ci < marks.length) {
       owned().size,
       state.animals.length,
       Math.max(0, ...state.animals.map((a) => BY_ID[a.species].tier)),
-      sim.caretakers,
+      (state.staff ?? []).length,
+      sim.facilities ?? 0,
       fmt(state.ledger.days.at(-1)?.visitors ?? 0),
+      state.ledger.days.at(-1)?.happiness ?? 0,
       fmt(total(last.income)),
       fmt(total(last.expenses)),
       fmt(state.coins),
@@ -527,6 +662,7 @@ while (ci < marks.length) {
       fmt(sim.exchanged ?? 0),
       sim.upgrades ?? 0,
       sim.funded ?? 0,
+      sim.landmarks ?? 0,
       `${Math.round(state.animals.reduce((s, a) => s + a.stats.happiness, 0) / Math.max(1, state.animals.length))}%`,
       state.progress.happyDays,
       sim.deaths ?? 0,
@@ -536,11 +672,11 @@ while (ci < marks.length) {
   }
 }
 
-const head = ['Time', 'Lvl', 'Encl', 'Spec', 'Anim', 'Tier', 'Care', 'Vis/day', 'Income/mo', 'Spend/mo', 'Coins', 'Stars', 'Rep', 'Exch', 'Upgr', 'Proj', 'Happy', 'HappyDays', 'Deaths', 'Target'];
+const head = ['Time', 'Lvl', 'Encl', 'Spec', 'Anim', 'Tier', 'Staff', 'Fac', 'Vis/day', 'VisHap', 'Income/mo', 'Spend/mo', 'Coins', 'Stars', 'Rep', 'Exch', 'Upgr', 'Proj', 'Lmk', 'Happy', 'HappyDays', 'Deaths', 'Target'];
 const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => String(r[i]).length)));
 const line = (r) => r.map((c, i) => String(c).padEnd(widths[i])).join('  ');
 if (!args.v1) console.log('The real core has the 30 v1 species only, so this is the v1 run (--v1).');
-console.log(`Real core, seed ${SEED}, profile ${args.profile ?? 'good'}; visitors = ${ECONOMY.visitorK} × Appeal^${ECONOMY.visitorExp}; caretakers are a stand-in until M8; no stands yet\n`);
+console.log(`Real core, seed ${SEED}, profile ${args.profile ?? 'good'}; visitors = ${ECONOMY.visitorK} × Appeal^${ECONOMY.visitorExp}; staff and stands from the core\n`);
 console.log(line(head));
 console.log(widths.map((w) => '-'.repeat(w)).join('  '));
 rows.forEach((r) => console.log(line(r)));

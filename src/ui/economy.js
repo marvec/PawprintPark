@@ -184,8 +184,12 @@ export function statsScreen(ctx, m, tab = 'money') {
     const week = done.slice(-7);
     const avg = week.length ? Math.round(week.reduce((a, d) => a + d.visitors, 0) / week.length) : 0;
     const happy = done.at(-1)?.happiness ?? null;
-    body = `<div class="tiles">${tile(ctx.t('stats.visitorsWeek'), num(ctx, avg))}${tile(ctx.t('stats.visitorHappiness'), happy == null ? '—' : ctx.t('ui.percent', { value: happy }))}</div>
+    const v = m.visitors;
+    body = `<div class="tiles">${tile(ctx.t('stats.visitorsWeek'), num(ctx, avg))}${tile(ctx.t('stats.visitorHappiness'), happy == null ? ctx.t('ui.percent', { value: v.happiness }) : ctx.t('ui.percent', { value: happy }))}${tile(ctx.t('stats.inPark'), num(ctx, v.inPark))}</div>
     <h4>${ctx.t('stats.visitorsPerDay')}</h4>${vis.length > 1 ? lineChart(ctx, [vis], { labels: days.map((d, i) => (d.today ? ctx.t('stats.today') : ctx.t('stats.dayN', { n: i + 1 }))), names: [ctx.t('stats.visitors')] }) : `<p class="hint">${ctx.t('stats.nothingYet')}</p>`}
+    <h4>${ctx.t('stats.visitorNeeds')}</h4>${hBars(Object.entries(v.needs).map(([id, value]) => ({ label: ctx.t(`visitorNeed.${id}`), value, text: ctx.t('ui.percent', { value }), tone: value < 50 ? 'bad' : value < 70 ? 'low' : 'good', note: value < 70 ? ctx.t(`visitorNeed.${id}.fix`) : '' })))}
+    ${v.litter >= 3 ? `<div class="callout warn">${icon('trash')}<span>${ctx.t('stats.litter', { points: v.litter })}</span></div>` : ''}
+    ${v.landmarks || v.decorations ? `<div class="callout good">${icon('trophy')}<span>${ctx.t('stats.sights', { points: v.landmarks + v.decorations })}</span></div>` : ''}
     <p class="hint">${icon('info', { size: 14 })}${ctx.t('stats.visitorsHint')}</p>`;
   } else if (t === 'reputation') {
     const rep = m.months.map((x) => x.reputation ?? m.reputation);
@@ -193,15 +197,22 @@ export function statsScreen(ctx, m, tab = 'money') {
     <h4>${ctx.t('stats.last12')}</h4>${rep.length > 1 ? lineChart(ctx, [rep], { labels: monthLabels, names: [ctx.t('hud.reputationShort')], max: 100 }) : `<p class="hint">${ctx.t('stats.nothingYet')}</p>`}
     <h4>${ctx.t('stats.repDrivers')}</h4>${hBars(m.drivers.map((d) => ({ label: ctx.t(`repDriver.${d.id}`), value: d.value, text: ctx.t('ui.percent', { value: d.value }), tone: d.value < 60 ? 'low' : '' })))}`;
   } else if (t === 'staff') {
+    // Workload against capacity per role, with the hint (PRD §9): the bar fills to 150%.
     body = `<p class="hint">${ctx.t('stats.workloadHint')}</p>${hBars(
-      m.workload.map((w) => ({
-        label: `${ctx.t(`role.${w.role}.plural`)} <small>${ctx.t('stats.staffCount', { count: w.staff })}</small>`,
-        value: 100,
-        text: w.unit ? ctx.t(`stats.work.${w.unit}`, { count: w.work }) : ctx.t('stats.workPoints', { count: w.work }),
-        tone: w.work ? 'low' : 'good',
-        note: w.work ? ctx.t('stats.keeperDoes') : ctx.t('stats.coping'),
-      })),
-    )}<div class="callout">${icon('people')}<span>${ctx.t('stats.staffSoon')}</span></div>`;
+      m.workload.map((w) => {
+        const pct = w.capacity ? Math.round((w.work / w.capacity) * 100) : 0;
+        const work = w.unit ? ctx.t(`stats.work.${w.unit}`, { count: w.work }) : ctx.t('stats.workPoints', { count: w.work });
+        return {
+          label: `${ctx.t(`role.${w.role}.plural`)} <small>${ctx.t('stats.staffCount', { count: w.staff })}</small>`,
+          value: w.capacity ? Math.min(100, (pct / 150) * 100) : 100,
+          text: w.capacity ? ctx.t('stats.workload', { percent: pct }) : ctx.t('stats.noStaff'),
+          tone: !w.capacity ? (w.work ? 'low' : 'good') : pct > 100 ? 'bad' : pct > 85 ? 'low' : 'good',
+          note: `${work} · ${
+            !w.unlocked ? ctx.t('ui.unlocksAt', { level: ECONOMY.staffUnlock[w.role] }) : w.hire ? ctx.t('stats.hireHint', { count: w.hire, role: ctx.t(`role.${w.role}.${w.hire > 1 ? 'plural' : 'one'}`) }) : w.capacity ? ctx.t('stats.coping') : w.work ? ctx.t('stats.keeperDoes') : ctx.t('stats.coping')
+          }`,
+        };
+      }),
+    )}${btn(ctx.t('staff.hire'), { icon: 'people', act: 'staff', cls: 'primary', key: 'k' })}`;
   } else if (t === 'food') {
     body = `<p class="hint">${ctx.t('stats.foodHint')} ${ctx.t('shop.food.storehouse', { used: num(ctx, m.store.used), capacity: num(ctx, m.store.capacity) })}</p>${
       m.food.length
@@ -226,10 +237,11 @@ export function statsScreen(ctx, m, tab = 'money') {
 }
 
 /**
- * The entrance fee (PRD §11.2): a 5-step slider (touch, mouse and the arrow keys) with a live prediction of how the
- * visitor numbers change. The step shown is `step` (not yet set); Set makes it the fee.
+ * Prices (PRD §11.2): the entrance fee on a 5-step slider (touch, mouse and the arrow keys) with a live prediction of
+ * how the visitor numbers change, and the stands' prices on another (a hotdog as the example). The steps shown are
+ * `step` and `standStep` (not yet set); Set makes them the prices.
  */
-export function pricesDialog(ctx, m, step) {
+export function pricesDialog(ctx, m, step, standStep = m.standStep ?? 2) {
   const s = m.steps[step];
   const rows = m.steps
     .map((x) => `<li class="${x.step === step ? 'now' : ''}"><span>${ctx.t(`price.step.${x.step}`)}</span><b>${coins(ctx, x.fee)}</b><small>${ctx.t('price.visitors', { count: num(ctx, x.visitors) })}</small></li>`)
@@ -239,7 +251,9 @@ export function pricesDialog(ctx, m, step) {
   <label class="slider price-slider">${icon('ticket', { size: 18 })}<span>${ctx.t('price.entrance')}</span><input type="range" id="fee-step" min="0" max="4" step="1" value="${step}" aria-valuetext="${ctx.t(`price.step.${step}`)}"><b>${coins(ctx, s.fee)}</b></label>
   <div class="price-steps" aria-hidden="true">${m.steps.map((x) => `<span class="${x.step === step ? 'now' : ''}">${ctx.t(`price.step.${x.step}`)}</span>`).join('')}</div>
   <div class="callout ${s.change < 0 ? 'warn' : s.change > 0 ? 'good' : ''}" data-predict>${icon('people')}<span>${change} ${ctx.t('price.visitorsNow', { count: num(ctx, s.visitors) })}${s.happiness ? ` · ${ctx.t('price.happiness', { change: signed(ctx, s.happiness) })}` : ''}</span></div>
-  <ul class="price-table">${rows}</ul>`;
+  <ul class="price-table">${rows}</ul>
+  <label class="slider price-slider">${icon('food', { size: 18 })}<span>${ctx.t('price.stands')}</span><input type="range" id="stand-step" min="0" max="4" step="1" value="${standStep}" aria-valuetext="${ctx.t(`price.step.${standStep}`)}"><b>${coins(ctx, m.hotdog[standStep])}</b></label>
+  <p class="hint">${ctx.t('price.standsHint', { step: ctx.t(`price.step.${standStep}`), price: num(ctx, m.hotdog[standStep]) })}${ECONOMY.priceSteps[standStep].happiness ? ` · ${ctx.t('price.happiness', { change: signed(ctx, ECONOMY.priceSteps[standStep].happiness / 2) })}` : ''}</p>`;
   return `<div class="modal-back"></div>${sheet(ctx, {
     title: ctx.t('price.title'),
     cls: 'center prices',
@@ -305,8 +319,14 @@ const confetti = () => Array.from({ length: 36 }, (_, i) => `<i style="--x:${(i 
 /** The level-up card: confetti, the stars it paid and what it unlocked. */
 export function levelUpDialog(ctx, lu) {
   const unlock = (u) => {
-    const art = u.kind === 'species' ? portrait(u.id, { size: 48 }) : u.kind === 'biome' ? `<span class="swatch big b-${u.id}"></span>` : `<span class="art">${icon({ equipment: 'wrench', storehouse: 'storage', cart: 'cart', conservation: 'shield', facility: 'home' }[u.kind] ?? 'sparkle', { size: 24 })}</span>`;
-    const name = u.kind === 'species' ? speciesName(ctx, u.id) : u.kind === 'biome' ? ctx.t(`biome.${u.id}`) : u.kind === 'storehouse' ? ctx.t('levelup.storehouse', { n: u.id }) : u.kind === 'cart' || u.kind === 'conservation' ? ctx.t(`levelup.${u.kind}`) : ctx.t(`${u.kind}.${u.id}`);
+    const art = u.kind === 'species' ? portrait(u.id, { size: 48 }) : u.kind === 'biome' ? `<span class="swatch big b-${u.id}"></span>` : `<span class="art">${icon({ equipment: 'wrench', storehouse: 'storage', cart: 'cart', conservation: 'shield', facility: 'home', staff: 'people', decoration: 'leaf', landmark: 'trophy' }[u.kind] ?? 'sparkle', { size: 24 })}</span>`;
+    const name =
+      u.kind === 'species' ? speciesName(ctx, u.id)
+      : u.kind === 'biome' ? ctx.t(`biome.${u.id}`)
+      : u.kind === 'storehouse' ? ctx.t('levelup.storehouse', { n: u.id })
+      : u.kind === 'cart' || u.kind === 'conservation' ? ctx.t(`levelup.${u.kind}`)
+      : u.kind === 'staff' ? ctx.t(`role.${u.id}.plural`)
+      : ctx.t(`${u.kind}.${u.id}`);
     return `<li>${art}<span><small>${ctx.t(`levelup.kind.${u.kind}`)}</small><b>${name}</b></span></li>`;
   };
   const ribbon = lu.unlocks.some((u) => u.kind === 'biome');

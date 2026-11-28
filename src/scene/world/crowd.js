@@ -527,7 +527,7 @@ export function createCrowd({ capacity, geometries, materials, name = 'crowd', s
       dirty = true;
       return i;
     },
-    /** Moves or re-poses a person. */
+    /** Moves or re-poses a person; `hidden: true` takes them out of the drawing until shown again. */
     place(i, at) {
       Object.assign(people[i], at);
       dirty = true;
@@ -537,13 +537,17 @@ export function createCrowd({ capacity, geometries, materials, name = 'crowd', s
       if (!dirty) return;
       dirty = false;
       for (const l of layers.values()) {
-        l.people.forEach((i, slot) => write(l, slot, i));
-        l.mesh.count = l.people.length;
+        // Hidden people (`place(i, { hidden: true })`) take no slot, so a crowd can show fewer than it holds.
+        let slot = 0;
+        for (const i of l.people) if (!people[i].hidden) write(l, slot++, i);
+        l.mesh.count = slot;
         l.mesh.instanceMatrix.needsUpdate = true;
         for (const a of Object.values(l.attrs)) a.needsUpdate = true;
         // Culling: a sphere around everyone in the layer, padded for raised arms and hats.
-        l.mesh.computeBoundingSphere();
-        if (l.mesh.boundingSphere) l.mesh.boundingSphere.radius += 2.5;
+        if (slot) {
+          l.mesh.computeBoundingSphere();
+          if (l.mesh.boundingSphere) l.mesh.boundingSphere.radius += 2.5;
+        }
       }
     },
     /** Draw calls: one per layer in use. */

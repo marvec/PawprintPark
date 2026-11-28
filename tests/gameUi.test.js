@@ -1,6 +1,7 @@
-// The game's UI (milestones 4–6): the HUD shell, the screens, the care screens and the economy and progression
-// screens render from the world state with every string in the table, in English and long text; the view models; the
-// light following the clock; the world view's GPU memory being freed when it is rebuilt.
+// The game's UI (milestones 4–8): the HUD shell, the screens, the care screens, the economy and progression screens,
+// and the staff, visitor and building screens render from the world state with every string in the table, in English
+// and long text; the view models; the light following the clock; the world view's GPU memory being freed when it is
+// rebuilt.
 
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
@@ -416,13 +417,13 @@ describe('economy and progression screens (milestone 6)', async () => {
     expect(panel).toContain('1,000');
   });
 
-  test('the shop has every section; locked biomes and equipment show their level; facilities and decorations wait', () => {
+  test('the shop has every section; locked biomes and equipment show their level', () => {
     const st = createWorld({ seed: 7 });
     const { t } = strict();
     const ctx = { t, long: false, layout: 'desktop', touch: false, data: null };
     const html = shopScreen(ctx, shopModel(st, 'polar'), 'enclosures', model.careShopModel(st, null), { market: model.marketModel(st), conservation: model.conservationModel(st) });
     for (const id of ['animals', 'food', 'medicine', 'enclosures', 'equipment', 'facilities', 'decorations', 'conservation']) expect(html).toContain(`data-arg="${id}"`);
-    expect(html).toMatch(/data-arg="facilities"[^>]*disabled/);
+    expect(html).not.toMatch(/data-arg="facilities"[^>]*disabled/);
     expect(html).toContain('Level 4');
     const eq = careShopSection(ctx, 'equipment', model.careShopModel(st, 3));
     expect(eq).toContain('Level 6');
@@ -438,5 +439,144 @@ describe('economy and progression screens (milestone 6)', async () => {
     expect(html).toContain('min="0" max="4"');
     expect(html).toContain('more visitors');
     expect(eco.pricesDialog(ctx, model.pricesModel(st), 4)).toContain('fewer visitors');
+  });
+});
+
+describe('staff, visitors and buildings (milestone 8)', async () => {
+  const model = await import('../src/ui/model.js');
+  const eco = await import('../src/ui/economy.js');
+  const staffUi = await import('../src/ui/staff.js');
+  const { runHours } = await import('../src/core/zoo.js');
+  const { addXp } = await import('../src/core/progression.js');
+  const { alertsOf } = await import('../src/core/alerts.js');
+  const { createAnimal } = await import('../src/core/animals.js');
+  const careUi = await import('../src/ui/care.js');
+
+  /** A zoo a while in: staff hired (one unpaid), a quarters with a night shift, pieces built, a crowd and an incident. */
+  function busyZoo() {
+    const session = createSession(createWorld({ seed: 7 }), { map });
+    const st = session.state;
+    session.skipTutorial();
+    st.level = 20;
+    st.coins = 500000;
+    const pen = st.placements.find((p) => p.kind === 'enclosure' && !st.animals.some((a) => a.enclosure === p.id));
+    for (let i = 0; i < 4; i++) createAnimal(st, { species: 'domestic-goat', sex: i ? 'female' : 'male', enclosure: pen.id, bornMinute: st.clock.minute - 3 * 84 * 1440 });
+    for (const role of ['caretaker', 'janitor', 'guard', 'vet']) session.hire(session.hiringList().find((c) => c.role === role).id);
+    st.staff[1].unpaid = 1;
+    session.setZone(st.staff[0].id, [pen.id]);
+    runHours(st, 24 * 3);
+    st.animals[0].incident = { kind: 'glass', minute: st.clock.minute };
+    return { session, st, pen };
+  }
+
+  function renderStaff(t, long = false, layout = 'desktop') {
+    const { session, st } = busyZoo();
+    const ctx = { t, long, layout, touch: false, data: { zoo: hudModel(st), alerts: [], goals: model.goalsModel(st) } };
+    const out = [];
+    for (const tab of staffUi.STAFF_TABS) out.push(staffUi.staffScreen(ctx, model.staffModel(st), tab));
+    out.push(staffUi.zonesSheet(ctx, model.zonesModel(st, st.staff[0].id)));
+    out.push(staffUi.zonesSheet(ctx, model.zonesModel(st, st.staff[1].id)));
+    for (const level of [1, 20, 50]) {
+      st.level = level;
+      for (const section of ['facilities', 'decorations']) out.push(shopScreen(ctx, shopModel(st, 'coast'), section, model.careShopModel(st, null), { market: model.marketModel(st), conservation: model.conservationModel(st), pieces: model.piecesModel(st, section) }));
+    }
+    for (const tab of ['visitors', 'staff']) out.push(eco.statsScreen(ctx, model.statsModel(st), tab));
+    out.push(eco.statsScreen(ctx, model.statsModel(createWorld({ seed: 7 })), 'staff'));
+    out.push(eco.pricesDialog(ctx, model.pricesModel(st), 2, 4));
+    for (const id of ['flowers', 'toilet', 'golden-ark']) {
+      out.push(buildScreen(ctx, { mode: 'place', item: { kind: 'piece', id }, cost: { stars: 0, coins: 500 }, check: { ok: false, reason: 'owned' } }));
+      out.push(buildScreen(ctx, { mode: 'select', place: { building: id }, canMove: true, canSell: true, details: false }));
+    }
+    out.push(buildScreen(ctx, { mode: 'select', place: { building: 'trophy-shelf' }, canMove: false, canSell: false }));
+    out.push(buildScreen(ctx, { mode: 'select', place: { building: 'conservation-wall' }, canMove: false, canSell: false }));
+    out.push(sellDialog(ctx, { place: { building: 'carousel' }, refund: 1500 }));
+    // Alerts in words: unpaid staff, a workload hint, an incident.
+    st.staff[0].quality = 1;
+    st.staff[0].speed = 0.05;
+    const al = alertsOf(st, st.clock.minute);
+    expect(al.some((a) => a.id === 'unpaid')).toBe(true);
+    for (const a of al) out.push(model.alertText(ctx, st, a));
+    for (const kind of ['feeding', 'litter', 'glass']) out.push(model.alertText(ctx, st, { key: `alert.incident.${kind}`, params: { animal: st.animals[0].id } }));
+    // Level-up cards with staff, facilities, decorations and landmarks.
+    for (const level of [2, 3, 4, 9, 10, 45]) {
+      const s2 = createWorld({ seed: 7 });
+      s2.level = level - 1;
+      const lu = addXp(s2, 1e6).find((e) => e.level === level);
+      out.push(eco.levelUpDialog(ctx, lu));
+    }
+    // The animal the incident happened to says so in its details.
+    const panel = careUi.animalScreen(ctx, model.animalModel(ctx, session, st.animals[0].id), 'overview');
+    expect(panel).toContain('callout warn');
+    out.push(panel);
+    expect(session.workload().length).toBe(4);
+    return out.join('');
+  }
+
+  test('every staff, visitor and building screen renders with every string in the table and no empty placeholders', () => {
+    for (const long of [false, true]) {
+      for (const layout of ['desktop', 'phone']) {
+        const { t, missing } = strict(long);
+        const html = renderStaff(t, long, layout);
+        expect([...missing]).toEqual([]);
+        expect(html).not.toMatch(/\{[a-z]+\}/i);
+        expect(html).not.toContain('undefined');
+        expect(html).not.toContain('NaN');
+      }
+    }
+  }, 60000);
+
+  test('every chore, the visitors’ mess included, has its prompt and its done toast', async () => {
+    const { CHORES } = await import('../src/core/chores.js');
+    for (const kind of Object.keys(CHORES)) {
+      expect(STRINGS.en[`chore.${kind}`]).toBeDefined();
+      expect(STRINGS.en[`chore.done.${kind}`]).toBeDefined();
+    }
+  });
+
+  test('the staff sheet lists candidates with Hire, and the team with zone, shift and Let go; the unpaid are flagged', () => {
+    const { st } = busyZoo();
+    const { t } = strict();
+    const ctx = { t, long: false, layout: 'desktop', touch: false, data: null };
+    const hire = staffUi.staffScreen(ctx, model.staffModel(st), 'hire');
+    expect(hire.match(/data-act="hire"/g).length).toBeGreaterThan(4);
+    const team = staffUi.staffScreen(ctx, model.staffModel(st), 'team');
+    expect(team.match(/data-act="zone"/g).length).toBe(4);
+    expect(team.match(/data-act="shift"/g).length).toBe(4);
+    expect(team.match(/data-act="fire"/g).length).toBe(4);
+    expect(team).toContain('Unpaid last month');
+    // No staff quarters: night shifts are refused, and the sheet says why.
+    expect(team).toContain('staff quarters');
+    const zones = staffUi.zonesSheet(ctx, model.zonesModel(st, st.staff[0].id));
+    expect(zones).toContain('data-act="zone-toggle" data-arg="all"');
+    expect(zones.match(/checked/g).length).toBe(1);
+  });
+
+  test('the shop’s Facilities and Decorations start build mode; landmarks show Built once built; locked ones their level', () => {
+    const { session, st } = busyZoo();
+    const { t } = strict();
+    const ctx = { t, long: false, layout: 'desktop', touch: false, data: null };
+    const fac = staffUi.piecesSection(ctx, 'facilities', model.piecesModel(st, 'facilities'));
+    expect(fac).toContain('data-act="build-piece" data-arg="toilet"');
+    expect(fac).not.toContain('data-arg="storehouse"');
+    st.level = 1;
+    expect(staffUi.piecesSection(ctx, 'facilities', model.piecesModel(st, 'facilities')).includes('Level 19')).toBe(true);
+    st.placements.push({ id: 999, kind: 'clock-tower', x: 10, z: 10, rot: 0 });
+    const dec = staffUi.piecesSection(ctx, 'decorations', model.piecesModel(st, 'decorations'));
+    expect(dec).toContain('data-arg="clock-tower" aria-disabled="true"');
+    expect(dec).toContain('Built');
+    expect(dec).toContain('Level 45');
+    expect(session.workload().find((w) => w.role === 'vet').staff).toBe(1);
+  });
+
+  test('the statistics page shows each role’s workload against capacity and the visitors’ needs', () => {
+    const { st } = busyZoo();
+    const { t } = strict();
+    const ctx = { t, long: false, layout: 'desktop', touch: false, data: null };
+    const staff = eco.statsScreen(ctx, model.statsModel(st), 'staff');
+    expect(staff).toContain('Workload');
+    const visitors = eco.statsScreen(ctx, model.statsModel(st), 'visitors');
+    for (const need of ['Food', 'Drinks', 'Toilets']) expect(visitors).toContain(need);
+    const prices = eco.pricesDialog(ctx, model.pricesModel(st), 2, 0);
+    expect(prices).toContain('id="stand-step"');
   });
 });

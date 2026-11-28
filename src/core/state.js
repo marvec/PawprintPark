@@ -9,17 +9,19 @@ import { createAnimal, normalizeAnimal } from './animals.js';
 import { newCare, normalizeCare, STARTING_EQUIPMENT } from './enclosure.js';
 import { newLedger } from './ledger.js';
 import { newProgress } from './progression.js';
+import { newCrowd } from './visitors.js';
 import { startKeeper } from './keeper.js';
-import { startingLayout } from './layout.js';
+import { ENTRANCE, entranceSpot, startingLayout } from './layout.js';
 import { startingPlots } from './plots.js';
 import { DAYS_PER_YEAR, MINUTES_PER_DAY, createClock } from './time.js';
 
 /**
  * Version 2 (milestone 5) adds the animal model, enclosure care and equipment, the storehouse and the vet. Version 3
  * (milestone 6) adds the economy and progression: level, XP, reputation, prices, the loan, the books, the market,
- * goals, achievements, awards and the tutorial.
+ * goals, achievements, awards and the tutorial. Version 4 (milestone 8) adds staff, the hiring list, the crowd, the
+ * stands' price, and the entrance's trophy shelf and conservation wall (the session adds them to older zoos).
  */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 export const DEFAULT_ZOO_NAME = 'Pawprint Park';
 
 /**
@@ -48,16 +50,20 @@ export const DEFAULT_ZOO_NAME = 'Pawprint Park';
  *   flags: Record<string, string | number | boolean>,
  *   nextId: number,
  *   level: number, xp: number, reputation: number,
- *   prices: { entrance: number },
+ *   prices: { entrance: number, stands: number },
  *   loan: number,
  *   inspection: number | null,
  *   ledger: import('./ledger.js').Ledger,
  *   market: { week: number, bought: string[] },
  *   progress: ReturnType<typeof newProgress>,
  *   tutorial: { sheep: number | null, enclosure: number | null, done: string[] },
+ *   staff: import('./staff.js').Employee[],
+ *   hiring: { week: number, taken: string[] },
+ *   crowd: import('./visitors.js').Crowd,
+ *   work: { day: Record<string, number>, last: Record<string, number> },
  * }} WorldState
- *   `level` and `xp` are the keeper's (XP toward the next level); `prices.entrance` is the entrance fee's slider
- *   step (0–4, 2 is fair); `inspection` the last inspection's grade (M9). `flags.tutorial` is `active`, `done` or
+ *   `level` and `xp` are the keeper's (XP toward the next level); `prices.entrance` and `prices.stands` are the
+ *   entrance fee's and the stands' slider steps (0–4, 2 is fair); `inspection` the last inspection's grade (M9). `flags.tutorial` is `active`, `done` or
  *   `skipped`; `flags.feeSet` records that the fee was set.
  */
 
@@ -99,13 +105,17 @@ export function createWorld({ seed, name = DEFAULT_ZOO_NAME }) {
     level: 1,
     xp: 0,
     reputation: ECONOMY.startingReputation,
-    prices: { entrance: ECONOMY.fairStep },
+    prices: { entrance: ECONOMY.fairStep, stands: ECONOMY.fairStep },
     loan: 0,
     inspection: null,
     ledger: newLedger(),
     market: { week: 0, bought: [] },
     progress: newProgress(),
     tutorial: { sheep: null, enclosure: sheepEnclosure, done: [] },
+    staff: [],
+    hiring: { week: -1, taken: [] },
+    crowd: newCrowd(),
+    work: { day: {}, last: {} },
   };
   // A three-year-old ewe with a mild cold, hungry, thirsty and unhappy.
   const sheep = createAnimal(state, {
@@ -119,6 +129,7 @@ export function createWorld({ seed, name = DEFAULT_ZOO_NAME }) {
   sheep.illness = { id: 'cold', severity: 'mild', since: clock.minute, stageSince: clock.minute, visits: 0, needed: 0, nextCheck: null };
   state.tutorial.sheep = sheep.id;
   state.progress.owned.push('domestic-sheep');
+  for (const e of ENTRANCE) state.placements.push({ id: newId(state), kind: e.kind, ...entranceSpot(e.kind) });
   return state;
 }
 
@@ -132,8 +143,9 @@ export const serialize = (state) => JSON.stringify(state);
 
 /**
  * Loads a save. Fields missing from older saves get their defaults; objects one level down (`clock`, `flags`,
- * `keeper`, `store`, `prices`, `ledger`, `market`, `progress`) are merged too, and enclosures and animals from version 1 are brought up to date. Throws on text that isn't a Pawprint Park save, or a save from a newer version of the
- * game.
+ * `keeper`, `store`, `prices`, `ledger`, `market`, `progress`, `crowd`, `work`, `hiring`) are merged too, and
+ * enclosures and animals from version 1 are brought up to date. Throws on text that isn't a Pawprint Park save, or a
+ * save from a newer version of the game.
  * @param {string} text
  * @returns {WorldState}
  */
@@ -159,6 +171,9 @@ export function deserialize(text) {
   state.ledger = { ...base.ledger, ...data.ledger };
   state.market = { ...base.market, ...data.market };
   state.progress = { ...base.progress, ...data.progress, year: { ...base.progress.year, ...data.progress?.year } };
+  state.crowd = { ...base.crowd, ...data.crowd };
+  state.work = { ...base.work, ...data.work };
+  state.hiring = { ...base.hiring, ...data.hiring };
   // Saves from before milestone 6 (version 2): the species already there count as owned (no XP for them again), and
   // the tutorial's sheep is found again (tutorialOf in goals.js).
   if (data.version < 3) {
