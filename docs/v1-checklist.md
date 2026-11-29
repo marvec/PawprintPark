@@ -783,6 +783,8 @@ The milestone 8b decisions below were approved on 2026-11-29.
 
 ### Milestone 9: events
 
+The milestone 9 decisions below were approved on 2026-11-29.
+
 - **Weather** (M9, PRD §13.4): one kind a day from the zoo's seed: sun, rain, snow (only in months with a mean of 4 °C
   or less) or a heat wave (in 3-day spells in early summer to late summer); the odds by month are in economy.md §2.7.
   It shifts the outdoor temperature (rain −2 °C, snow −3, heat wave +8) and the visitors (economy.md §2.2's factors).
