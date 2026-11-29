@@ -174,6 +174,14 @@ export const CARE = {
   /** Degrees outside the comfort range before heatstroke or frostbite can start, and the chance per hour. */
   extremeDegrees: 6,
   extremeIllness: 0.01,
+  /**
+   * Escapes (PRD §13.2): the chance per hour that an animal gets out of an enclosure with a broken fence, and how far
+   * (tiles) the keeper must be to catch it. An animal that is out eats and drinks nothing and its happiness heads
+   * `escapeStress` lower.
+   */
+  escapeChance: 0.06,
+  catchReach: 2.4,
+  escapeStress: 25,
   /** A small chance per day of falling ill for no reason (PRD §6.5: "rarely, nothing at all"). */
   randomIllness: 0.004,
   /** Elderly animals: illness chance per day (arthritis, dental), and the chance per day of dying past their lifespan. */

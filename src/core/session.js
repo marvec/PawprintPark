@@ -31,6 +31,10 @@ import { visitorMood } from './visitors.js';
 import { ENTRANCE, entranceSpot } from './layout.js';
 import { canPlace } from './paths.js';
 import { ECONOMY } from '../data/economy.js';
+import { callTranquilliser, canTranquillise, letOut } from './escapes.js';
+import { forceInspection, inspectorHere } from './inspection.js';
+import { forceWeather, outdoorTemperature, weatherAt } from './weather.js';
+import { HOLIDAY_IDS } from './holidays.js';
 
 /** Quick-travel walks this many times faster than walking (PRD §4: "a fast walk"). */
 export const TRAVEL_SPEED = 2.5;
@@ -73,6 +77,9 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
   /** The chore under way: its ring fills in real seconds. */
   /** @type {null | { chore: import('./chores.js').Chore, t: number, seconds: number }} */
   let chore = null;
+  /** Today's real-world holiday (PRD §13.5), from the device's date; the page sets it. Not saved. */
+  /** @type {string | null} */
+  let holiday = null;
   /** Where a quick-travel is heading (null when walking normally). */
   /** @type {null | { enclosure: number | null, animal?: number, x: number, z: number }} */
   let travel = null;
@@ -237,7 +244,9 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
       const id = a ? a.enclosure : enclosure;
       const p = state.placements.find((q) => q.id === id);
       if (!p) return -1;
-      const to = approach(p);
+      // An animal on the loose: right up to it, on the path (PRD §13.2).
+      const loose = a?.escape ? nearestWalkable(grid, n, a.escape.x, a.escape.z, 6) : null;
+      const to = loose ? { x: loose.x + 0.5, z: loose.z + 0.5 } : approach(p);
       const r = findRoute(grid, n, state.keeper.x, state.keeper.z, to.x, to.z);
       if (!r) return -1;
       route = r;
@@ -290,6 +299,18 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
     },
     cancelChore() {
       chore = null;
+    },
+    /** Calls the vet out with a tranquilliser for a (dangerous) animal on the loose (PRD §13.2). */
+    callTranquilliser(id) {
+      const a = state.animals.find((b) => b.id === id);
+      if (!a) return { ok: false, reason: 'gone' };
+      const r = callTranquilliser(state, a, state.clock.minute);
+      if (r.ok) refreshAlerts();
+      return r;
+    },
+    canTranquillise(id) {
+      const a = state.animals.find((b) => b.id === id);
+      return a ? canTranquillise(state, a) : { ok: false, reason: 'gone', cost: 0 };
     },
     callVet(id) {
       const a = state.animals.find((b) => b.id === id);
@@ -427,10 +448,45 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
       refreshAlerts();
     },
 
+    // ---- Events (PRD §13) -----------------------------------------------------------------------------------------
+
+    /** Today's weather and the outdoor temperature (°C). */
+    weather: () => weatherAt(state),
+    temperature: () => outdoorTemperature(state),
+    /** The inspector's visit under way, or null. */
+    inspector: () => inspectorHere(state),
+    /** Today's real-world holiday (the page passes the device's date in), or null. */
+    get holiday() {
+      return holiday;
+    },
+    setHoliday(id) {
+      holiday = HOLIDAY_IDS.includes(id) ? id : null;
+      return holiday;
+    },
+    /** Dev helpers: force today's weather, let an animal out, bring the inspector now. */
+    forceWeather(id) {
+      const r = forceWeather(state, id);
+      if (r.ok) {
+        careRev++;
+        refreshAlerts();
+      }
+      return r;
+    },
+    letOut(id) {
+      const a = state.animals.find((b) => b.id === id);
+      const e = a ? letOut(state, a, state.clock.minute) : null;
+      if (e) {
+        careRev++;
+        refreshAlerts();
+      }
+      return e;
+    },
+    forceInspection: () => forceInspection(state),
+
     setSpeed: (s) => setSpeed(state.clock, s),
     skipNight: () => skipNight(state.clock),
 
-    checkPlace: (item, spot) => checkPlace(state, map, item, spot, network),
+    checkPlace: (item, spot) => checkPlace(state, map, item, spot, network, { holiday }),
     checkJoin: (a, b) => checkJoin(state, a, b),
     checkSplit: (id) => checkSplit(state, id),
     /** Joins enclosure `b` into `a` (PRD §5): the fence between them comes down. */
@@ -449,7 +505,7 @@ export function createSession(state, { map = generateMap(state.seed) } = {}) {
     sellInfo: (id) => sellInfo(state, map, id),
 
     place(item, spot) {
-      const r = placeItem(state, map, item, spot, network);
+      const r = placeItem(state, map, item, spot, network, { holiday });
       if (r.ok) changed();
       return r;
     },

@@ -1,6 +1,6 @@
 // View models for the game's UI: plain data from the world state for the HUD and the screens. Pure, so the HUD's
-// numbers are tested without a DOM. The weather is a placeholder until milestone 9; the temperature follows the
-// months (core/time.js).
+// numbers are tested without a DOM. The HUD's weather and temperature come from the season and the day's weather
+// (core/weather.js).
 
 import { warningsOf } from '../core/alerts.js';
 import { ageYears, compatibilityLists, familyOf, lifeStage } from '../core/animals.js';
@@ -31,6 +31,9 @@ import { total } from '../core/ledger.js';
 import { enclosuresOf } from '../core/care.js';
 import { isPiece, ownsLandmark, piecePrice } from '../core/build.js';
 import { pieceLevel } from '../core/progression.js';
+import { canTranquillise, isDangerous } from '../core/escapes.js';
+import { seasonalOf } from '../core/holidays.js';
+import { outdoorTemperature, weatherAt } from '../core/weather.js';
 import { capacityOf, hiringList, hiringWeek, isRoleUnlocked, monthlyWages, nightBeds, ROLES, roleLevel, workloadOf } from '../core/staff.js';
 import { ATTRACTION_KINDS, countKinds, salesPrediction, STAND_KINDS, standStep, ticketStep, visitorMood } from '../core/visitors.js';
 import { kindsOf } from '../data/world.js';
@@ -54,8 +57,10 @@ export function hudModel(state) {
     reputation: Math.round(state.reputation ?? 50),
     minute: state.clock.minute,
     speed: state.clock.speed,
-    weather: isNight(state.clock.minute) ? 'moon' : 'sun',
-    temperature: Math.round(temperatureAt(state.clock.minute)),
+    // A clear night shows the moon.
+    weather: weatherAt(state) === 'sun' && isNight(state.clock.minute) ? 'moon' : weatherAt(state),
+    weatherId: weatherAt(state),
+    temperature: Math.round(outdoorTemperature(state)),
   };
 }
 
@@ -184,6 +189,8 @@ export function animalModel(ctx, session, id) {
     medicine: med ? { ok: med.ok, reason: med.reason ?? null, id: med.medicine ?? null, chore: chores.find((c) => c.kind === 'medicine') ?? null } : null,
     vet: { ok: vet.ok, reason: vet.ok ? null : vet.reason, cost: vet.cost, arriveHours: call ? Math.max(1, Math.ceil((call.arrive - minute) / 60)) : null },
     history: [...a.history].reverse().map((h) => ({ ...h, daysAgo: Math.floor((minute - h.minute) / 1440) })),
+    // On the loose (PRD §13.2): since when, whether it's dangerous, and the vet with a tranquilliser.
+    escape: a.escape ? escapeRow(st, a, minute) : null,
     // The last visitor incident (PRD §10.3) for a week, so the details say why the animal is off.
     incident: a.incident && minute - a.incident.minute < 7 * 1440 ? { kind: a.incident.kind, ago: Math.max(0, Math.round(minute - a.incident.minute)) } : null,
     breeding: {
@@ -202,6 +209,18 @@ export function animalModel(ctx, session, id) {
     relatives: relativesNearby(st, a).map((b) => animalName(ctx, b)),
     compatibility: compatibilityLists(a.species),
     care,
+  };
+}
+
+/** An animal on the loose, for its details: since when, dangerous or not, and the tranquilliser call. */
+function escapeRow(st, a, minute) {
+  const tr = canTranquillise(st, a);
+  const call = st.vetCalls.find((c) => c.animal === a.id && c.kind === 'tranquilliser');
+  return {
+    since: a.escape.minute,
+    minutes: Math.max(0, Math.round(minute - a.escape.minute)),
+    dangerous: isDangerous(a.species),
+    tranquilliser: { ok: tr.ok, reason: tr.ok ? null : tr.reason, cost: tr.cost, arriveHours: call ? Math.max(1, Math.ceil((call.arrive - minute) / 60)) : null },
   };
 }
 
@@ -440,23 +459,25 @@ export function statsModel(state) {
 /** The visitors' mood for the statistics page: happiness, each need, and what spoils it most (PRD §10.2, §11.8). */
 export function visitorsModel(state) {
   const m = visitorMood(state);
-  return { happiness: m.happiness, needs: m.needs, reasons: m.reasons, litter: m.litter, landmarks: m.landmarks, decorations: m.decorations, inPark: state.crowd?.inPark ?? 0 };
+  return { happiness: m.happiness, needs: m.needs, reasons: m.reasons, litter: m.litter, fear: m.fear, landmarks: m.landmarks, decorations: m.decorations, inPark: state.crowd?.inPark ?? 0 };
 }
 
 /**
  * The shop's Facilities or Decorations section (PRD §11.5): each piece with its price, the level it opens at, and
- * whether it's built (landmarks are one of a kind) or the coins are short. Decorations end with the landmarks.
+ * whether it's built (landmarks are one of a kind) or the coins are short. Decorations end with the landmarks; during
+ * a real-world holiday (PRD §13.5) its decorations come before them, with the holiday's id.
  * @param {'facilities' | 'decorations'} section
+ * @param {string | null} [holiday] today's holiday (the session's)
  */
-export function piecesModel(state, section) {
+export function piecesModel(state, section, holiday = null) {
   const level = state.level ?? 1;
   const row = (id) => {
     const price = piecePrice(id);
     const owned = ownsLandmark(state, id);
-    return { id, price, locked: level < pieceLevel(id) ? pieceLevel(id) : 0, owned, short: !owned && state.coins < price, upkeep: (ECONOMY.facilities[id] ?? ECONOMY.decorations[id])?.upkeep ?? 0 };
+    return { id, price, locked: level < pieceLevel(id) ? pieceLevel(id) : 0, owned, short: !owned && state.coins < price, upkeep: (ECONOMY.facilities[id] ?? ECONOMY.decorations[id] ?? ECONOMY.seasonal[id])?.upkeep ?? 0 };
   };
-  if (section === 'facilities') return { facilities: kindsOf('facility').filter(isPiece).map(row), landmarks: [], decorations: [] };
-  return { facilities: [], decorations: kindsOf('decoration').map(row), landmarks: kindsOf('landmark').map(row) };
+  if (section === 'facilities') return { facilities: kindsOf('facility').filter(isPiece).map(row), landmarks: [], decorations: [], seasonal: [], holiday: null };
+  return { facilities: [], decorations: kindsOf('decoration').map(row), seasonal: holiday ? seasonalOf(holiday).map(row) : [], holiday, landmarks: kindsOf('landmark').map(row) };
 }
 
 /** Speed (0.8–1.25) as pips 1–5, like quality. */

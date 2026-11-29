@@ -6,21 +6,34 @@ import { tickDay, tickHour } from './care.js';
 import { dayEconomy, hourEconomy, monthEconomy } from './economy.js';
 import { checkAchievements, checkGoals, fillGoals, tickTutorial, yearAwards } from './goals.js';
 import { rewardEvents } from './progression.js';
-import { staffHour } from './staff.js';
+import { onShift, staffHour, zoneOf } from './staff.js';
+import { escapesHour, staffCatch } from './escapes.js';
+import { inspectionHour, inspectorArrives } from './inspection.js';
+import { tutorialGentle } from './care.js';
 import { DAYS_PER_MONTH, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_HOUR } from './time.js';
 
 /**
- * One in-game hour that just began (`hour` is its absolute index): the care simulation, visitors and tickets, then at
- * midnight the daily care, upkeep, reputation and the happy-zoo star; at a month's start the interest and the books;
- * at a year's start the awards. Rewards for what happened (births) and goals follow.
+ * One in-game hour that just began (`hour` is its absolute index): the care simulation, escapes through broken fences
+ * and the staff catching them, visitors and tickets, the welfare inspector's visit, then at midnight the daily care,
+ * upkeep, reputation and the happy-zoo star; at a month's start the interest and the books; at a year's start the
+ * awards. Rewards for what happened (births) and goals follow.
  * @param {import('./state.js').WorldState} state
  * @returns {object[]} events, in order
  */
 export function runHour(state, hour) {
   const events = tickHour(state, hour);
-  // Staff work their shift through the same chores as the keeper (staff.js), then the visitors come (visitors.js).
+  const gentle = tutorialGentle(state);
+  // Animals get out through broken fences (escapes.js, PRD §13.2).
+  events.push(...escapesHour(state, hour, gentle));
+  // Staff work their shift through the same chores as the keeper (staff.js); guards and vets catch animals on the
+  // loose; then the visitors come (visitors.js).
   events.push(...staffHour(state, hour));
+  events.push(...staffCatch(state, hour, onShift, (m) => zoneOf(state, m).map((p) => p.id)));
   events.push(...hourEconomy(state, hour));
+  // The welfare inspector (inspection.js, PRD §13.3).
+  const arrives = gentle ? null : inspectorArrives(state, hour);
+  if (arrives) events.push(arrives);
+  events.push(...inspectionHour(state, hour, gentle));
   if (hour % HOURS_PER_DAY === 0) {
     const day = hour / HOURS_PER_DAY;
     events.push(...tickDay(state, day));

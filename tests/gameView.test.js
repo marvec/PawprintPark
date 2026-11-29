@@ -28,7 +28,9 @@ function setup() {
   const pen = state.placements.filter((p) => p.kind === 'enclosure')[1];
   for (let i = 0; i < 3; i++) createAnimal(state, { species: 'domestic-goat', sex: i ? 'female' : 'male', enclosure: pen.id, bornMinute: state.clock.minute - 3 * DAYS_PER_YEAR * MINUTES_PER_DAY });
   const placed = {};
-  for (const id of ['bench', 'hotdog', 'flowers', 'giraffe-statue']) {
+  // A holiday decoration too, bought during Halloween (milestone 9); it stays after the holiday.
+  session.setHoliday('halloween');
+  for (const id of ['bench', 'hotdog', 'flowers', 'giraffe-statue', 'pumpkins']) {
     for (let z = map.start.z0; z < map.start.z1 && !placed[id]; z += 1) {
       for (let x = map.start.x0; x < map.start.x1 && !placed[id]; x += 1) {
         for (const rot of [0, 1, 2, 3]) {
@@ -41,6 +43,7 @@ function setup() {
       }
     }
   }
+  session.setHoliday(null);
   for (const role of ['caretaker', 'guard']) session.hire(session.hiringList().find((c) => c.role === role).id);
   state.staff[0].task = { enclosure: pen.id, kind: 'feed', minute: state.clock.minute };
   state.crowd.inPark = 30;
@@ -70,8 +73,8 @@ describe('the view of staff, visitors and pieces (milestone 8)', async () => {
     }
     const shelf = state.placements.find((p) => p.kind === 'trophy-shelf');
     const wall = state.placements.find((p) => p.kind === 'conservation-wall');
-    // Gate pieces, plus the four placed here.
-    expect(view.pieces.count).toBe(6);
+    // Gate pieces, plus the five placed here (the holiday decoration too, after its holiday).
+    expect(view.pieces.count).toBe(7);
     const before = view.pieces.pieceOf(shelf.id);
     for (let y = 0; y < 14; y++) state.progress.awards.push({ year: y + 1, id: 'welfare', grade: y % 3 });
     state.progress.projects['coral-reef'] = 2;

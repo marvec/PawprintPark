@@ -76,5 +76,6 @@ export const placeName = (ctx, p) => (p ? (p.building ? buildingName(ctx, p.buil
 /** A building's name: facilities, decorations and landmarks by their shop names, the rest (the gate…) as buildings. */
 export function buildingName(ctx, kind) {
   const group = FOOTPRINTS[kind]?.group;
+  if (group === 'seasonal') return ctx.t(`decoration.${kind}`);
   return ctx.t(group === 'facility' || group === 'decoration' || group === 'landmark' ? `${group}.${kind}` : `building.${kind}`);
 }

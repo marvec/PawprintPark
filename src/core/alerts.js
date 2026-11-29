@@ -6,12 +6,13 @@ import { CARE, NEEDS } from '../data/animals.js';
 import { dailyNeed, enclosuresOf } from './care.js';
 import { drivers, feltTemperature, placementOf } from './needs.js';
 import { MINUTES_PER_DAY, MINUTES_PER_HOUR } from './time.js';
+import { isHouse } from './enclosure.js';
 import { workloadOf } from './staff.js';
 
 /**
  * @typedef {{ id: string, kind: string, level: 'warn' | 'critical', key: string,
  *   params: Record<string, string | number>, enclosure: number | null, animal?: number }} Alert
- *   `kind` is a warning icon kind (hunger, thirst, health, happiness, dirt, fence, temperature, info). Params name
+ *   `kind` is a warning icon kind (hunger, thirst, health, happiness, dirt, fence, temperature, escape, info). Params name
  *   animals by id (`animal`) and foods, species and illnesses by id; the UI turns them into words.
  */
 
@@ -29,6 +30,12 @@ export function alertsOf(state, minute) {
     if (!p) continue;
     const n = NEEDS[a.species];
     const base = { enclosure: p.id, animal: a.id };
+    // On the loose (PRD §13.2): catch it, or for a dangerous one a guard or the vet with a tranquilliser.
+    if (a.escape) {
+      const called = state.vetCalls.some((c) => c.animal === a.id && c.kind === 'tranquilliser');
+      const key = n.contact === 'dangerous' ? (called ? 'alert.escapedVet' : 'alert.escapedDangerous') : 'alert.escaped';
+      add({ ...base, id: `escape:${a.id}`, kind: 'escape', level: 'critical', key, params: { animal: a.id } });
+    }
     const s = a.stats;
     // Hunger: now, or within a day when the feeder has nothing left for it.
     const hungry = level(s.food, W.food);
@@ -80,7 +87,7 @@ export function alertsOf(state, minute) {
     const dirty = level(care.cleanliness, W.cleanliness);
     if (dirty) add({ ...base, id: `dirty:${p.id}`, kind: 'dirt', level: dirty, key: 'alert.dirty', params: { percent: Math.round(care.cleanliness) } });
     else if (care.poop.length >= 6) add({ ...base, id: `poop:${p.id}`, kind: 'dirt', level: 'warn', key: 'alert.poop', params: { count: care.poop.length } });
-    if (care.broken) add({ ...base, id: `fence:${p.id}`, kind: 'fence', level: 'critical', key: 'alert.fenceBroken', params: {} });
+    if (care.broken) add({ ...base, id: `fence:${p.id}`, kind: 'fence', level: 'critical', key: residents.length && !isHouse(p) ? 'alert.fenceBrokenOut' : 'alert.fenceBroken', params: {} });
     else if (care.fence < W.fence[0]) add({ ...base, id: `fence:${p.id}`, kind: 'fence', level: 'warn', key: 'alert.fenceWearing', params: {} });
   }
 

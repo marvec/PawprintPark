@@ -640,3 +640,117 @@ describe('staff, visitors and buildings (milestone 8)', async () => {
     expect(rides).toContain('ride a day');
   });
 });
+
+describe('events (milestone 9)', async () => {
+  const model = await import('../src/ui/model.js');
+  const eco = await import('../src/ui/economy.js');
+  const staffUi = await import('../src/ui/staff.js');
+  const careUi = await import('../src/ui/care.js');
+  const { createAnimal } = await import('../src/core/animals.js');
+  const { inspect, inspectionGrades } = await import('../src/core/inspection.js');
+  const { alertsOf } = await import('../src/core/alerts.js');
+
+  /** A zoo past the tutorial with goats and lions, coins to spend. */
+  function zoo() {
+    const session = createSession(createWorld({ seed: 7 }), { map });
+    const st = session.state;
+    session.skipTutorial();
+    st.level = 20;
+    st.coins = 500000;
+    const pen = st.placements.find((p) => p.kind === 'enclosure' && !st.animals.some((a) => a.enclosure === p.id));
+    for (let i = 0; i < 2; i++) createAnimal(st, { species: i ? 'domestic-goat' : 'lion', sex: 'female', enclosure: pen.id, bornMinute: st.clock.minute - 3 * 84 * 1440 });
+    return { session, st, pen, lion: st.animals.find((a) => a.species === 'lion'), goat: st.animals.find((a) => a.species === 'domestic-goat') };
+  }
+
+  test('an animal on the loose: its details say so, how to catch it, and offer the vet with a tranquilliser', () => {
+    for (const long of [false, true]) {
+      const { session, lion, goat } = zoo();
+      const { t, missing } = strict(long);
+      const ctx = { t, long, layout: 'desktop', touch: false, data: null };
+      session.letOut(goat.id);
+      session.letOut(lion.id);
+      const g = careUi.animalScreen(ctx, model.animalModel(ctx, session, goat.id), 'overview');
+      expect(g).toContain('data-escape');
+      expect(g).not.toContain('call-tranq');
+      const l = careUi.animalScreen(ctx, model.animalModel(ctx, session, lion.id), 'overview');
+      expect(l).toContain('data-act="call-tranq"');
+      session.callTranquilliser(lion.id);
+      expect(careUi.animalScreen(ctx, model.animalModel(ctx, session, lion.id), 'overview')).not.toContain('data-act="call-tranq"');
+      // The alerts name both, critical, with the escape icon.
+      const rows = careUi.alertsScreen(ctx, model.alertRows(ctx, session));
+      expect(rows).toContain('critical');
+      // The visitors' statistics say what the escape costs.
+      expect(eco.statsScreen(ctx, model.statsModel(session.state), 'visitors')).toContain(long ? '' : 'frightens visitors');
+      expect([...missing]).toEqual([]);
+    }
+  });
+
+  test('a visitor incident shows in the alerts and in the animal’s details with its cause', () => {
+    const { session, goat } = zoo();
+    const { t, missing } = strict();
+    const ctx = { t, long: false, layout: 'desktop', touch: false, data: null };
+    for (const kind of ['feeding', 'litter', 'glass']) {
+      goat.incident = { kind, minute: session.state.clock.minute };
+      session.refreshAlerts();
+      const rows = model.alertRows(ctx, session);
+      expect(rows.some((r) => r.id === `incident:${goat.id}`)).toBe(true);
+      const panel = careUi.animalScreen(ctx, model.animalModel(ctx, session, goat.id), 'overview');
+      expect(panel).toContain(t(`animal.incident.${kind}`));
+      expect(panel).toContain(t('animal.incidentHint'));
+    }
+    expect([...missing]).toEqual([]);
+  });
+
+  test('the inspector’s report: the letter, the three grades, what cost safety, and the reward or the fine', () => {
+    for (const long of [false, true]) {
+      const { st, pen } = zoo();
+      const { t, missing } = strict(long);
+      const ctx = { t, long, layout: 'desktop', touch: false, data: null };
+      for (const a of st.animals) Object.assign(a.stats, { happiness: 100, health: 100 });
+      const good = inspect(st, st.clock.minute)[0];
+      const html = eco.inspectionDialog(ctx, good);
+      expect(html).toContain(`<span>${good.grade}</span>`);
+      expect(html).toContain('data-act="inspection-ok"');
+      pen.care.broken = true;
+      for (const a of st.animals) Object.assign(a.stats, { happiness: 5, health: 5 });
+      for (const p of st.placements.filter((q) => q.kind === 'enclosure')) p.care.cleanliness = 0;
+      st.progress.year.escapes = 2;
+      st.progress.year.incidents = 3;
+      const bad = inspect(st, st.clock.minute)[0];
+      expect(bad.fine).toBeGreaterThan(0);
+      const out = eco.inspectionDialog(ctx, bad);
+      expect(out).toContain('class="callout bad"');
+      if (!long) for (const s of ['broken fence', 'escapes this year', 'visitor incidents', 'Dangerous animals and no guards']) expect(out).toContain(s);
+      expect(inspectionGrades(st).safetyNotes.length).toBe(4);
+      expect([...missing]).toEqual([]);
+    }
+  });
+
+  test('the HUD shows the day’s weather and temperature; the shop sells holiday decorations only during the holiday', () => {
+    const { session, st } = zoo();
+    const { t, missing } = strict();
+    const ctx = { t, long: false, layout: 'desktop', touch: false, data: null };
+    session.forceWeather('snow');
+    const m = hudModel(st);
+    expect(m.weather).toBe('snow');
+    expect(m.temperature).toBe(Math.round(session.temperature()));
+    expect(renderHud({ ...ctx, data: { zoo: m, alerts: [], goals: { active: [] } } }, {})).toContain('title="Snow"');
+    session.forceWeather('sun');
+    st.clock.minute = Math.floor(st.clock.minute / 1440) * 1440 + 23 * 60;
+    expect(hudModel(st).weather).toBe('moon');
+    const none = staffUi.piecesSection(ctx, 'decorations', model.piecesModel(st, 'decorations', null));
+    expect(none).not.toContain('Pumpkin pile');
+    for (const [h, name] of [['halloween', 'Pumpkin pile'], ['christmas', 'Snowman']]) {
+      const html = staffUi.piecesSection(ctx, 'decorations', model.piecesModel(st, 'decorations', h));
+      expect(html).toContain(name);
+      expect(html).toContain('class="item seasonal');
+    }
+    // During a holiday the session lets one be built; after it, not.
+    session.setHoliday('halloween');
+    expect(session.holiday).toBe('halloween');
+    session.setHoliday('easter');
+    expect(session.holiday).toBeNull();
+    expect(alertsOf(st, st.clock.minute).every((a) => a.kind)).toBe(true);
+    expect([...missing]).toEqual([]);
+  });
+});

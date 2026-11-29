@@ -4,7 +4,9 @@
 import { BIOME_CLIMATE, CARE, EQUIPMENT_TEMP, NEEDS } from '../data/animals.js';
 import { SPECIES_BY_ID } from '../data/species.js';
 import { groundOf, kitOf, poolIn } from './enclosure.js';
-import { temperatureAt } from './time.js';
+import { isWet, outdoorTemperature, weatherAt } from './weather.js';
+import { WEATHER } from '../data/world.js';
+import { isHouse } from './enclosure.js';
 
 const clamp = (v, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, v));
 
@@ -14,17 +16,19 @@ export const placementOf = (state, id) => state.placements.find((p) => p.id === 
 export const residentsOf = (state, id) => state.animals.filter((a) => a.enclosure === id);
 
 /**
- * The temperature an animal feels in an enclosure: the weather outside shifted by the biome (or a house's fixed
- * warmth), then moved toward the species' comfort range by heaters, coolers, shelters and pools (in any part of a
- * joined enclosure).
- * @returns {{ outside: number, felt: number, off: number }} `off`: degrees above (+) or below (−) comfort
+ * The temperature an animal feels in an enclosure (PRD §13.4): the season's and the weather's outside (weather.js),
+ * shifted by the biome (or a house's fixed warmth); rain and snow chill animals without a shelter. Then heaters,
+ * coolers, shelters and pools move it toward the species' comfort range (in any part of a joined enclosure).
+ * @returns {{ outside: number, felt: number, off: number, wet: boolean }} `off`: degrees above (+) or below (−) comfort;
+ *   `wet`: rain or snow without a shelter
  */
 export function feltTemperature(state, p, species, minute) {
   const climate = BIOME_CLIMATE[p.biome] ?? {};
-  const outside = climate.fixed ?? temperatureAt(minute) + (climate.offset ?? 0);
+  const outside = climate.fixed ?? outdoorTemperature(state, minute) + (climate.offset ?? 0);
   const [lo, hi] = NEEDS[species].temp;
   const kit = kitOf(state, p);
-  let felt = outside;
+  const wet = climate.fixed == null && !isHouse(p) && isWet(weatherAt(state, minute)) && !kit.includes('shelter');
+  let felt = wet ? outside - WEATHER.wetChill : outside;
   if (felt < lo) {
     const warm = kit.reduce((s, e) => s + (EQUIPMENT_TEMP[e]?.warm ?? 0), 0);
     felt = Math.min(lo, felt + warm);
@@ -33,7 +37,7 @@ export function feltTemperature(state, p, species, minute) {
     felt = Math.max(hi, felt - cool);
   }
   const off = felt < lo ? felt - lo : felt > hi ? felt - hi : 0;
-  return { outside, felt, off: Math.round(off * 10) / 10 };
+  return { outside, felt, off: Math.round(off * 10) / 10, wet };
 }
 
 /**
@@ -128,5 +132,7 @@ export function happinessTarget(state, a, minute, list = drivers(state, a, minut
   if (s.health < 60) target -= (60 - s.health) * 0.4;
   if (a.illness?.severity === 'serious') target -= 10;
   if (a.illness?.severity === 'critical') target -= 20;
+  // On the loose (PRD §13.2): frightened, away from home.
+  if (a.escape) target -= CARE.escapeStress;
   return clamp(target);
 }

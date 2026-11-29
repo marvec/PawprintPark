@@ -28,9 +28,9 @@ export const equipmentLevel = (id) => ECONOMY.equipmentUnlock[id] ?? 1;
 export const facilityLevel = (id) => ECONOMY.facilityUnlock[id] ?? 1;
 export const decorationLevel = (id) => ECONOMY.decorationUnlock[id] ?? 1;
 export const landmarkLevel = (id) => ECONOMY.landmarks.find((l) => l.id === id)?.level ?? Infinity;
-/** The level a facility, decoration or landmark unlocks at. */
+/** The level a facility, decoration or landmark unlocks at; holiday decorations are open to every level. */
 export const pieceLevel = (id) =>
-  id in ECONOMY.facilityUnlock ? facilityLevel(id) : id in ECONOMY.decorationUnlock ? decorationLevel(id) : landmarkLevel(id);
+  id in ECONOMY.facilityUnlock ? facilityLevel(id) : id in ECONOMY.decorationUnlock ? decorationLevel(id) : id in ECONOMY.seasonal ? 1 : landmarkLevel(id);
 
 /**
  * Whether something is unlocked at the zoo's level.
@@ -127,9 +127,12 @@ export const newProgress = () => ({
   boosts: [],
   /** This year so far, for the awards. */
   year: newYear(),
+  /** The welfare inspector's visits, newest last (the last few). */
+  inspections: [],
 });
 
-export const newYear = () => ({ days: 0, happiness: 0, visitors: 0, cleanliness: 0, projects: 0 });
+/** This year's measures: for the awards, and the escapes and visitor incidents the inspector counts (PRD §13.3). */
+export const newYear = () => ({ days: 0, happiness: 0, visitors: 0, cleanliness: 0, projects: 0, escapes: 0, incidents: 0 });
 
 /**
  * A species arrives in the zoo: the first time it's owned earns 25 + 25 × tier XP (economy.md §5).

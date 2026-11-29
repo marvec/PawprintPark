@@ -14,7 +14,7 @@ import { placementFrame } from './kit.js';
 import { statuesReady } from './statues.js';
 
 /** The footprint groups this layer draws (the world scene draws the gate and the storehouse). */
-const GROUPS = new Set(['facility', 'decoration', 'landmark']);
+const GROUPS = new Set(['facility', 'decoration', 'seasonal', 'landmark']);
 /** The shelf holds 12 trophies; past that it shows the newest. */
 export const SHELF_SIZE = 12;
 

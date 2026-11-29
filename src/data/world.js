@@ -91,6 +91,20 @@ export const FOOTPRINTS = {
   fountain: { w: 2, d: 2, group: 'decoration', path: false },
   'statue-lion': { w: 1, d: 1, group: 'decoration', path: false },
   'statue-elephant': { w: 2, d: 2, group: 'decoration', path: false },
+  // Holiday decorations (PRD §13.5): in the shop only during their real-world holiday (`holiday`), and they stay for
+  // good once bought. Like decorations they need no path.
+  pumpkins: { w: 1, d: 1, group: 'seasonal', path: false, holiday: 'halloween' },
+  lantern: { w: 1, d: 1, group: 'seasonal', path: false, holiday: 'halloween' },
+  scarecrow: { w: 1, d: 1, group: 'seasonal', path: false, holiday: 'halloween' },
+  gravestones: { w: 2, d: 1, group: 'seasonal', path: false, holiday: 'halloween' },
+  'spooky-tree': { w: 1, d: 1, group: 'seasonal', path: false, holiday: 'halloween' },
+  'bat-arch': { w: 3, d: 1, group: 'seasonal', path: false, holiday: 'halloween' },
+  'christmas-tree': { w: 2, d: 2, group: 'seasonal', path: false, holiday: 'christmas' },
+  snowman: { w: 1, d: 1, group: 'seasonal', path: false, holiday: 'christmas' },
+  presents: { w: 1, d: 1, group: 'seasonal', path: false, holiday: 'christmas' },
+  'candy-canes': { w: 2, d: 1, group: 'seasonal', path: false, holiday: 'christmas' },
+  'light-arch': { w: 3, d: 1, group: 'seasonal', path: false, holiday: 'christmas' },
+  reindeer: { w: 1, d: 1, group: 'seasonal', path: false, holiday: 'christmas' },
   // By the gate, facing the avenue: the trophy shelf (PRD §12.4) and the conservation wall (PRD §11.9). They come
   // with every zoo and stay put.
   'trophy-shelf': { w: 3, d: 1, group: 'entrance' },
@@ -99,3 +113,30 @@ export const FOOTPRINTS = {
 
 /** The kinds in one footprint group, in order. */
 export const kindsOf = (group) => Object.keys(FOOTPRINTS).filter((k) => FOOTPRINTS[k].group === group);
+
+// ---- Events (PRD §13) ------------------------------------------------------------------------------------------
+
+/**
+ * The weather (PRD §13.4), one kind a day from the zoo's seed. `rain` and `snow` are the chances per day in each
+ * month (January first); snow falls only in months with a mean of `snowBelow` °C or less (otherwise it rains).
+ * Heat waves come in spells of `heatSpell` days, at `heat` chance per spell in each month. `temp` shifts the outdoor
+ * temperature; animals in rain or snow without a shelter feel `wetChill` °C colder.
+ */
+export const WEATHER = {
+  rain: [0.2, 0.2, 0.3, 0.35, 0.3, 0.25, 0.2, 0.2, 0.3, 0.35, 0.35, 0.25],
+  snow: [0.45, 0.35, 0.1, 0, 0, 0, 0, 0, 0, 0, 0.15, 0.4],
+  heat: [0, 0, 0, 0, 0.05, 0.3, 0.45, 0.4, 0.05, 0, 0, 0],
+  heatSpell: 3,
+  snowBelow: 4,
+  temp: { sun: 0, rain: -2, snow: -3, heat: 8 },
+  wetChill: 3,
+};
+
+/**
+ * Real-world holidays (PRD §13.5) by the device's date: the first and last day (month 1–12, day) of each. Christmas
+ * runs over the new year.
+ */
+export const HOLIDAYS = {
+  halloween: { from: [10, 15], to: [11, 2] },
+  christmas: { from: [12, 1], to: [1, 6] },
+};

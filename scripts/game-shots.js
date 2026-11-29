@@ -8,8 +8,9 @@
 // landmarks, the trophy shelf and the conservation wall, the staff sheet and zones, the shop's facilities and
 // decorations, workload and visitor statistics, the stands' price, an incident) into docs/game/m08/. `--set=m08b`: work
 // areas (the areas sheet with an area outlined, the team and a zone sheet with areas), the Prices dialog's entrance,
-// stands and rides, and the statistics with ticket income, into docs/game/m08b/. Each set checks that a saved zoo
-// reloads identically.
+// stands and rides, and the statistics with ticket income, into docs/game/m08b/. `--set=m09`: events (an escape and
+// its catch, a lion out and the tranquilliser, the inspector and their reports, snow, a heat wave, the zoo at Halloween
+// and Christmas) into docs/game/m09/. Each set checks that a saved zoo reloads identically.
 //
 //   PORT=5428 bun run dev &                      (the dev server for agents and tools)
 //   bun scripts/game-shots.js [base-url] [--set=m05] [--only=desktop,phone] [--shots=walk,build]
@@ -251,7 +252,70 @@ const M08B = [
   { name: 'stats-money', run: `(() => { const g = __pawprint.game; g.actions['set-price'](); g.show('hud'); const r = __pawprint.open('stats', 'money'); return { rides: __pawprint.state().ledger.month.income.rides, prices: __pawprint.state().prices }; })()`, frames: 2 },
 ];
 
-const SHOTS = { m04: M04, m05: M05, m06: M06, m08: M08, m08b: M08B }[set];
+/**
+ * Milestone 9: events. The busy zoo of milestone 8 with a Savanna M of two lions east of the stands. Basil the goat gets
+ * out through a broken fence (visitors hurry away), the keeper walks up and holds the action button, and Basil is back;
+ * a lion gets out and its details offer the vet with a tranquilliser; the welfare inspector walks the zoo and grades
+ * it (a good report, then a poor one with a fine); then the clock jumps to next year for snow in January, a heat wave in
+ * July, and the zoo at Halloween (October) and Christmas (December) with their decorations and outfits.
+ */
+const BUSY_9 = `(() => {
+  ${BUSY};
+  const g = __pawprint.game;
+  const s = g.session;
+  const st = s.state;
+  __pawprint.stars(200);
+  const put = (item, cx, cz, r = 16) => {
+    for (let d = 0; d <= r; d++) for (let dz = -d; dz <= d; dz++) for (let dx = -d; dx <= d; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) !== d) continue;
+      for (const rot of [0, 1, 2, 3]) {
+        const spot = { x: cx + dx, z: cz + dz, rot };
+        if (s.checkPlace(item, spot).ok) return s.place(item, spot).placement.id;
+      }
+    }
+    return null;
+  };
+  const den = put({ kind: 'enclosure', size: 'M', biome: 'african-savanna' }, 142, 214);
+  for (const [sex, name] of [['male', 'Rex'], ['female', 'Nala']]) __pawprint.addAnimal('lion', { enclosure: den, sex, name });
+  window.__put = put;
+  window.__den = den;
+  s.setSpeed(0);
+  __pawprint.time('11:00');
+  __pawprint.crowd({ inPark: 160 });
+  g.show('hud');
+  return { den };
+})()`;
+/** Looks at an animal on the loose (or anyone by id) from a distance (metres). */
+const atAnimal = (name, dist, turn = 0) => `(() => { const g = __pawprint.game; g.show('hud'); g.setMode('play'); __pawprint.crowd({ inPark: 160 }); const a = __pawprint.state().animals.find((b) => b.name === '${name}'); const e = a.escape ?? { x: 0, z: 0 }; g.cam.turn(${turn}); g.cam.focus(e.x * 2, e.z * 2, ${dist}); __step(2); return { escape: a.escape, visitors: g.view.crowdCount() }; })()`;
+/** Looks at the middle of the placed pieces of some kinds (metres), with the crowd in place. */
+const atKinds = (kinds, dist, turn = 0) => `(() => { const g = __pawprint.game; g.show('hud'); g.setMode('play'); __pawprint.crowd({ inPark: 160 }); const list = __pawprint.state().placements.filter((p) => ${JSON.stringify(kinds)}.includes(p.kind)).map((p) => g.view.pieceCentre(p.id)); const c = list.reduce((s, q) => ({ x: s.x + q.x / list.length, z: s.z + q.z / list.length }), { x: 0, z: 0 }); g.cam.turn(${turn}); g.cam.focus(c.x, c.z, ${dist}); __step(2); g.view.settlePeople(); return { pieces: list.length, centre: c }; })()`;
+const HALLOWEEN = ['pumpkins', 'lantern', 'scarecrow', 'gravestones', 'spooky-tree', 'bat-arch'];
+const CHRISTMAS = ['christmas-tree', 'snowman', 'presents', 'candy-canes', 'light-arch', 'reindeer'];
+/** Moves the clock on to a day of a month next year (0 is January) at an hour, with the day's weather. */
+const jump = (month, hour, weather) => `(() => { const g = __pawprint.game; const st = __pawprint.state(); const year = Math.floor(st.clock.minute / (84 * 1440)) + 1; st.clock.minute = (year * 84 + ${month} * 7 + 3) * 1440 + ${hour} * 60; __pawprint.weather('${weather}'); g.session.touch(); g.g.weatherDay = Math.floor(st.clock.minute / 1440); __pawprint.crowd({ inPark: 160 }); g.show('hud'); g.setMode('play'); return __pawprint.weather(); })()`;
+const M09 = [
+  { name: 'escape', run: BUSY_9, frames: 2 },
+  { name: 'escape', run: `(() => { const st = __pawprint.state(); const p = st.placements.find((q) => q.id === ${EMPTY}); p.care.broken = true; p.care.fence = 0; const goat = st.animals.find((a) => a.name === 'Basil'); return __pawprint.escape(goat.id); })()`, frames: 2 },
+  { name: 'escape', run: atAnimal('Basil', 44), frames: 4 },
+  { name: 'escape-panel', run: `(() => { const goat = __pawprint.state().animals.find((a) => a.name === 'Basil'); return __pawprint.panel(goat.id, 'overview'); })()`, frames: 2 },
+  { name: 'catch', run: `(() => { const g = __pawprint.game; g.show('hud'); const goat = __pawprint.state().animals.find((a) => a.name === 'Basil'); const r = __pawprint.catch(goat.id, { ring: 0.6 }); g.cam.followKeeper(26); return r; })()`, frames: 2 },
+  { name: 'caught', run: `(() => { const g = __pawprint.game; const goat = __pawprint.state().animals.find((a) => a.name === 'Basil'); g.session.chore.t = g.session.chore.seconds; __step(3); __pawprint.care(${EMPTY}, { fence: 100, broken: false }); return { escape: goat.escape }; })()`, frames: 3 },
+  { name: 'escape-lion', run: `(() => { const g = __pawprint.game; g.show('hud'); const st = __pawprint.state(); const p = st.placements.find((q) => q.id === window.__den); p.care.broken = true; const rex = st.animals.find((a) => a.name === 'Rex'); __pawprint.escape(rex.id); const e = rex.escape; g.cam.focus(e.x * 2, e.z * 2, 40); __step(2); return __pawprint.panel(rex.id, 'overview'); })()`, frames: 3 },
+  { name: 'inspector', run: `(() => { const g = __pawprint.game; g.show('hud'); const st = __pawprint.state(); const rex = st.animals.find((a) => a.name === 'Rex'); __pawprint.catch(rex.id, { by: 'guard' }); st.placements.find((q) => q.id === window.__den).care.broken = false; __pawprint.inspector(); __step(2); g.view.settlePeople(); __step(2); const f = g.view.staffFigures().find((x) => x.role === 'inspector'); g.cam.focus(f.x, f.z, 30); return f; })()`, frames: 3 },
+  { name: 'inspection', run: `(() => { const st = __pawprint.state(); for (const a of st.animals) Object.assign(a.stats, { happiness: 95, health: 100 }); for (const p of st.placements.filter((q) => q.kind === 'enclosure')) Object.assign(p.care, { cleanliness: 95, fence: 100, broken: false }); st.progress.year.escapes = 0; st.flags.inspector = null; return __pawprint.inspector({ now: true }); })()`, frames: 2 },
+  { name: 'inspection-fine', run: `(() => { const g = __pawprint.game; g.actions['inspection-ok'](); const st = __pawprint.state(); for (const a of st.animals) Object.assign(a.stats, { happiness: 25, health: 60 }); for (const p of st.placements.filter((q) => q.kind === 'enclosure')) Object.assign(p.care, { cleanliness: 20, fence: 10 }); st.placements.find((q) => q.id === window.__den).care.broken = true; st.progress.year.escapes = 2; st.progress.year.incidents = 6; st.staff = st.staff.filter((m) => m.role !== 'guard'); return __pawprint.inspector({ now: true }); })()`, frames: 2 },
+  { name: 'snow', run: `(() => { const g = __pawprint.game; g.actions['inspection-ok'](); const st = __pawprint.state(); for (const a of st.animals) Object.assign(a.stats, { happiness: 80, health: 100 }); for (const p of st.placements.filter((q) => q.kind === 'enclosure')) Object.assign(p.care, { cleanliness: 90, fence: 100, broken: false }); return ${jump(0, 11, 'snow')}; })()`, frames: 2 },
+  { name: 'snow', run: at(124, 224, 80), frames: 4 },
+  { name: 'heat', run: jump(6, 15, 'heat'), frames: 2 },
+  { name: 'heat', run: at(124, 224, 80), frames: 4 },
+  { name: 'halloween', run: `(() => { const r = ${jump(9, 16, 'sun')}; __pawprint.holiday('halloween'); const put = window.__put; const s = __pawprint.game.session; for (const [id, x, z] of [['pumpkins', 117, 239], ['lantern', 123, 239], ['scarecrow', 113, 236], ['gravestones', 127, 236], ['spooky-tree', 112, 240], ['bat-arch', 128, 240]]) put({ kind: 'piece', id }, x, z, 6); return { weather: r, holiday: s.holiday, seasonal: __pawprint.state().placements.filter((p) => ['pumpkins', 'lantern', 'scarecrow', 'gravestones', 'spooky-tree', 'bat-arch'].includes(p.kind)).length }; })()`, frames: 2 },
+  { name: 'halloween', run: atKinds(HALLOWEEN, 34), frames: 4 },
+  { name: 'shop-halloween', run: `(() => { __pawprint.game.show('hud'); return __pawprint.open('shop', 'decorations'); })()`, frames: 2 },
+  { name: 'christmas', run: `(() => { __pawprint.game.show('hud'); const r = ${jump(11, 12, 'snow')}; __pawprint.holiday('christmas'); const put = window.__put; for (const [id, x, z] of [['christmas-tree', 112, 232], ['snowman', 128, 232], ['presents', 113, 235], ['candy-canes', 126, 241], ['light-arch', 116, 241], ['reindeer', 129, 236]]) put({ kind: 'piece', id }, x, z, 6); return { weather: r, holiday: __pawprint.game.session.holiday }; })()`, frames: 2 },
+  { name: 'christmas', run: atKinds(CHRISTMAS, 34), frames: 4 },
+];
+
+const SHOTS = { m04: M04, m05: M05, m06: M06, m08: M08, m08b: M08B, m09: M09 }[set];
 
 
 mkdirSync(out, { recursive: true });

@@ -139,6 +139,8 @@ describe('staff work through the keeper’s chores', () => {
     const { s, goatPen } = zoo(6, 6);
     hireRole(s, 'caretaker');
     hireRole(s, 'caretaker');
+    // A janitor keeps the fences whole: an animal out through a broken one finds nothing to eat (PRD §13.2).
+    hireRole(s, 'janitor');
     const events = runHours(s, 24 * 21);
     expect(events.filter((e) => e.type === 'died')).toEqual([]);
     for (const a of s.animals) {

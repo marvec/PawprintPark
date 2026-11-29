@@ -1,7 +1,8 @@
 // The zoo's money and standing (PRD §11): appeal, visitors and the entrance fee, reputation, loans, the star
 // exchange, the storehouse, conservation projects, and the hourly, daily and monthly bookkeeping. Every number comes
 // from src/data/economy.js (economy.md explains them). Visitors are counted for the whole crowd (visitors.js: their
-// needs, the stands, litter and incidents); staff are paid monthly (staff.js); M9 adds the weather.
+// needs, the stands, litter and incidents); staff are paid monthly (staff.js); the weather changes how many come
+// (weather.js).
 
 import { ECONOMY } from '../data/economy.js';
 import { NEEDS } from '../data/animals.js';
@@ -12,6 +13,7 @@ import { closeDay, closeMonth, earn, spend } from './ledger.js';
 import { addXp, isUnlocked, newYear, progressOf } from './progression.js';
 import { DAYS_PER_MONTH, DAYS_PER_YEAR, HOURS, MINUTES_PER_DAY, isZooOpen } from './time.js';
 import { payday, staffDay } from './staff.js';
+import { weatherAt } from './weather.js';
 import { ATTRACTION_KINDS, STAND_KINDS, countKinds, crowdClosed, crowdDay, crowdHour, crowdOf, dayHappiness, normalizePrices, visitorMood } from './visitors.js';
 
 const clamp = (v, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, v));
@@ -59,8 +61,8 @@ export const feeAt = (state, step = priceStep(state), appeal = appealOf(state)) 
 
 export const priceStep = (state) => state.prices?.entrance ?? ECONOMY.fairStep;
 
-/** Visitors a day (economy.md §2.2) at a price step: appeal, reputation, the price and the weather. */
-export function visitorsPerDay(state, step = priceStep(state), appeal = appealOf(state), weather = 'sun') {
+/** Visitors a day (economy.md §2.2) at a price step: appeal, reputation, the price and today's weather. */
+export function visitorsPerDay(state, step = priceStep(state), appeal = appealOf(state), weather = weatherAt(state)) {
   if (appeal <= 0) return 0;
   return ECONOMY.visitorK * appeal ** ECONOMY.visitorExp * (0.5 + state.reputation / 100) * ECONOMY.priceSteps[step].visitors * ECONOMY.weatherVisitors[weather];
 }
@@ -302,7 +304,7 @@ export function hourEconomy(state, hour) {
     return [];
   }
   const appeal = appealOf(state, minute);
-  const perHour = visitorsPerDay(state, priceStep(state), appeal) / OPEN_HOURS + (state.ledger.carry ?? 0);
+  const perHour = visitorsPerDay(state, priceStep(state), appeal, weatherAt(state, minute)) / OPEN_HOURS + (state.ledger.carry ?? 0);
   const come = Math.floor(perHour);
   state.ledger.carry = perHour - come;
   if (come) {
@@ -317,7 +319,7 @@ export function hourEconomy(state, hour) {
 export function piecesUpkeep(state) {
   let coins = 0;
   for (const [kind, n] of Object.entries(countKinds(state))) {
-    const f = ECONOMY.facilities[kind] ?? ECONOMY.decorations[kind];
+    const f = ECONOMY.facilities[kind] ?? ECONOMY.decorations[kind] ?? ECONOMY.seasonal[kind];
     if (f && kind !== 'storehouse') coins += f.upkeep * n;
   }
   return coins;

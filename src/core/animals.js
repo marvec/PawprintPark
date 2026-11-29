@@ -109,6 +109,7 @@ export function createAnimal(state, o) {
     restUntil: 0,
     inbred,
     mate: null,
+    escape: null,
   };
   state.animals.push(a);
   return a;
@@ -131,6 +132,7 @@ export function normalizeAnimal(a) {
     restUntil: 0,
     inbred: false,
     mate: null,
+    escape: null,
   };
   for (const [k, v] of Object.entries(base)) if (a[k] === undefined) a[k] = v;
   if (a.illness && a.illness.since === undefined) a.illness = { visits: 0, needed: 0, nextCheck: null, since: a.bornMinute, stageSince: a.bornMinute, ...a.illness };

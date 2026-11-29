@@ -5,9 +5,9 @@
 /**
  * Income: tickets, food and drinks, souvenirs, animal sales, refunds (sold enclosures and pieces), exchange (stars),
  * rewards (the tutorial). Expenses: wages, animal food, goods (what the stands sold), upkeep, vet and medicine, building (enclosures, land, upgrades,
- * the storehouse), equipment, animals, conservation, loan interest.
+ * the storehouse), equipment, animals, conservation, loan interest, fines (the welfare inspector).
  * @typedef {'tickets' | 'food' | 'souvenirs' | 'animalSales' | 'refunds' | 'exchange' | 'rewards'} IncomeKind
- * @typedef {'wages' | 'food' | 'goods' | 'upkeep' | 'vet' | 'building' | 'equipment' | 'animals' | 'conservation' | 'loan'} ExpenseKind
+ * @typedef {'wages' | 'food' | 'goods' | 'upkeep' | 'vet' | 'building' | 'equipment' | 'animals' | 'conservation' | 'loan' | 'fines'} ExpenseKind
  * @typedef {{ income: Record<string, number>, expenses: Record<string, number> }} MonthBook
  * @typedef {{ month: MonthBook, months: (MonthBook & { index: number, reputation: number })[], days: { day: number, visitors: number,
  *   happiness: number }[], today: { visitors: number } , carry: number }} Ledger

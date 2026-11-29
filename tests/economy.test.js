@@ -4,6 +4,7 @@
 // a seeded zoo; the pacing simulation's own test is at the end.
 
 import { describe, expect, test } from 'bun:test';
+import { forceWeather, weatherAt } from '../src/core/weather.js';
 import { createAnimal } from '../src/core/animals.js';
 import { doChore } from '../src/core/chores.js';
 import {
@@ -202,6 +203,8 @@ describe('visitors, prices and reputation (PRD §11.2, §11.3)', () => {
   test('visitors = 14 × Appeal^0.5 × (0.5 + reputation/100) × price; the fair fee rises with appeal and reputation', () => {
     const { s } = zoo();
     const appeal = appealOf(s);
+    expect(visitorsPerDay(s)).toBeCloseTo(ECONOMY.visitorK * Math.sqrt(appeal) * (0.5 + s.reputation / 100) * ECONOMY.weatherVisitors[weatherAt(s)], 6);
+    forceWeather(s, 'sun');
     expect(visitorsPerDay(s)).toBeCloseTo(ECONOMY.visitorK * Math.sqrt(appeal) * (0.5 + s.reputation / 100), 6);
     // At reputation 50 the fair fee is economy.md's 4 + 0.15 × √Appeal; reputation moves it ±10%.
     s.reputation = 50;

@@ -150,6 +150,7 @@ export function areasSheet(ctx, m) {
 
 const FACILITY_ICONS = { bin: 'trash', bench: 'home', toilet: 'door', drinks: 'water', coffee: 'food', 'ice-cream': 'snow', hotdog: 'food', playground: 'sparkle', carousel: 'sparkle', souvenir: 'gift', quarters: 'moon', restaurant: 'food', 'show-arena': 'ticket' };
 const DECORATION_ICONS = { flowers: 'leaf', bush: 'leaf', tree: 'tree', planter: 'leaf', hedge: 'leaf', rock: 'compass', 'bird-bath': 'water', fountain: 'water', 'statue-lion': 'trophy', 'statue-elephant': 'trophy' };
+const SEASONAL_ICONS = { pumpkins: 'gift', lantern: 'sparkle', scarecrow: 'leaf', gravestones: 'moon', 'spooky-tree': 'tree', 'bat-arch': 'moon', 'christmas-tree': 'tree', snowman: 'snow', presents: 'gift', 'candy-canes': 'sparkle', 'light-arch': 'sparkle', reindeer: 'sparkle' };
 
 /**
  * The shop's Facilities or Decorations section (PRD §11.5, §11.9): pick one and build mode places it. Decorations
@@ -158,17 +159,24 @@ const DECORATION_ICONS = { flowers: 'leaf', bush: 'leaf', tree: 'tree', planter:
  */
 export function piecesSection(ctx, section, m) {
   const art = (name, tone = '') => `<span class="art ${tone}">${icon(name, { size: 26 })}</span>`;
-  const item = (kind, p, ic, tone = '') => {
+  const item = (kind, p, ic, tone = '', cls = '') => {
     const sub = kind === 'landmark' ? '' : ctx.t(`${kind}.${p.id}.what`);
     const price = p.owned ? `<span class="owned">${icon('check', { size: 14 })}${ctx.t('shop.owned')}</span>` : p.locked ? lockTag(ctx, p.locked) : coins(ctx, p.price);
-    return `<li class="item ${p.locked ? 'locked' : ''} ${p.short ? 'short' : ''}"><button type="button" class="item-btn" data-act="build-piece" data-arg="${p.id}" ${p.locked || p.owned ? 'aria-disabled="true"' : ''}>
+    return `<li class="item ${cls} ${p.locked ? 'locked' : ''} ${p.short ? 'short' : ''}"><button type="button" class="item-btn" data-act="build-piece" data-arg="${p.id}" ${p.locked || p.owned ? 'aria-disabled="true"' : ''}>
       <span class="item-art">${art(ic, tone)}</span><span class="item-text"><b>${ctx.t(`${kind}.${p.id}`)}</b>${sub ? `<small>${sub}</small>` : ''}${p.short ? `<small class="short-of">${ctx.t('build.reason.coins')}</small>` : ''}</span>
       <span class="item-price">${price}</span></button></li>`;
   };
   if (section === 'facilities') {
     return `<p class="hint">${ctx.t('shop.facilities.hint')}</p><ul class="items grid">${m.facilities.map((f) => item('facility', f, FACILITY_ICONS[f.id] ?? 'home')).join('')}</ul>`;
   }
+  // During a real-world holiday its decorations, as the approved M3 shop shows them (PRD §13.5).
+  const seasonal = m.seasonal?.length
+    ? `<h4>${icon('gift', { size: 16 })}${ctx.t('shop.seasonal', { holiday: ctx.t(`holiday.${m.holiday}`) })}</h4>
+    <p class="hint">${ctx.t('shop.seasonal.hint')}</p>
+    <ul class="items grid">${m.seasonal.map((d) => item('decoration', d, SEASONAL_ICONS[d.id] ?? 'gift', 'seasonal', 'seasonal')).join('')}</ul>`
+    : '';
   return `<p class="hint">${ctx.t('shop.decorations.hint')}</p><ul class="items grid">${m.decorations.map((d) => item('decoration', d, DECORATION_ICONS[d.id] ?? 'leaf')).join('')}</ul>
+    ${seasonal}
     <h4>${icon('trophy', { size: 16 })}${ctx.t('shop.landmarks')}</h4>
     <p class="hint">${ctx.t('shop.landmarks.hint')}</p>
     <ul class="items grid">${m.landmarks.map((l) => item('landmark', l, 'trophy', 'gold')).join('')}</ul>`;

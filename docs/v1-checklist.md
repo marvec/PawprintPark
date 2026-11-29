@@ -148,7 +148,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | Needs: food and drink stands, clean toilets, benches and shade, fun and souvenirs | 8 | `visitors.test.js › needs and happiness (PRD §10.2) › each need rises from its floor to 100 as facilities meet it`; `› dirty toilets meet the need less; trees give shade…`; `docs/game/m08/facilities-desktop.jpg`, `shop-facilities-desktop.jpg` |
 | [x] | Unmet needs lower happiness, which feeds reputation | 8 | `visitors.test.js › needs and happiness (PRD §10.2) › unmet needs and litter lower happiness and name the reasons; happiness feeds reputation` |
 | [x] | Hourly incident chance per enclosure, growing with visitors and dropping with guard coverage | 8 | `visitors.test.js › incidents and guards (PRD §10.3)` (the odds, a season's count with and without guards, the animal keeps the cause); `docs/game/m08/incident-desktop.jpg` |
-| [ ] | Incidents notify the player, and the animal's details show the cause | 9 | |
+| [x] | Incidents notify the player, and the animal's details show the cause | 9 | A toast and an alert (M8: `game.js` `onEvents`, `alertsOf`); `gameUi.test.js › events (milestone 9) › a visitor incident shows in the alerts and in the animal’s details with its cause`; `events.test.js › visitor incidents (PRD §10.3, §13.1) › each one counts toward the year’s safety…`; `docs/game/m08/incident-desktop.jpg`; `__pawprint.incident(id, kind)` |
 
 ## §11 Economy
 
@@ -156,7 +156,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 |---|---|---|---|
 | [x] | All economy numbers in one file, with simulation tests | 6 | `src/data/economy.js`; `economy.test.js › one economy file (economy.md) › …` (both); `economy.test.js › the pacing simulation on the real core › bun run sim plays the real core…`; `bun run sim` (economy.md §7) |
 | [x] | ZooCoins with their symbol; income and spending categories from §11.1 | 6 | `economy.test.js › the books › income and expenses go into categories…`; `docs/game/m06/stats-money-desktop.jpg` |
-| [x] | Stars from level-ups, goals, first births, awards, inspections and the happy-zoo day bonus | 6 | `economy.test.js › XP and levels › XP fills levels…`, `› the keeper’s chores… (first birth)`; `economy.test.js › goals… › always 3 active goals…`, `› yearly awards…`; `economy.test.js › the clock’s work… › the happy-zoo star…`. Inspections come in M9 |
+| [x] | Stars from level-ups, goals, first births, awards, inspections and the happy-zoo day bonus | 6 | `economy.test.js › XP and levels › XP fills levels…`, `› the keeper’s chores… (first birth)`; `economy.test.js › goals… › always 3 active goals…`, `› yearly awards…`; `economy.test.js › the clock’s work… › the happy-zoo star…`; inspections (M9): `events.test.js › the welfare inspector (PRD §13.3) › a good grade gives stars, reputation and XP…` |
 | [x] | Stars exchange for coins at a fixed rate; never the other way | 6 | `economy.test.js › loans, the exchange and a broke zoo › stars exchange for 100 Z each; coins never buy stars`; `docs/game/m06/stars-desktop.jpg` |
 | [x] | 5-step price sliders with a live visitor prediction, by touch and arrow keys | 6 | `gameUi.test.js › economy and progression screens (milestone 6) › the price slider is a 0–4 range…`; `economy.test.js › visitors, prices and reputation › the 5-step slider predicts…`; `docs/game/m06/prices-desktop.jpg`. Stand prices come with the stands (M8) |
 | [x] | A price slider per stand type | 8b | `visitors.test.js › a price per stand type and attraction tickets (PRD §11.2, milestone 8b) › each stand type has its own step…`, `› a save with one stands step gives every type that step…`, `› each slider predicts…`; `gameUi.test.js › … › the statistics page shows each role’s workload…` (a slider per stand type built); `docs/game/m08b/prices-stands-*.jpg`; `__pawprint.price('stands', step, kind)` |
@@ -178,7 +178,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 
 | ✓ | Requirement | M | Proof |
 |---|---|---|---|
-| [x] | Keeper chores earn small XP; staff work doesn't; births, new species, goals, awards and inspections earn more | 6 | `economy.test.js › XP and levels › the keeper’s chores earn small XP; births, new species and goals earn more`; `economy.test.js › goals… › yearly awards…`. Staff (M8) use `doChore` without `gainXp`; inspections in M9 |
+| [x] | Keeper chores earn small XP; staff work doesn't; births, new species, goals, awards and inspections earn more | 6 | `economy.test.js › XP and levels › the keeper’s chores earn small XP; births, new species and goals earn more`; `economy.test.js › goals… › yearly awards…`. Staff (M8) use `doChore` without `gainXp`; inspections (M9): `events.test.js › the welfare inspector (PRD §13.3) › a good grade gives stars, reputation and XP…` |
 | [x] | Levels unlock species tiers, equipment, facilities, biomes and staff upgrades | 6 | `economy.test.js › XP and levels › levels unlock species tiers, biomes and equipment…`; facility levels are in `economy.js` (`FACILITIES_OPEN` from M8); staff upgrades come with staff (M8) |
 | [x] | Level-up celebration: confetti, fanfare, unlock card; a new biome gets a ribbon-cutting | 6 | `docs/game/m06/levelup-desktop.jpg`, `ribbon-desktop.jpg`; `__pawprint.levelUp(level)`. The fanfare comes with the audio (M11) |
 | [x] | A level cap once everything is unlocked; endless play after | 6 | `economy.test.js › XP and levels › a level cap at 50; XP still counts after it (endless play)` |
@@ -190,13 +190,13 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 
 | ✓ | Requirement | M | Proof |
 |---|---|---|---|
-| [ ] | Escapes through broken fences: visitors panic and leave, reputation drops | 9 | |
-| [ ] | Catching: walk up and hold the action button; dangerous species need a guard or vet with a tranquilliser | 9 | |
-| [ ] | The yearly welfare inspector grades welfare, cleanliness and safety; stars and reputation or a fine | 9 | |
-| [ ] | Seasons change temperature; weather (sun, rain, snow, heat wave) changes visitor numbers | 9 | |
-| [ ] | Animals outside their comfort range lose happiness and can get heatstroke or frostbite unless sheltered | 9 | |
-| [ ] | Real-world holidays from the device date: at least Halloween and Christmas | 9 | |
-| [ ] | Limited holiday decorations stay for good; visitors wear themed outfits | 9 | |
+| [x] | Escapes through broken fences: visitors panic and leave, reputation drops | 9 | `events.test.js › escapes (PRD §13.2) › only a broken fence lets animals out…`, `› one animal at a time: it waits on the path in front, reputation drops and visitors leave`, `› an animal on the loose eats and drinks nothing…`, `› a zoo left alone with broken fences has escapes…`, `› an animal on the loose is saved and loaded…`; `docs/game/m09/escape-desktop.jpg`, `escape-panel-desktop.jpg` (and phone); `__pawprint.escape(id)` |
+| [x] | Catching: walk up and hold the action button; dangerous species need a guard or vet with a tranquilliser | 9 | `events.test.js › escapes (PRD §13.2) › the keeper catches it by walking up and holding the action button…`, `› guards on shift catch any animal in their zone; staff vets catch with a tranquilliser`, `› the vet called out with a tranquilliser…`; `gameUi.test.js › events (milestone 9) › an animal on the loose: its details say so…`; `docs/game/m09/catch-desktop.jpg`, `caught-desktop.jpg`, `escape-lion-desktop.jpg` (and phone); `__pawprint.catch(id, { by, ring })`, `.tranquillise(id)` |
+| [x] | The yearly welfare inspector grades welfare, cleanliness and safety; stars and reputation or a fine | 9 | `events.test.js › the welfare inspector (PRD §13.3) › comes once a year…`, `› a year of play brings exactly one visit…`, `› grades welfare, cleanliness and safety…`, `› a good grade gives stars, reputation and XP; a bad one a fine…`, `› the dev helper brings the inspector now…`; `gameUi.test.js › events (milestone 9) › the inspector’s report…`; `docs/game/m09/inspector-desktop.jpg`, `inspection-desktop.jpg`, `inspection-fine-desktop.jpg` (and phone); `__pawprint.inspector({ now })` |
+| [x] | Seasons change temperature; weather (sun, rain, snow, heat wave) changes visitor numbers | 9 | `events.test.js › seasons and weather (PRD §13.4) › the weather is one kind a day from the seed…`, `› seasons drive it…`, `› the weather shifts the temperature…`, `› the weather changes how many visitors come…`; `care.test.js › … › the outdoor temperature follows the months and the hour`; `docs/game/m09/snow-desktop.jpg`, `heat-desktop.jpg` (and phone); economy.md §2.7; `__pawprint.weather(id)` |
+| [x] | Animals outside their comfort range lose happiness and can get heatstroke or frostbite unless sheltered | 9 | `events.test.js › seasons and weather (PRD §13.4) › animals feel it: a heat wave is too hot…; rain chills them without a shelter`, `› heatstroke and frostbite come from extremes, and the right equipment prevents them`; `care.test.js › needs and soft scoring… › temperature: outside the comfort range scores low…` |
+| [x] | Real-world holidays from the device date: at least Halloween and Christmas | 9 | `events.test.js › real-world holidays (PRD §13.5) › Halloween and Christmas follow the device’s date…`; `game.js` (`holidayOfDate(new Date())`, `holiday=` in the URL); `docs/game/m09/halloween-desktop.jpg`, `christmas-desktop.jpg` (and phone); `__pawprint.holiday(id)` |
+| [x] | Limited holiday decorations stay for good; visitors wear themed outfits | 9 | `events.test.js › real-world holidays (PRD §13.5) › holiday decorations are sold only during their holiday, and stay in the zoo for good`; `gameUi.test.js › events (milestone 9) › the HUD shows the day’s weather…; the shop sells holiday decorations only during the holiday`; the approved M7 outfits (`visitorLook(seed, { holiday })`) in the game (`zoo-people.js` `setHoliday`); `docs/game/m09/shop-halloween-desktop.jpg`, `halloween-desktop.jpg`, `christmas-desktop.jpg` (and phone) |
 
 ## §14 Zoopedia and photo mode
 
@@ -482,6 +482,7 @@ The milestone 5 decisions below were approved on 2026-11-17.
 - **Temperature** (M5): the outdoor temperature follows monthly means (1 °C in January to 24 °C in July) with a daily
   swing of ±4 °C; the HUD shows it. Polar enclosures feel 8 °C colder, coast 2 °C; the Reptile House is 28 °C.
   Heaters warm by 12 °C, coolers cool by 10, shelters 4 either way, pools cool by 3. Weather adds to it in M9.
+  *Done in M9:* the day's weather shifts it (Decisions, M9).
 - **The enclosure panel** (M5): there was no enclosure panel in the mockup. It is a side sheet built from the
   approved parts (stat bars, chips, the place list): animals, care, the feeder, equipment and the habitat level, with
   Go there, Add equipment and Upgrade. It opens from an animal's panel, the "Details" button (I) in the overview, and
@@ -556,7 +557,8 @@ The milestone 6 decisions below were approved on 2026-11-17.
   topped up every day still went rotten two days after the first fill). Both changed what M5 approved.
 - **Visitors before M8** (M6): the whole crowd is a count: economy.md's visitors a day, a tenth arriving each open
   hour and paying the fee at the gate. Visitor happiness is 60 plus the price step until visitors get needs (M8);
-  the last inspection counts as 50 until inspections (M9); every day is sunny until weather (M9).
+  the last inspection counts as 50 until inspections (M9); every day is sunny until weather (M9). *Done in M9:* the
+  inspector's score and the day's weather (Decisions, M9).
 - **The fair price** (M6, PRD §11.2): economy.md's 4 + 0.15 × √Appeal, times a small reputation factor (0.9 at
   reputation 0, 1.1 at 100, exactly economy.md's fee at 50), so the fee rises with reputation as the PRD says. Appeal
   carries rare animals and happiness, so neglect lowers it. Fees are whole coins.
@@ -743,7 +745,8 @@ The milestone 8 decisions below were approved on 2026-11-28.
   jungle gate landmark is the themed gate. A style picker for the gate itself would be a new visual with no mockup.
 - **The entrance** (M8): the conservation wall and the trophy shelf stand west of the gate's avenue, facing it, in
   every new zoo; they can't move or be sold. Older zoos get them when they load, where the ground is still free.
-- **Holiday decorations** stay in the mockup until M9 brings the holidays.
+- **Holiday decorations** stay in the mockup until M9 brings the holidays. *Done in M9:* in the shop during their
+  holiday (Decorations, M9).
 - **Tuning** (M8, the M6 Problem "Pacing gaps"): goal XP 100 + 20 × level (was 60 + 10 × level), the visitor
   constant 14 (was 12), the happy-zoo star on every second happy day (was every one). economy.md §7 has the run and
   §8 the variants tried.
@@ -778,6 +781,55 @@ The milestone 8b decisions below were approved on 2026-11-29.
 - **The simulation** (M8b): the greedy profile sets every stand type and ride to its price step too. Tickets bring
   level 50 forward from 82 to 74 hours; nothing was tuned (economy.md §7, §8).
 
+### Milestone 9: events
+
+- **Weather** (M9, PRD §13.4): one kind a day from the zoo's seed: sun, rain, snow (only in months with a mean of 4 °C
+  or less) or a heat wave (in 3-day spells in early summer to late summer); the odds by month are in economy.md §2.7.
+  It shifts the outdoor temperature (rain −2 °C, snow −3, heat wave +8) and the visitors (economy.md §2.2's factors).
+  Animals without a shelter feel rain and snow 3 °C colder; heaters, coolers, shelters and pools work as in M5, so a
+  heat wave or snow is what brings heatstroke and frostbite. The seasons are M1's monthly temperatures. The day's
+  weather fills the sky, the ground and the falling rain or snow with the approved M2 looks, all day, with no
+  change-over; the HUD shows its icon (the moon on a clear night) and the temperature; a rainy, snowy or hot day
+  starts with a toast.
+- **Escapes** (M9, PRD §13.2): an enclosure with a broken fence lets one animal out at a time, with a chance of 6% an
+  hour; never from the Reptile House, and not while the tutorial runs. The animal waits on the path in front of its
+  enclosure, pacing within a couple of tiles; it doesn't roam the zoo. Reputation drops 3 (6 for a dangerous animal,
+  fading over a year), a quarter of the visitors in the zoo leave at once (half), and those still there are 12 (25)
+  points less happy while it's out. In the world, visitors within about 9 m are gone and those within 18 m hurry
+  away from it. The animal eats and drinks nothing and its happiness heads 25 lower; it can't be sold, moved or sent
+  to a partner zoo until it's back.
+- **Catching** (M9): the keeper walks up (within 2.4 tiles, outside the enclosures) and holds the action button for
+  2 seconds (8 XP); letting go stops the ring (E or Space held on a keyboard, the action button pressed and held on
+  touch). Dangerous animals (lion, Bengal tiger, Asian elephant, polar bear, Komodo dragon: the `dangerous` contact)
+  can't be caught by hand: a guard on shift catches any animal from their zone within the hour, a staff vet too, and
+  the animal's details offer the vet with a tranquilliser (1.5 × the call-out fee, arriving 4 hours later). We read
+  "the vet with a tranquilliser" as either a staff vet or the vet called out. A caught animal goes home; with the
+  fence still broken it can get out again.
+- **The welfare inspector** (M9, PRD §13.3): once a year on a day and hour from the seed (not in a new zoo's first 7
+  days, not in a year the tutorial is still running at their visit), for 4 hours. They walk the zoo from enclosure to
+  enclosure in the approved M7 inspector's suit, and a toast says they're there (they don't warn ahead). The grades,
+  letters, rewards and fines are economy.md §6.1; the score is the reputation's "Last inspection". The report is a
+  card built from the approved level-up card and stat bars: the letter in the burst (gold A, green B, grey C, red D
+  and F), the three grades, what cost safety points, and the stars, reputation and XP or the fine. Fines are their own
+  expense, "Fines".
+- **Holidays** (M9, PRD §13.5): Halloween from 15 October to 2 November and Christmas from 1 December to 6 January,
+  by the device's local date (`holiday=` in the URL tries one out). Easter and other holidays are PRD §20's "More
+  holidays", after v1. The six decorations of each from the approved M7 mockup cost 120–900 Z with no upkeep, at
+  every level; they count as decorations for the visitors' happiness. During the holiday the shop's Decorations
+  section shows them between the decorations and the landmarks, as the approved M3 shop does; afterwards they aren't
+  sold, and the ones built stay, and move and sell like decorations. Visitors wear the approved M7 outfits during the
+  holiday. A toast says the holiday is here, once each year.
+- **Incidents** (M9, PRD §13.1): M8 already raised the notice (a toast and an alert) and showed the cause in the
+  animal's details; M9 counts each one toward the inspector's safety grade.
+- **Saves** (M9): version 6. Animals carry `escape` (where they are and since when), vet calls a `kind`
+  (`tranquilliser`), the progress the inspector's visits (`inspections`, the last 10) and the year's `escapes` and
+  `incidents`; `flags.holidaySeen` remembers the toast. The dev helpers' forced weather and inspector visit are flags
+  too. Older saves load with every animal at home.
+- **The simulation** (M9): the scripted keeper catches animals on the loose with the chores and calls the vet with a
+  tranquilliser for dangerous ones. With the weather, level 50 comes at 83 hours (74) and the first tier 3 species
+  at 4.9 hours (3.5); the inspector gave A and B, never a fine; no animal escaped, since fences are repaired before
+  they break. Nothing was tuned (economy.md §7, §8).
+
 ## Problems
 
 - **Trees are never culled** (M2): each tree part is one instanced mesh over the whole map, so every tree is
@@ -795,6 +847,8 @@ The milestone 8b decisions below were approved on 2026-11-29.
 - **Escapes through broken fences** (M5): fences break now, but escapes are PRD §13.2. Proposed: M9 (events) lets
   animals out through a broken fence. *Planned 2026-11-21:* milestone 9's prompt builds escapes and resolves this
   entry.
+  *Resolved in milestone 9:* a broken fence lets animals out (`src/core/escapes.js`); the keeper, guards and the vet
+  catch them (Decisions to review, M9).
 - **Trophies at the entrance** (M6, PRD §12.4): awards are won and their trophies listed in the goals sheet's Awards
   tab, but a 3D trophy at the entrance is a new visual without an approved mockup. Proposed change: add trophies (and
   a trophy shelf by the gate) to the M7 people and buildings mockup next to the conservation wall, and place them in M8.

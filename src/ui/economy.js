@@ -189,6 +189,7 @@ export function statsScreen(ctx, m, tab = 'money') {
     <h4>${ctx.t('stats.visitorsPerDay')}</h4>${vis.length > 1 ? lineChart(ctx, [vis], { labels: days.map((d, i) => (d.today ? ctx.t('stats.today') : ctx.t('stats.dayN', { n: i + 1 }))), names: [ctx.t('stats.visitors')] }) : `<p class="hint">${ctx.t('stats.nothingYet')}</p>`}
     <h4>${ctx.t('stats.visitorNeeds')}</h4>${hBars(Object.entries(v.needs).map(([id, value]) => ({ label: ctx.t(`visitorNeed.${id}`), value, text: ctx.t('ui.percent', { value }), tone: value < 50 ? 'bad' : value < 70 ? 'low' : 'good', note: value < 70 ? ctx.t(`visitorNeed.${id}.fix`) : '' })))}
     ${v.litter >= 3 ? `<div class="callout warn">${icon('trash')}<span>${ctx.t('stats.litter', { points: v.litter })}</span></div>` : ''}
+    ${v.fear ? `<div class="callout bad">${warningIcon('escape', 'critical', { size: 22 })}<span>${ctx.t('stats.escape', { points: v.fear })}</span></div>` : ''}
     ${v.landmarks || v.decorations ? `<div class="callout good">${icon('trophy')}<span>${ctx.t('stats.sights', { points: v.landmarks + v.decorations })}</span></div>` : ''}
     <p class="hint">${icon('info', { size: 14 })}${ctx.t('stats.visitorsHint')}</p>`;
   } else if (t === 'reputation') {
@@ -365,6 +366,41 @@ export function levelUpDialog(ctx, lu) {
     <p class="reward">${ctx.t('levelup.reward')} ${stars(ctx, lu.stars)}</p>
     ${lu.unlocks.length ? `<h4>${ctx.t('levelup.unlocked')}</h4><ul class="unlocks">${lu.unlocks.map(unlock).join('')}</ul>` : `<p class="hint">${ctx.t(lu.level >= ECONOMY.levelCap ? 'levelup.cap' : 'levelup.nothing')}</p>`}
     <div class="dialog-actions">${btn(ctx.t('levelup.continue'), { cls: 'primary', act: ribbon ? 'ribbon' : 'levelup-ok', key: 'enter' })}</div>
+  </section>`;
+}
+
+/**
+ * The welfare inspector's report (PRD §13.3), built from the approved level-up card and stat bars: the letter, the
+ * three grades, what cost safety points, and the stars, reputation and XP or the fine.
+ * @param {{ grade: string, score: number, welfare: number, cleanliness: number, safety: number, safetyNotes: { id: string, count: number }[],
+ *   stars: number, rep: number, xp: number, fine: number }} r
+ */
+export function inspectionDialog(ctx, r) {
+  const good = r.stars > 0 || r.rep > 0;
+  const bad = r.fine > 0;
+  const notes = r.safetyNotes.length
+    ? `<h4>${ctx.t('inspection.notes')}</h4><ul class="inspection-notes">${r.safetyNotes.map((n) => `<li>${warningIcon(n.id === 'out' || n.id === 'escapes' ? 'escape' : n.id === 'incidents' || n.id === 'guards' ? 'info' : 'fence', 'warn', { size: 20 })}<span>${ctx.t(`inspection.note.${n.id}`, { count: n.count })}</span></li>`).join('')}</ul>`
+    : '';
+  const rep = r.rep ? `<span class="gain ${r.rep < 0 ? 'loss' : ''}">${pawIcon(18)}${ctx.t('inspection.rep', { sign: r.rep > 0 ? '+' : '−', rep: Math.abs(r.rep) })}</span>` : '';
+  const xp = r.xp ? `<span class="gain">${ctx.t('inspection.xp', { xp: num(ctx, r.xp) })}</span>` : '';
+  const outcome = bad
+    ? `<div class="callout bad">${icon('tag', { size: 20 })}<span>${ctx.t('inspection.fine', { coins: num(ctx, r.fine) })}</span></div><p class="reward">${rep}</p>`
+    : good
+      ? `<p class="hint">${ctx.t('inspection.reward')}</p><p class="reward">${stars(ctx, r.stars)}${rep}${xp}</p>`
+      : `<p class="hint">${ctx.t('inspection.pass')}</p>${xp ? `<p class="reward">${xp}</p>` : ''}`;
+  return `${good ? `<div class="confetti" aria-hidden="true">${confetti()}</div>` : ''}<div class="modal-back light"></div>
+  <section class="dialog levelup inspection grade-${r.grade.toLowerCase()}" role="dialog" aria-label="${ctx.t('inspection.title')}">
+    <div class="burst"><span>${r.grade}</span></div>
+    <h2>${ctx.t('inspection.title')}</h2>
+    <p class="hint">${ctx.t('inspection.lead')} ${ctx.t('inspection.score', { score: r.score })}</p>
+    <div class="stat-bars">
+      ${statBar(ctx, ctx.t('inspection.welfare'), r.welfare, icon('heart', { size: 16 }))}
+      ${statBar(ctx, ctx.t('inspection.cleanliness'), r.cleanliness, icon('sparkle', { size: 16 }))}
+      ${statBar(ctx, ctx.t('inspection.safety'), r.safety, icon('shield', { size: 16 }))}
+    </div>
+    ${notes}
+    ${outcome}
+    <div class="dialog-actions">${btn(ctx.t('inspection.ok'), { cls: 'primary', act: 'inspection-ok', key: 'enter' })}</div>
   </section>`;
 }
 

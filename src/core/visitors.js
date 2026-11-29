@@ -3,6 +3,7 @@
 // enclosures that guards prevent. Only the scene draws a capped sample of them; the core never tracks individuals.
 
 import { ECONOMY } from '../data/economy.js';
+import { NEEDS } from '../data/animals.js';
 import { lifeStage, tierOf } from './animals.js';
 import { enclosuresOf } from './care.js';
 import { fallIll } from './illness.js';
@@ -10,6 +11,7 @@ import { earn, spend } from './ledger.js';
 import { residentsOf } from './needs.js';
 import { createRng, hashString } from './rng.js';
 import { guardCoverage, litterPerDay } from './staff.js';
+import { progressOf } from './progression.js';
 import { HOURS, HOURS_PER_DAY, MINUTES_PER_HOUR } from './time.js';
 
 const clamp = (v, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, v));
@@ -151,17 +153,27 @@ export const litterPenalty = (state, visitors = crowdOf(state).dayVisitors) =>
 export function sightsBonus(state) {
   const n = countKinds(state);
   const landmarks = ECONOMY.landmarks.filter((l) => n[l.id]).length;
-  const decorations = Object.keys(ECONOMY.decorations).reduce((s, k) => s + (n[k] ?? 0), 0);
+  const decorations = [...Object.keys(ECONOMY.decorations), ...Object.keys(ECONOMY.seasonal)].reduce((s, k) => s + (n[k] ?? 0), 0);
   return {
     landmarks: Math.min(ECONOMY.landmarkCap, landmarks * ECONOMY.landmarkHappiness),
     decorations: Math.min(ECONOMY.decorationCap, decorations * ECONOMY.decorationHappiness),
   };
 }
 
+/** How much an animal on the loose frightens the crowd (PRD §13.2): the worst escape now, 0 when none is out. */
+export function escapeFear(state) {
+  let fear = 0;
+  for (const a of state.animals) {
+    if (!a.escape) continue;
+    fear = Math.max(fear, ECONOMY.escapeMood[NEEDS[a.species]?.contact === 'dangerous' ? 'dangerous' : 'ordinary']);
+  }
+  return fear;
+}
+
 /**
  * Visitor happiness (PRD §10.2) and what makes it: the needs, the prices (the entrance fee and each stand type's),
- * litter,
- * landmarks and decorations. Its reasons are the needs below 70, worst first, and litter.
+ * litter, an animal on the loose, landmarks and decorations. Its reasons are the needs below 70, worst first, litter
+ * and an escape.
  * @returns {{ happiness: number, needs: Record<string, number>, price: number, litter: number, landmarks: number,
  *   decorations: number, reasons: { id: string, value: number }[] }}
  */
@@ -172,11 +184,13 @@ export function visitorMood(state, visitors = crowdOf(state).dayVisitors) {
   const price = ECONOMY.priceSteps[state.prices?.entrance ?? ECONOMY.fairStep].happiness + standsHappiness(state);
   const litter = litterPenalty(state, visitors);
   const sights = sightsBonus(state);
-  const happiness = Math.round(clamp(h + price - litter + sights.landmarks + sights.decorations));
+  const fear = escapeFear(state);
+  const happiness = Math.round(clamp(h + price - litter - fear + sights.landmarks + sights.decorations));
   const reasons = VISITOR_NEEDS.filter((k) => needs[k] < 70).map((id) => ({ id, value: needs[id] }));
   if (litter >= 3) reasons.push({ id: 'litter', value: Math.round(100 - litter * 3) });
+  if (fear) reasons.push({ id: 'escape', value: Math.round(100 - fear * 3) });
   reasons.sort((a, b) => a.value - b.value);
-  return { happiness, needs, price, litter: Math.round(litter), ...sights, reasons };
+  return { happiness, needs, price, litter: Math.round(litter), fear, ...sights, reasons };
 }
 
 /**
@@ -302,7 +316,7 @@ export function incidentsHour(state, hour, minute) {
   const covered = guardCoverage(state, hour % HOURS_PER_DAY);
   const events = [];
   for (const p of enclosuresOf(state)) {
-    const residents = residentsOf(state, p.id);
+    const residents = residentsOf(state, p.id).filter((a) => !a.escape);
     if (!residents.length) continue;
     const rng = createRng(hashString(`${state.seed}:incident:${p.id}:${hour}`));
     if (rng.next() >= incidentChance(c.inPark, covered.has(p.id))) continue;
@@ -317,6 +331,8 @@ export function incidentsHour(state, hour, minute) {
     } else if (kind === 'litter') p.care.cleanliness = clamp(p.care.cleanliness - 15);
     else a.stats.happiness = clamp(a.stats.happiness - 15);
     a.incident = { kind, minute };
+    const y = progressOf(state).year;
+    if (y) y.incidents = (y.incidents ?? 0) + 1;
     events.push({ type: 'incident', kind, enclosure: p.id, animal: a.id });
   }
   return events;

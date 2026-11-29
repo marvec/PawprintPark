@@ -14,6 +14,7 @@ import { CARE, NEEDS } from '../data/animals.js';
 import { plotCoords } from '../core/plots.js';
 import { createStrings } from '../core/strings.js';
 import { hourOf } from '../core/time.js';
+import { weatherAt } from '../core/weather.js';
 import { FOOTPRINTS, PLOT_SIZE } from '../data/world.js';
 import { QUALITY } from '../data/quality.js';
 import { animate, buildAnimal, createAnimalMaterial } from '../scene/animals/index.js';
@@ -82,8 +83,8 @@ const browserWall = (projects) => (typeof document === 'undefined' ? null : pain
 /** The emotion icons' atlas (a canvas, so only in a browser). */
 const browserAtlas = () => (typeof document === 'undefined' ? null : paintEmotionAtlas());
 
-/** Whether a placement kind is a piece the shop sells (a facility, decoration or landmark). */
-const isShopPiece = (kind) => ['facility', 'decoration', 'landmark'].includes(FOOTPRINTS[kind]?.group) && kind !== 'storehouse';
+/** Whether a placement kind is a piece the shop sells (a facility, decoration, holiday decoration or landmark). */
+const isShopPiece = (kind) => ['facility', 'decoration', 'seasonal', 'landmark'].includes(FOOTPRINTS[kind]?.group) && kind !== 'storehouse';
 
 const GHOST_OK = 0x4cc76a;
 const GHOST_BAD = 0xe2513c;
@@ -131,7 +132,9 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
   let atlas = paintAtlas();
   let pieces = createZooPieces({ map, materials, detail: tier.detail, wall });
   scene.add(pieces.group);
-  let people = createZooPeople({ map, materials, detail: tier.detail, cap: tier.visitorCap, shadows: tier.shadows, atlas });
+  /** Today's real-world holiday (PRD §13.5): the visitors' outfits. */
+  let holiday = null;
+  let people = createZooPeople({ map, materials, detail: tier.detail, cap: tier.visitorCap, shadows: tier.shadows, atlas, holiday });
   scene.add(people.group);
   /** The awards and projects the shelf and the wall were last built for. */
   let builtProgress = '';
@@ -145,6 +148,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
   let builtPlots = -1;
   let builtName = '';
   let lastHour = -1;
+  let lastWeather = '';
   let walkT = 0;
 
   const overlay = new THREE.Group();
@@ -300,6 +304,12 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     return { x: f.cx * TILE, z: f.cz * TILE };
   }
 
+  /** A spot (metres) a little way from where an animal on the loose stands, a new one each slot. */
+  function loosePoint(a, slot) {
+    const h = hashString(`${a.id}:loose:${slot}`);
+    return { x: (a.escape.x + ((h % 100) / 100 - 0.5) * 2.4) * TILE, z: (a.escape.z + (((h >>> 8) % 100) / 100 - 0.5) * 2.4) * TILE };
+  }
+
   /**
    * The map position (metres) of a piece of equipment, beside it rather than on it, a little apart per animal. In a
    * joined enclosure each animal goes to one of the parts' feeders (or water points, or toys).
@@ -321,17 +331,26 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       const live = state.animals.find((b) => b.id === a.id);
       const p = live && state.placements.find((q) => q.id === live.enclosure);
       if (!live || !p) continue;
+      // On the loose (PRD §13.2): it jumps out onto the path in front of its enclosure and paces about there; caught,
+      // it's back inside.
+      const loose = live.escape;
+      if (loose && !a.out) {
+        Object.assign(a, { out: true, fixed: null, x: loose.x * TILE, z: loose.z * TILE, tx: loose.x * TILE, tz: loose.z * TILE, slot: -1 });
+      } else if (!loose && a.out) {
+        const sp = spawnSpot(live, null);
+        Object.assign(a, sp, { out: false, tx: sp.x, tz: sp.z, slot: -1 });
+      }
       const slot = Math.floor(minute / 15);
       const kit = kitOf(state, p);
       if (slot !== a.slot || a.careSeen !== session.careRev) {
         a.careSeen = session.careRev;
         a.slot = slot;
-        a.act = activityOf(live, minute, { hasToy: kit.includes('toy') });
+        a.act = loose ? { pose: 'idle', at: 'wander' } : activityOf(live, minute, { hasToy: kit.includes('toy') });
         let to = null;
         if (a.act.at === 'feeder') to = besideEquipment(p, 'feeder', a.id);
         else if (a.act.at === 'water') to = besideEquipment(p, 'water', a.id);
         else if (a.act.at === 'toy') to = besideEquipment(p, 'toy', a.id);
-        else if (a.act.at === 'wander') to = wanderPoint(p, `${live.seed}:${slot}`);
+        else if (a.act.at === 'wander') to = loose ? loosePoint(live, slot) : wanderPoint(p, `${live.seed}:${slot}`);
         if (to && !a.fixed) {
           a.tx = to.x;
           a.tz = to.z;
@@ -599,9 +618,12 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       animateKeeper(keeper.rig, 'sit', t);
     } else animateKeeper(keeper.rig, f.walking ? 'walk' : 'idle', f.walking ? walkT : t);
     // The light follows the clock.
+    // The light follows the clock, and the sky, the rain or snow and the ground the day's weather (PRD §13.4).
     const hour = hourOf(state.clock.minute);
-    if (Math.abs(hour - lastHour) > 0.01) {
-      const s = atmosphere.set({ hour, weather: 'sun' });
+    const weather = weatherAt(state);
+    if (Math.abs(hour - lastHour) > 0.01 || weather !== lastWeather) {
+      lastWeather = weather;
+      const s = atmosphere.set({ hour, weather });
       world.lamps.setLevel(s.lamps);
       scene.environmentIntensity = s.env;
       lastHour = hour;
@@ -613,7 +635,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     // No animal models in the overview (PRD §17.1), and none outside the view (skinned meshes skip three's culling).
     frustum.setFromProjectionMatrix(projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     stepAnimals(t, Math.min(f.dt, 0.1), rig.dist < 260);
-    people.update(state, session.grid, reduced ? t * 0.5 : t, Math.min(f.dt, 0.1));
+    people.update(state, session.grid, reduced ? t * 0.5 : t, Math.min(f.dt, 0.1), { inspector: session.inspector() });
   }
 
   /** The animal under a screen ray (the closest one whose body the ray passes near), or null. */
@@ -708,7 +730,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     atlas = paintAtlas();
     pieces = createZooPieces({ map, materials, detail: tier.detail, wall });
     scene.add(pieces.group);
-    people = createZooPeople({ map, materials, detail: tier.detail, cap: tier.visitorCap, shadows: tier.shadows, atlas });
+    people = createZooPeople({ map, materials, detail: tier.detail, cap: tier.visitorCap, shadows: tier.shadows, atlas, holiday });
     scene.add(people.group);
   }
 
@@ -751,6 +773,15 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     setPlots,
     setAreas,
     anchorAt,
+    /** Today's real-world holiday: the visitors put on its outfits (PRD §13.5). */
+    setHoliday(h) {
+      if (h === holiday) return;
+      holiday = h;
+      people.setHoliday(h);
+    },
+    get holiday() {
+      return holiday;
+    },
     /** Rebuilds everything for another quality tier. */
     setQuality(q) {
       disposeAll();

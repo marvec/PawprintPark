@@ -11,15 +11,16 @@ import { newId } from './state.js';
 import { earn, spend } from './ledger.js';
 import { leaveZones } from './areas.js';
 import { biomeLevel, isUnlocked, pieceLevel } from './progression.js';
+import { holidayOfPiece } from './holidays.js';
 
 /**
- * A shop item that goes on the grid: an enclosure, or a piece (a facility, a decoration or a landmark, by its id;
- * the placement's kind is that id).
+ * A shop item that goes on the grid: an enclosure, or a piece (a facility, a decoration, a holiday decoration or a
+ * landmark, by its id; the placement's kind is that id).
  * @typedef {{ kind: 'enclosure', size: keyof typeof ENCLOSURE_SIZES, biome: string } | { kind: 'piece', id: string }} BuildItem
  * @typedef {{ x: number, z: number, rot: 0 | 1 | 2 | 3 }} Spot
  * @typedef {{ stars: number, coins: number }} Cost
  * @typedef {'off-map' | 'locked' | 'water' | 'steep' | 'overlap' | 'path' | 'no-path' | 'stars' | 'coins' | 'fixed'
- *   | 'occupied' | 'cut-off' | 'unknown' | 'not-buyable' | 'joined' | 'level' | 'owned'} Refusal
+ *   | 'occupied' | 'cut-off' | 'unknown' | 'not-buyable' | 'joined' | 'level' | 'owned' | 'holiday'} Refusal
  */
 
 export const V1_BIOMES = BIOMES.filter((b) => b.v1).map((b) => b.id);
@@ -35,8 +36,11 @@ export function enclosureCost(state, size) {
   };
 }
 
-/** Pieces the shop sells: facilities (not a second storehouse), decorations and landmarks. */
-export const PIECE_GROUPS = ['facility', 'decoration', 'landmark'];
+/**
+ * Pieces the shop sells: facilities (not a second storehouse), decorations, holiday decorations (only during their
+ * holiday) and landmarks.
+ */
+export const PIECE_GROUPS = ['facility', 'decoration', 'seasonal', 'landmark'];
 export const isPiece = (id) => PIECE_GROUPS.includes(FOOTPRINTS[id]?.group) && id !== 'storehouse';
 
 /** A piece's price in coins (pieces cost no stars). */
@@ -44,6 +48,7 @@ export function piecePrice(id) {
   const g = FOOTPRINTS[id]?.group;
   if (g === 'facility') return ECONOMY.facilities[id]?.price ?? 0;
   if (g === 'decoration') return ECONOMY.decorations[id]?.price ?? 0;
+  if (g === 'seasonal') return ECONOMY.seasonal[id]?.price ?? 0;
   if (g === 'landmark') return ECONOMY.landmarks.find((l) => l.id === id)?.price ?? 0;
   return 0;
 }
@@ -77,16 +82,19 @@ export const candidateFor = (item, spot, id = -1) =>
     : { id, kind: item.kind, size: item.size, biome: item.biome, x: spot.x, z: spot.z, rot: spot.rot };
 
 /**
- * Whether a shop item fits at a spot, and what it would cost. The ghost uses this as it moves.
+ * Whether a shop item fits at a spot, and what it would cost. The ghost uses this as it moves. `holiday` is today's
+ * real-world holiday (the page knows the date): holiday decorations are sold only during theirs.
  * @returns {{ ok: true, route: number[], cost: Cost } | { ok: false, reason: Refusal, cost: Cost }}
  */
-export function checkPlace(state, map, item, spot, network = buildPathNetwork(map, state.plots, state.placements)) {
+export function checkPlace(state, map, item, spot, network = buildPathNetwork(map, state.plots, state.placements), { holiday = null } = {}) {
   if (!isBuildItem(item)) return { ok: false, reason: 'unknown', cost: { stars: 0, coins: 0 } };
   const cost = itemCost(state, item);
   // Biomes, facilities, decorations and landmarks open with levels (economy.md §5); a landmark is one of a kind.
   if (item.kind === 'piece') {
     if ((state.level ?? 1) < pieceLevel(item.id)) return { ok: false, reason: 'level', cost, level: pieceLevel(item.id) };
     if (ownsLandmark(state, item.id)) return { ok: false, reason: 'owned', cost };
+    const season = holidayOfPiece(item.id);
+    if (season && season !== holiday) return { ok: false, reason: 'holiday', cost };
   } else if (!isUnlocked(state, 'biome', item.biome)) return { ok: false, reason: 'level', cost, level: biomeLevel(item.biome) };
   const fit = canPlace(map, state.plots, state.placements, candidateFor(item, spot), network);
   if (!fit.ok) return { ok: false, reason: fit.reason, cost };
@@ -99,8 +107,8 @@ export function checkPlace(state, map, item, spot, network = buildPathNetwork(ma
  * Builds a shop item: pays for it and adds the placement (a new enclosure is clean, empty and unnamed).
  * @returns {{ ok: true, placement: object } | { ok: false, reason: Refusal }}
  */
-export function placeItem(state, map, item, spot, network) {
-  const check = checkPlace(state, map, item, spot, network);
+export function placeItem(state, map, item, spot, network, opts = {}) {
+  const check = checkPlace(state, map, item, spot, network, opts);
   if (!check.ok) return { ok: false, reason: check.reason };
   state.stars -= check.cost.stars;
   spend(state, 'building', check.cost.coins);

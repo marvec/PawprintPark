@@ -35,6 +35,8 @@ const game = createGame({
   quality,
   touch: { 0: 'off', 1: 'on' }[params.get('touch')] ?? 'auto',
   long: params.get('long') === '1',
+  // `holiday=halloween|christmas|none` tries a real-world holiday out (PRD §13.5); by default the device's date picks it.
+  holiday: params.has('holiday') ? (['halloween', 'christmas'].includes(params.get('holiday')) ? params.get('holiday') : null) : undefined,
   reduced: reducedMotion(),
   isTouchDevice: isTouch(),
 });

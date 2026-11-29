@@ -50,7 +50,7 @@ visitors/day = 14 × Appeal^0.5 × reputationFactor × priceFactor × weatherFac
 ```
 
 - `reputationFactor = 0.5 + reputation / 100`, so it ranges from 0.5 to 1.5.
-- `weatherFactor`: sun 1.0, heat wave 0.8, rain 0.7, snow 0.6 (weather arrives in M9; until then every day is sunny).
+- `weatherFactor`: sun 1.0, heat wave 0.8, rain 0.7, snow 0.6: today's weather (§2.7).
 - Visitors come in during opening hours (8:00–18:00), a tenth of the day's number each hour, and pay the entrance fee
   as they come.
 - The square root keeps late-game income in check. A first version with exponent 0.6 piled up millions of coins by
@@ -142,7 +142,28 @@ landmarks (+1 each, at most +5) and decorations (+0.2 each, at most +3). It is 2
 - **Toilets** lose 12 points of cleanliness per 100 visits per toilet; a janitor (or the keeper) cleans them.
 - **Incidents** (PRD §10.3): each open hour, each enclosure with animals has 0.4% × visitors in the zoo / 100 of a
   chance, at most 4%, and 85% less where a guard covers it. A zoo of 300 visitors a day (about 90 in the zoo at a
-  time) and 10 enclosures has one about every three days without guards.
+  time) and 10 enclosures has one about every three days without guards. Each one costs the inspector's safety grade
+  2 points (§6.1).
+- **An animal on the loose** (§6.2) frightens the crowd: happiness 12 lower (25 for a dangerous animal) while it's
+  out.
+
+### 2.7 Seasons and weather (PRD §13.4)
+
+The seasons set the temperature: monthly means of 1, 3, 8, 12, 17, 21, 24, 23, 18, 12, 6 and 2 °C (January first),
+joined smoothly, with a daily swing of ±4 °C (warmest at 15:00). The weather is one kind a day, from the zoo's seed
+(`src/data/world.js` → `WEATHER`):
+
+| Weather | Chance a day | Temperature | Visitors | Animals |
+|---|---|---|---|---|
+| Sun | the rest (about half the days) | ±0 °C | × 1.0 | |
+| Rain | 20–35% by month | −2 °C | × 0.7 | 3 °C colder without a shelter |
+| Snow | 45% in January, 35% in February, 40% in December, 15% in November, 10% in March (only in months with a mean of 4 °C or less) | −3 °C | × 0.6 | 3 °C colder without a shelter |
+| Heat wave | 3-day spells: 30% in June, 45% in July, 40% in August, 5% in May and September | +8 °C | × 0.8 | |
+
+Animals outside their comfort range lose happiness (9 points per degree on the temperature driver), and past 6 °C
+outside it they can get heatstroke or frostbite (1% an hour). Heaters warm by 12 °C, coolers cool by 10, a shelter
+4 either way and keeps the rain and snow off, a pool cools by 3. Over the 84 days of a year, about 23 are rain, 8
+snow and 9 a heat wave (averaged over 200 seeds).
 
 ## 3. Costs
 
@@ -443,10 +464,49 @@ single good day doesn't fix it.
 - **Variety and rarity**: 100 × (1 − e^(−points / 25)), a point per species plus a quarter per tier above the first.
 - **Cleanliness**: the enclosures' average, less for litter on the paths (a point per 4 pieces per 100 visitors, at
   most 30).
-- **Last inspection**: 50 until inspections arrive (M9).
+- **Last inspection**: the welfare inspector's last score (§6.1); 50 before the first visit.
 - **Conservation projects and transfers** add their reputation at once, and it also counts in the target for a year,
   fading, so the daily drift doesn't take it straight back.
 - **In debt**: the target is 15 lower.
+
+### 6.1 The welfare inspector (PRD §13.3)
+
+Once a year, on a day from the seed (not in a new zoo's first 7 days), the inspector arrives at 9, 10, 11 or 12:00,
+walks the zoo for 4 hours and grades it. A zoo still in its tutorial isn't inspected that year.
+
+- **Welfare**: the reputation's animal welfare (each animal's happiness or health, whichever is lower).
+- **Cleanliness**: the reputation's cleanliness (enclosures, less litter), with the toilets as a fifth of it once
+  there are toilets.
+- **Safety**: 100, less 30 per broken fence, 8 per badly worn one (below 40%), 12 per escape this year, 25 per
+  animal on the loose now, 2 per visitor incident this year (at most 20), and 15 for dangerous animals without a
+  guard on the staff.
+
+The score is the three grades' average:
+
+| Grade | Score | What it brings |
+|---|---|---|
+| A | 85+ | 10 stars, +6 reputation, 300 XP |
+| B | 70–84 | 5 stars, +3 reputation, 150 XP |
+| C | 55–69 | 50 XP |
+| D | 40–54 | a fine of 500 + 50 × level Z, −3 reputation |
+| F | below 40 | a fine of 1,500 + 150 × level Z, −6 reputation |
+
+The reputation it gives or takes counts at once and in the target for a year, fading (like conservation), and the
+score is the target's "Last inspection" (10%) until the next visit. Fines are an expense of their own.
+
+### 6.2 Escapes (PRD §13.2)
+
+An enclosure with a broken fence (not a house) lets one of its animals out with a chance of 6% an hour, so a fence
+left broken for a day lets one out about three times in four. The animal waits on the path in front:
+
+- reputation drops 3 (6 for a dangerous animal), counted in the target for a year, fading;
+- a quarter of the visitors in the zoo leave at once (half for a dangerous animal), and those still there are less
+  happy while it's out (§2.6);
+- it eats and drinks nothing, and its happiness heads 25 lower.
+
+The keeper catches it by walking up and holding the action button (2 seconds, 8 XP), but not a dangerous one: a
+guard on shift catches any animal in their zone within the hour, a staff vet too, and the vet called out with a
+tranquilliser costs 1.5 × the call-out fee and arrives 4 hours later. A janitor repairing fences keeps escapes away.
 
 ## 7. Simulation results
 
@@ -468,32 +528,45 @@ undone, then whoever the workload hints ask for, the best value candidate), buil
 attractions along the paths for yesterday's visitors once it has three enclosures, buys landmarks (cheapest first,
 with three months of costs put by) and spends the rest on habitat upgrades and conservation.
 
-**v1, the real core** (`bun run sim --v1`, seed 6, profile good; milestone 8b, with attraction tickets):
+**v1, the real core** (`bun run sim --v1`, seed 6, profile good; milestone 9, with weather, escapes and the
+inspector):
 
 | Time | Level | Enclosures | Species | Animals | Staff | Facilities | Coins | Stars | Rep | Target |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 10 min | 5 | 3 | 4 | 5 | 0 | 1 | 370 | 13 | 35 | L2, sheep healthy, goat bought ✓ |
-| 30 min | 5 | 4 | 5 | 7 | 1 | 1 | 648 | 12 | 45 | L4 ✓, 3–4 enclosures ✓, 6–8 animals ✓, first hire ✓ (21 min), first stand ~ (54 min) |
-| 1 h | 6 | 5 | 6 | 11 | 1 | 2 | 1.1k | 19 | 60 | L7 ~ (1.5 h), first baby ~ (1.2 h), first tier 3 ✗ (3.5 h) |
-| 5 h | 11 | 8 | 8 | 25 | 2 | 12 | 24k | 79 | 79 | L15 ✗ (8.7 h), ~8 enclosures ✓, 5–6 staff ✗ (2) |
-| 10 h | 15 | 9 | 9 | 24 | 4 | 15 | 36k | 101 | 83 | L20 ✗ (15.6 h), lions ✓ (tier 4), 3–4 biomes ✓ |
-| 30 h | 27 | 21 | 21 | 75 | 10 | 25 | 176k | 181 | 88 | L32 ~ (41.8 h), tier 5; elephants and polar bears later |
-| 80 h | 50 | 30 | 30 | 100 | 15 | 33 | 135k | 134 | 93 | L50 ✓ (74 h), every v1 species ✓ |
-| 100 h | 50 | 30 | 30 | 100 | 15 | 33 | 92k | 127 | 90 | L50 ✓, every species owned ✓ |
+| 10 min | 5 | 3 | 4 | 5 | 0 | 1 | 594 | 13 | 35 | L2, sheep healthy, goat bought ✓ |
+| 30 min | 6 | 4 | 5 | 7 | 0 | 1 | 510 | 24 | 51 | L4 ✓, 3–4 enclosures ✓, 6–8 animals ✓, first hire ~ (45 min), first stand ~ (1 h) |
+| 1 h | 8 | 4 | 5 | 8 | 1 | 1 | 1.4k | 40 | 66 | L7 ✓ (35 min), first baby ~ (1.3 h), first tier 3 ✗ (4.9 h) |
+| 5 h | 12 | 6 | 6 | 20 | 2 | 11 | 24k | 53 | 82 | L15 ✗ (7.9 h), ~8 enclosures ✗ (6), 5–6 staff ✗ (2) |
+| 10 h | 16 | 7 | 7 | 18 | 4 | 15 | 18k | 62 | 94 | L20 ✗ (15.9 h), lions ✓ (tier 4), 3–4 biomes ✓ |
+| 30 h | 27 | 17 | 17 | 52 | 8 | 25 | 157k | 199 | 88 | L32 ~ (41.5 h), tier 5; elephants and polar bears later |
+| 80 h | 48 | 30 | 30 | 93 | 16 | 33 | 43k | 122 | 93 | L50 ~ (82.8 h), every v1 species ✓ |
+| 100 h | 50 | 30 | 30 | 93 | 16 | 33 | 45k | 125 | 100 | L50 ✓, every species owned ✓ |
 
-- Income per month: 2.1k at 1 h, 10k at 5 h, 17k at 10 h, 38k at 30 h, 66k at 80 h (at 80 hours: entrance tickets
-  40%, food and drinks 31%, attraction tickets 19%, souvenirs 9%). Spending: 2.2k, 4.8k, 23k, 48k and 49k (with
-  building, landmarks and conservation included). Visitors a day: 62, 137, 164, 323, 477; visitor happiness 100 once the stands are in.
-- No preventable deaths in 100 hours. 2,581 spare stars were exchanged by 100 hours (milestone 8: 2,308); 230 goals
-  were finished by 80 hours. XP by source by 80 hours: goals 192k, chores 68k, awards 13k.
-- The first landmark (the clock tower) at 22.1 hours, 7 by 80 hours; 233 conservation projects by 100 hours.
-- `--profile=careless` and `--profile=greedy` (every price pricey) land within a level of the good player by 30
-  hours (both level 26; 24 and 22 enclosures). The greedy zoo's visitors are 94% happy instead of 100%.
+- Income per month: 1.9k at 1 h, 6.6k at 5 h, 14k at 10 h, 32k at 30 h, 62k at 80 h. Visitors a day: 61, 85, 158,
+  297, 470; visitor happiness 100 once the stands are in.
+- No preventable deaths in 100 hours. 2,015 spare stars were exchanged by 100 hours (milestone 8b: 2,581).
+- The first landmark (the clock tower) at 25.1 hours, 7 by 80 hours; 165 conservation projects by 100 hours.
+- **Events:** over the 100 hours (36 in-game years) 1,557 days were sunny, 842 rainy, 309 a heat wave and 292 snowy.
+  The inspector came 36 times: grade A for the first years while the zoo was small and spotless, then B (scores
+  70–84) once it was big, mostly for cleanliness; never a fine. **No animal escaped:** the keeper repairs fences
+  below 40% and the janitors below 50%, so none broke for long enough.
+- `--profile=careless` reaches level 25 by 30 hours (25 enclosures) and `--profile=greedy` level 28 (18); neither had
+  an escape, and the careless zoo's first inspection was a C (64).
 
 **What milestone 8b changed** against milestone 8's run: attraction tickets are a new income (about a fifth of it late
 on), so level 50 comes at 74 hours (82), level 32 at 42 (46) and level 20 at 15.6 (16.3); the early game is
 unchanged, since the first attraction comes at level 6 and later. No economy number was tuned: the pacing waits for
 testers after v1 (milestone 12 logs the gaps).
+
+**What milestone 9 changed** against milestone 8b's run: the weather keeps visitors away on about half the days
+(rain × 0.7, snow × 0.6, heat × 0.8), so income is about a tenth lower and the first tier 3 species comes at 4.9
+hours (3.5), level 50 at 82.8 hours (74) and level 20 at 15.9 (15.6); level 15 at 7.9 hours (8.7) and level 7 at
+35 minutes (1.5 hours) come sooner, as the goals fall differently in this run. The inspector's grades add stars
+and reputation. Nothing was tuned.
+
+**Gaps logged** (milestone 9): escapes never happen to the scripted players, even the careless one, because fences
+are repaired before they break; the escape numbers (6% an hour) are untested by the simulation. Whether real players
+leave fences broken long enough is for testers.
 
 **The gaps left** (logged in `docs/v1-checklist.md` → Problems):
 
@@ -544,6 +617,10 @@ The old simplified model's results (full catalogue, a perfect player), for compa
    income, which brings level 50 forward from 82 to 74 hours; the early game doesn't move (§7). Left as it is; pacing
    is tuned after v1 with testers.
 
+7. **Events** (milestone 9). Not tuning: the weather lowers visitors on about half the days, which pushes level 50
+   from 74 back to 83 hours and the first tier 3 species from 3.5 to 4.9 hours; inspections pay stars and XP. Left as
+   it is; pacing is tuned after v1 with testers.
+
 ## 9. Open items
 
 1. **Animal count on screen. Decided:** there's no cap on the number of animals. Everything is simulated, but only
@@ -556,4 +633,4 @@ The old simplified model's results (full catalogue, a perfect player), for compa
 4. **Free "Get stars" packs** (§4.4).
 5. **Since milestone 6** the simulation runs the real core (§7). Items 2 and 3 are partly answered: the real happiness
    model gives the happy-zoo star on about 90% of days for a well-run zoo, and the careless and greedy profiles exist.
-   Random events (escapes, weather) come in M9; rerun then.
+   Random events (escapes, weather) came in milestone 9 and are in the runs (§7).

@@ -54,7 +54,7 @@ export function renderHud(ctx, { parts = 'full', active = '', disabled = [], ski
       <span class="chip rep" title="${ctx.t('hud.reputation', { value: zoo.reputation })}"><span class="paws">${repPaws(zoo.reputation)}</span><span class="rep-one">${pawIcon(17, 1, 'one')}<b>${zoo.reputation}</b></span></span>
     </div>
     <div class="hud-time">
-      <span class="chip clock">${icon(zoo.weather, { size: 18 })}<span>${ctx.t('hud.temperature', { degrees: zoo.temperature })}</span><b data-hud="date">${date}</b><b class="time" data-hud="time">${time}</b></span>
+      <span class="chip clock" title="${ctx.t(`weather.${zoo.weatherId ?? 'sun'}`)}">${icon(zoo.weather, { size: 18 })}<span>${ctx.t('hud.temperature', { degrees: zoo.temperature })}</span><b data-hud="date">${date}</b><b class="time" data-hud="time">${time}</b></span>
       <span class="speeds" role="group" aria-label="${ctx.t('hud.speed')}">${speeds}${skip}</span>
     </div>
   </header>`;

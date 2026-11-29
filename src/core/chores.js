@@ -1,6 +1,7 @@
 // Keeper chores (PRD §4): walk up to the target and press the action button; a ring fills for 1–2 seconds and the
 // chore is done. Chores: fill a feeder, fill water, pick up poop, clean the enclosure, give medicine, pet, brush, give a
-// treat, repair a fence, clean the toilets, pick up litter. Food and medicine come out of the storehouse. Staff do the
+// treat, repair a fence, clean the toilets, pick up litter, and catch an animal on the loose (PRD §13.2: walk up to
+// it and hold the action button; not a dangerous one). Food and medicine come out of the storehouse. Staff do the
 // same chores through `doChore` (staff.js).
 //
 // Which chores the keeper can do depends on where the keeper stands: inside an enclosure (through its keeper gate)
@@ -13,10 +14,15 @@ import { dailyNeed, feederCount, feederStatus, freshness } from './care.js';
 import { enclosureAt, equipmentLayout, frameOf, isHouse, partsOf, pileAt } from './enclosure.js';
 import { doorTile, footprintRect } from './paths.js';
 import { residentsOf } from './needs.js';
+import { canCatch, catchAnimal } from './escapes.js';
 import { MINUTES_PER_HOUR } from './time.js';
 
-/** Each chore: how long the ring takes (real seconds), the XP it is worth (economy.md §5) and its icon. */
+/**
+ * Each chore: how long the ring takes (real seconds), the XP it is worth (economy.md §5) and its icon. `hold`: the
+ * action button must be held until the ring is full (letting go stops it).
+ */
 export const CHORES = {
+  catch: { seconds: 2.0, xp: 8, icon: 'hand', hold: true },
   medicine: { seconds: 1.6, xp: 10, icon: 'pill' },
   feed: { seconds: 1.5, xp: 2, icon: 'food' },
   water: { seconds: 1.2, xp: 1, icon: 'water' },
@@ -150,6 +156,14 @@ export function choresNear(state, keeper, minute) {
     }
     if (crowd.litter >= 1) out.push({ kind: 'litter', enclosure: null, x: keeper.x, z: keeper.z, ok: true });
   }
+  // An animal on the loose in reach (PRD §13.2): a dangerous one needs a guard or the vet with a tranquilliser.
+  if (!here) {
+    for (const a of state.animals) {
+      if (!a.escape || dist(keeper, a.escape.x, a.escape.z) > CARE.catchReach) continue;
+      const can = canCatch(a);
+      out.push({ kind: 'catch', enclosure: a.enclosure, animal: a.id, x: a.escape.x, z: a.escape.z, ok: can.ok, reason: can.ok ? undefined : can.reason });
+    }
+  }
   const order = Object.keys(CHORES);
   return out.sort((a, b) => Number(b.ok) - Number(a.ok) || Number(!!a.extra) - Number(!!b.extra) || order.indexOf(a.kind) - order.indexOf(b.kind));
 }
@@ -178,6 +192,12 @@ export const bestChore = (state, keeper, minute) => choresNear(state, keeper, mi
  * @returns {{ ok: boolean, reason?: string, xp?: number, added?: Record<string, number>, short?: string[], event?: object }}
  */
 export function doChore(state, c, minute) {
+  if (c.kind === 'catch') {
+    const a = state.animals.find((b) => b.id === c.animal);
+    const can = canCatch(a);
+    if (!can.ok) return { ok: false, reason: a ? can.reason : 'gone' };
+    return { ok: true, xp: CHORES.catch.xp, event: catchAnimal(state, a, 'keeper', minute).event };
+  }
   if (c.kind === 'litter' || c.kind === 'toilet') {
     const crowd = state.crowd;
     if (!crowd) return { ok: false, reason: 'gone' };

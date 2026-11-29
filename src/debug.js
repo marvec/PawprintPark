@@ -18,6 +18,12 @@ import { pieceLevel, unlocksAt } from './core/progression.js';
 import { capacityOf, payday, roleLevel, workloadOf } from './core/staff.js';
 import { crowdOf, emotionMix, visitorMood } from './core/visitors.js';
 import { ECONOMY } from './data/economy.js';
+import { catchAnimal } from './core/escapes.js';
+import { inspect, inspectionGrades } from './core/inspection.js';
+import { fits } from './core/keeper.js';
+import { holidayOfDate } from './core/holidays.js';
+import { outdoorTemperature, weatherAt } from './core/weather.js';
+import { enclosureAt, isHouse } from './core/enclosure.js';
 
 const DEV_MARKER = 'pawprint-dev-helpers';
 
@@ -475,6 +481,87 @@ export function attach({ game, renderer, scene, camera }) {
       game.render();
       return a.incident;
     },
+    // ---- Events (milestone 9, PRD §13) ----
+    /**
+     * Today's weather until midnight: 'sun', 'rain', 'snow' or 'heat' (a heat wave). Without an id, today's weather
+     * and temperature.
+     */
+    weather(id) {
+      const st = game.session.state;
+      if (id) game.session.forceWeather(id);
+      game.render();
+      return { weather: weatherAt(st), temperature: outdoorTemperature(st) };
+    },
+    /** Lets an animal out through its fence now (by default the first one not in a house): visitors panic. */
+    escape(id) {
+      const st = game.session.state;
+      const a = st.animals.find((b) => b.id === id) ?? st.animals.find((b) => !b.escape && !isHouse(st.placements.find((p) => p.id === b.enclosure)));
+      const e = a ? game.session.letOut(a.id) : null;
+      if (e) game.events([e]);
+      game.render();
+      return e;
+    },
+    /**
+     * Catches an animal on the loose. `by` 'keeper': the keeper steps up beside it and starts holding the action
+     * button, the ring `ring` full (1 finishes it on the next frame); 'guard' or 'vet': caught at once.
+     */
+    catch(id, { by = 'keeper', ring = 0.5 } = {}) {
+      const st = game.session.state;
+      const a = st.animals.find((b) => b.id === id) ?? st.animals.find((b) => b.escape);
+      if (!a?.escape) return null;
+      if (by !== 'keeper') {
+        const r = catchAnimal(st, a, by, st.clock.minute);
+        game.session.touch();
+        game.events([r.event]);
+        game.render();
+        return r.event;
+      }
+      // A walkable spot beside it, outside every enclosure.
+      const n = game.session.map.size;
+      const around = [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2], [1, 1], [-1, 1], [1, -1], [-1, -1]].map(([dx, dz]) => ({ x: a.escape.x + dx, z: a.escape.z + dz }));
+      const at = around.find((q) => fits(game.session.grid, n, q.x, q.z) && !enclosureAt(st, q.x, q.z)) ?? { x: a.escape.x, z: a.escape.z };
+      Object.assign(st.keeper, { x: at.x, z: at.z, facing: Math.atan2(a.escape.x - at.x, a.escape.z - at.z) });
+      game.session.stopWalking();
+      game.g.screen = 'hud';
+      const c = game.session.chores().find((x) => x.kind === 'catch' && x.animal === a.id);
+      if (!c) return { chores: game.session.chores() };
+      const r = game.session.startChore(c);
+      if (r.ok) game.session.chore.t = Math.min(0.999, ring) * game.session.chore.seconds;
+      game.render();
+      return r;
+    },
+    /** Calls the vet with a tranquilliser for an animal on the loose (adding the coins). */
+    tranquillise(id) {
+      const st = game.session.state;
+      const a = st.animals.find((b) => b.id === id) ?? st.animals.find((b) => b.escape);
+      st.coins = Math.max(st.coins, 5000);
+      const r = a ? game.session.callTranquilliser(a.id) : { ok: false, reason: 'gone' };
+      game.render();
+      return r;
+    },
+    /**
+     * The welfare inspector: arrives now and grades the zoo after the usual hours; `{ now: true }` grades it at once
+     * (the report card); `{ grades: true }` only says what they'd give now.
+     */
+    inspector({ now = false, grades = false } = {}) {
+      const st = game.session.state;
+      if (grades) return inspectionGrades(st);
+      if (!now) {
+        const v = game.session.forceInspection();
+        game.events([{ type: 'inspector', arrive: v.arrive, leave: v.leave }]);
+        game.render();
+        return v;
+      }
+      const events = inspect(st, st.clock.minute, { year: Math.floor(st.clock.minute / (MINUTES_PER_DAY * 84)), forced: true });
+      game.session.touch();
+      game.events(events);
+      game.render();
+      return events[0];
+    },
+    /** Tries a real-world holiday out: 'halloween', 'christmas', or null for none (undefined: the device's date again). */
+    holiday(id) {
+      return game.setHoliday(id === undefined ? holidayOfDate(new Date()) : id);
+    },
     /**
      * Opens build mode with a facility, decoration or landmark (by id) near the view's middle, unlocking it and adding
      * the coins; `place()` puts it down.
@@ -531,7 +618,7 @@ export function attach({ game, renderer, scene, camera }) {
       return { ...r.info.memory, calls: r.info.render.calls, triangles: r.info.render.triangles };
     },
   });
-  console.info('Pawprint Park game helpers: __pawprint.{ newZoo(seed, name), time(when), build(size, biome), place(), land(), view(what), walk(x, z), stars(n), coins(n), save(), snapshot(), loaded(), loseContext(), memory({ all }), state(), game, animals(), addAnimal(species, o), stats(id, v), ill(id, illness, severity), care(id, v), store(food, medicine), chore(start), alerts(), travel(to), enter(id), panel(id, tab), enclosurePanel(id), breed(id, days), hours(n), tutorial(on), die(id, cause), join(a, b), split(id), parts(id), joinMode(a, b), xp(n, { level }), levelUp(level), reputation(n), economy(), steps(), skipTutorial(), market(), buy(i, enclosure), open(screen, arg), goals(awards), tip(id), hire(role, o), staff(), workload(), payday(missed), crowd(v), incident(id, kind), piece(id), award(id, grade), fund(id), area(name, enclosures, o), areas(), price(which, step, kind) }');
+  console.info('Pawprint Park game helpers: __pawprint.{ newZoo(seed, name), time(when), build(size, biome), place(), land(), view(what), walk(x, z), stars(n), coins(n), save(), snapshot(), loaded(), loseContext(), memory({ all }), state(), game, animals(), addAnimal(species, o), stats(id, v), ill(id, illness, severity), care(id, v), store(food, medicine), chore(start), alerts(), travel(to), enter(id), panel(id, tab), enclosurePanel(id), breed(id, days), hours(n), tutorial(on), die(id, cause), join(a, b), split(id), parts(id), joinMode(a, b), xp(n, { level }), levelUp(level), reputation(n), economy(), steps(), skipTutorial(), market(), buy(i, enclosure), open(screen, arg), goals(awards), tip(id), hire(role, o), staff(), workload(), payday(missed), crowd(v), incident(id, kind), piece(id), award(id, grade), fund(id), area(name, enclosures, o), areas(), price(which, step, kind), weather(id), escape(id), catch(id, { by, ring }), tranquillise(id), inspector({ now, grades }), holiday(id) }');
 }
 
 console.info('Pawprint Park dev helpers: __pawprint.{ mockup(), worldMockup(query), uiMockup(query), world(seed), map(seed), slots(), saveNew(seed) }, __step(frames)');

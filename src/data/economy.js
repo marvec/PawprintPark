@@ -166,8 +166,11 @@ export const ECONOMY = {
   /** The hiring list: candidates per role, refreshed every `hiringDays`. */
   hiringPerRole: 3,
   hiringDays: 7,
-  /** Work points per chore (economy.md §3.3); litter is per piece, a toilet clean per 100 visits. */
-  workPoints: { poop: 0.5, water: 1, feed: 1, medicine: 2, repair: 3, clean: 3, litter: 0.1, toilet: 2, check: 0.5 },
+  /**
+   * Work points per chore (economy.md §3.3); litter is per piece, a toilet clean per 100 visits; catching an animal on
+   * the loose is the keeper's (the simulation counts it; guards and vets catch without points).
+   */
+  workPoints: { poop: 0.5, water: 1, feed: 1, medicine: 2, repair: 3, clean: 3, litter: 0.1, toilet: 2, check: 0.5, catch: 2 },
   /** The keeper's own work, for the hints: about this many points a day. */
   keeperPoints: 20,
   /** Day shifts run these hours; night shifts the rest, and need staff quarters (beds per quarters). */
@@ -184,7 +187,7 @@ export const ECONOMY = {
   /** Variety: 100 × (1 − e^(−points / varietyScale)), a point per species plus a quarter per tier above 1. */
   varietyScale: 25,
   varietyTierBonus: 0.25,
-  /** The last inspection's grade until inspections arrive (M9). */
+  /** The last inspection's score (0–100) before a zoo's first inspection. */
   inspectionDefault: 50,
   /** Each preventable death costs this much, fading over a year. */
   deathPenalty: 5,
@@ -242,6 +245,21 @@ export const ECONOMY = {
     fountain: { price: 1500, upkeep: 20 },
     'statue-lion': { price: 2500, upkeep: 0 },
     'statue-elephant': { price: 3000, upkeep: 0 },
+  },
+  /** Holiday decorations (PRD §13.5): in the shop during their holiday only; price and monthly upkeep. */
+  seasonal: {
+    pumpkins: { price: 150, upkeep: 0 },
+    lantern: { price: 120, upkeep: 0 },
+    scarecrow: { price: 250, upkeep: 0 },
+    gravestones: { price: 300, upkeep: 0 },
+    'spooky-tree': { price: 400, upkeep: 0 },
+    'bat-arch': { price: 900, upkeep: 0 },
+    'christmas-tree': { price: 800, upkeep: 0 },
+    snowman: { price: 200, upkeep: 0 },
+    presents: { price: 150, upkeep: 0 },
+    'candy-canes': { price: 250, upkeep: 0 },
+    'light-arch': { price: 900, upkeep: 0 },
+    reindeer: { price: 400, upkeep: 0 },
   },
   /** Facilities, decorations and landmarks sell for this share of their price. */
   pieceRefund: 0.5,
@@ -368,6 +386,39 @@ export const ECONOMY = {
     { id: 'clean', measure: 'cleanliness', grades: [70, 80, 90] },
   ],
   awardStars: [5, 7, 10],
+
+  // ---- Events (PRD §13) -----------------------------------------------------------------------------------------
+  /**
+   * The welfare inspector (PRD §13.3): once a year, on a day from the seed (not in a new zoo's first `inspectionGrace`
+   * days), from `inspectionArrive` (one of these hours) for `inspectionHours`. Each grade (welfare, cleanliness,
+   * safety) is 0–100; their average picks the letter (the lowest score each needs) and what it brings: stars,
+   * reputation and XP, or a fine of `fine` + `fineLevel` × level and lost reputation.
+   */
+  inspectionGrace: 7,
+  inspectionArrive: [9, 10, 11, 12],
+  inspectionHours: 4,
+  inspectionGrades: [
+    { grade: 'A', from: 85, stars: 10, rep: 6, xp: 300 },
+    { grade: 'B', from: 70, stars: 5, rep: 3, xp: 150 },
+    { grade: 'C', from: 55, stars: 0, rep: 0, xp: 50 },
+    { grade: 'D', from: 40, rep: -3, fine: 500, fineLevel: 50 },
+    { grade: 'F', from: 0, rep: -6, fine: 1500, fineLevel: 150 },
+  ],
+  /**
+   * Safety: points lost for each broken fence, each badly worn one (below the warning), each escape this year, each
+   * animal out now, each visitor incident this year (up to `safetyIncidentCap`), and dangerous animals without a
+   * guard on the staff.
+   */
+  safety: { broken: 30, worn: 8, escape: 12, out: 25, incident: 2, incidentCap: 20, noGuard: 15 },
+  /**
+   * Escapes (PRD §13.2): reputation lost at once (fading over a year, like a boost), the share of the visitors in the
+   * park who leave at once, and the visitors' happiness while an animal is out; each by ordinary or dangerous animal.
+   */
+  escapeRep: { ordinary: 3, dangerous: 6 },
+  escapeLeave: { ordinary: 0.25, dangerous: 0.5 },
+  escapeMood: { ordinary: 12, dangerous: 25 },
+  /** The vet with a tranquilliser costs this × the call-out fee. */
+  tranquilliserFactor: 1.5,
   /** Conservation projects (PRD §11.9): never run out; each can be funded again and again. */
   projects: [
     { id: 'snow-leopard-valley', species: 'snow-leopard' },

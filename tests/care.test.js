@@ -3,6 +3,7 @@
 // test runs the real simulation on a seeded zoo, so it is deterministic.
 
 import { describe, expect, test } from 'bun:test';
+import { forceWeather } from '../src/core/weather.js';
 import { alertsOf, warningsOf } from '../src/core/alerts.js';
 import { ageYears, compatibility, compatibilityLists, createAnimal, familyOf, lifeStage, related, rollTraits } from '../src/core/animals.js';
 import { activityOf, asleepAt } from '../src/core/behaviour.js';
@@ -144,6 +145,7 @@ describe('needs and soft scoring (PRD §6.1, §6.2)', () => {
     const { s, empty } = zoo();
     // January: about 1 °C outside, far too cold for an iguana outdoors.
     s.clock.minute = 10 * 1440 + 12 * 60;
+    forceWeather(s, 'sun');
     const iguana = add(s, 'green-iguana', empty.id);
     const cold = feltTemperature(s, empty, 'green-iguana', s.clock.minute);
     expect(cold.off).toBeLessThan(-10);
@@ -153,6 +155,7 @@ describe('needs and soft scoring (PRD §6.1, §6.2)', () => {
     expect(feltTemperature(s, { ...empty, biome: 'reptile-house' }, 'green-iguana', s.clock.minute)).toMatchObject({ felt: 28, off: 0 });
     // July: a penguin in the polar biome is too warm until a cooler goes in.
     s.clock.minute = 6 * 7 * 1440 + 15 * 60;
+    forceWeather(s, 'sun');
     const polar = { ...empty, biome: 'polar', equipment: ['feeder', 'water'] };
     const hot = feltTemperature(s, polar, 'gentoo-penguin', s.clock.minute);
     expect(hot.off).toBeGreaterThan(0);

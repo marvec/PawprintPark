@@ -2188,6 +2188,55 @@ button.chip {
   gap: 6px;
   font-weight: 700;
 }
+/* The welfare inspector's report (milestone 9): the level-up card with the grade in the burst. */
+.inspection .stat-bars {
+  text-align: left;
+  margin: 8px 0 4px;
+}
+.inspection.grade-b .burst span {
+  background: radial-gradient(circle at 35% 30%, #c9ecb0, #6fba52 60%, #3f8a2c);
+  color: #1d4a12;
+  box-shadow: 0 6px 18px rgb(70 140 50 / 0.4);
+}
+.inspection.grade-c .burst span {
+  background: radial-gradient(circle at 35% 30%, #f1efe9, #bdb7ab 60%, #8f887b);
+  color: #3f3a32;
+  box-shadow: 0 6px 18px rgb(120 110 90 / 0.35);
+}
+.inspection.grade-d .burst span,
+.inspection.grade-f .burst span {
+  background: radial-gradient(circle at 35% 30%, #f6b8a6, #d9604a 60%, #a8382a);
+  color: #fff;
+  box-shadow: 0 6px 18px rgb(180 60 40 / 0.4);
+}
+.inspection.grade-d .burst,
+.inspection.grade-f .burst {
+  background: conic-gradient(from 0deg, #f6c3b5 0 10deg, #fde6df 10deg 20deg);
+}
+.inspection-notes {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+.inspection-notes li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.reward .gain {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--paper-2);
+}
+.reward .gain.loss {
+  color: var(--bad, #c2321f);
+}
 .unlocks {
   display: grid;
   gap: 8px;

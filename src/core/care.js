@@ -8,6 +8,7 @@ import { CARE, ILLNESSES, NEEDS } from '../data/animals.js';
 import { lifeStage, compatibility, ageYears } from './animals.js';
 import { birthIfDue, tryMating } from './breeding.js';
 import { fallIll, fatal, healDaily, vetVisit, worsenHourly } from './illness.js';
+import { tranquilliserArrives } from './escapes.js';
 import { feltTemperature, happinessTarget, placementOf } from './needs.js';
 import { kitOf } from './enclosure.js';
 import { createRng, hashString } from './rng.js';
@@ -83,13 +84,15 @@ export function tickHour(state, hour) {
     if (call.arrive > minute) continue;
     state.vetCalls = state.vetCalls.filter((c) => c !== call);
     const a = state.animals.find((b) => b.id === call.animal);
-    if (a) events.push(vetVisit(a, minute));
+    // Called with a tranquilliser for an animal on the loose (PRD §13.2), or for an illness.
+    if (a) events.push(call.kind === 'tranquilliser' ? tranquilliserArrives(state, a, minute) : vetVisit(a, minute));
   }
 
   // Enclosures: poop, dirt, murkier water.
   for (const p of enclosuresOf(state)) {
     const care = p.care;
-    const residents = state.animals.filter((a) => a.enclosure === p.id);
+    // Animals on the loose (escapes.js) make no mess at home.
+    const residents = state.animals.filter((a) => a.enclosure === p.id && !a.escape);
     let size = 0;
     for (const a of residents) {
       const n = NEEDS[a.species];
@@ -121,7 +124,8 @@ export function tickHour(state, hour) {
     const have = care.feeder[n.food] ?? 0;
     const need = dailyNeed(state, p)[n.food] ?? n.portions;
     const tempting = have > need * CARE.overfedShare;
-    if (have > 0 && s.food < (tempting ? CARE.snackBelow : CARE.eatBelow)) {
+    // An animal on the loose finds nothing to eat or drink.
+    if (!a.escape && have > 0 && s.food < (tempting ? CARE.snackBelow : CARE.eatBelow)) {
       const fresh = freshness(care, minute);
       care.feeder[n.food] = have - 1;
       if (feederEmpty(care)) care.fedAt = null;
@@ -135,7 +139,7 @@ export function tickHour(state, hour) {
     }
 
     // Drinking.
-    if (s.water < CARE.drinkBelow && care.water > 0) {
+    if (!a.escape && s.water < CARE.drinkBelow && care.water > 0) {
       care.water = clamp(care.water - CARE.troughPerDrink / waterCount(state, p));
       care.waterQuality = clamp(care.waterQuality - CARE.waterDirtPerDrink);
       s.water = clamp(s.water + CARE.drink);

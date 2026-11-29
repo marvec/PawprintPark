@@ -172,6 +172,8 @@ export function canPart(state, id, minute = state.clock.minute) {
   if (!a) return { ok: false, reason: 'gone', price: 0, stars: 0, rep: 0 };
   const r = { price: sellPrice(state, a, minute), ...transferReward(a.species) };
   if (lifeStage(a, minute) === 'baby') return { ok: false, reason: 'baby', ...r };
+  // Catch it first (PRD §13.2).
+  if (a.escape) return { ok: false, reason: 'escaped', ...r };
   if (state.flags?.tutorial === 'active' && state.tutorial?.sheep === a.id) return { ok: false, reason: 'tutorial', ...r };
   return { ok: true, ...r };
 }
@@ -213,6 +215,7 @@ export function transferAnimal(state, id, minute = state.clock.minute) {
 export function moveAnimal(state, id, enclosureId) {
   const a = state.animals.find((b) => b.id === id);
   if (!a) return { ok: false, reason: 'gone' };
+  if (a.escape) return { ok: false, reason: 'escaped' };
   const p = headOf(state, state.placements.find((q) => q.id === enclosureId) ?? null);
   if (!p || p.kind !== 'enclosure') return { ok: false, reason: 'pick' };
   if (p.id === a.enclosure) return { ok: false, reason: 'same' };

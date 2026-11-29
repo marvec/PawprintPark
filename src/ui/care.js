@@ -77,6 +77,22 @@ function driverNote(ctx, d) {
  * personality, care), health & family (illness and the vet, breeding, the family tree, history) and about
  * (compatibility).
  */
+/**
+ * An animal on the loose (PRD §13.2): how long it's been out, how to catch it, and for a dangerous one the vet with a
+ * tranquilliser.
+ */
+function escapeCallout(ctx, a) {
+  const e = a.escape;
+  const tr = e.tranquilliser;
+  const vet = !e.dangerous
+    ? ''
+    : tr.arriveHours
+      ? `<p class="hint">${icon('clock', { size: 14 })}${ctx.t('animal.vetComing', { count: tr.arriveHours })}</p>`
+      : btn(ctx.t('animal.tranquilliser', { cost: num(ctx, tr.cost) }), { icon: 'cross', cls: 'bad small', act: 'call-tranq', arg: a.id, disabled: !tr.ok, title: tr.ok ? '' : ctx.t(`vet.reason.${tr.reason}`) });
+  return `<div class="callout bad" data-escape>${warningIcon('escape', 'critical', { size: 22 })}<span>${ctx.t('animal.escaped', { time: ago(ctx, e.minutes) })} <small>${ctx.t(e.dangerous ? 'animal.escapedDangerousHint' : 'animal.escapedHint')}</small></span></div>
+    <div class="actions">${btn(ctx.t('animal.goCatch'), { icon: 'pin', cls: e.dangerous ? 'small' : 'primary small', act: 'go-animal', arg: a.id })}${vet}</div>`;
+}
+
 export function animalScreen(ctx, a, tab = 'overview') {
   const head = `<div class="animal-head">
     ${portrait(a.species, 72)}
@@ -107,6 +123,7 @@ export function animalScreen(ctx, a, tab = 'overview') {
       ${statBar(ctx, ctx.t('stat.hunger'), s.food, icon('food', { size: 16 }))}
       ${statBar(ctx, ctx.t('stat.thirst'), s.water, icon('water', { size: 16 }))}
     </div>
+    ${a.escape ? escapeCallout(ctx, a) : ''}
     ${a.incident ? `<div class="callout warn">${warningIcon('info', 'warn', { size: 22 })}<span>${ctx.t(`animal.incident.${a.incident.kind}`)} <small>${ago(ctx, a.incident.ago)} · ${ctx.t('animal.incidentHint')}</small></span></div>` : ''}
     <h4>${ctx.t('animal.happinessWhy')}</h4><ul class="drivers">${rows}</ul>
     <h4>${ctx.t('animal.traits')}</h4><div class="chips">${a.traits.map((t) => `<span class="trait">${ctx.t(`trait.${t}`)}<small>${ctx.t(`trait.${t}.effect`)}</small></span>`).join('')}</div>

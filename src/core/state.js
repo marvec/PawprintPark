@@ -23,7 +23,7 @@ import { DAYS_PER_YEAR, MINUTES_PER_DAY, createClock } from './time.js';
  * 5 (milestone 8b) adds work areas (`areas`, and a person's `area`), a price per stand type and the attractions'
  * tickets (`prices.stands` and `prices.tickets` by kind; a version-4 save's one stands step goes to every type).
  */
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 export const DEFAULT_ZOO_NAME = 'Pawprint Park';
 
 /**

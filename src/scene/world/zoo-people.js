@@ -5,7 +5,9 @@
 // The core counts the crowd as a whole; this layer shows as many visitors as are in the park, up to the tier's cap.
 // They walk the path network tile by tile, sit on benches and stop at the enclosures; each shows an emotion icon (or
 // none) from the crowd's mix, which is refreshed every in-game hour. Staff on shift walk the keeper's grid to their
-// last task and work there; guards patrol their enclosures.
+// last task and work there; guards patrol their enclosures. On the welfare inspector's visit (PRD §13.3) the inspector
+// walks from enclosure to enclosure; during a real-world holiday (PRD §13.5) visitors wear its outfits; near an animal
+// on the loose (PRD §13.2) they hurry away.
 
 import * as THREE from 'three';
 import { enclosuresOf } from '../../core/care.js';
@@ -37,16 +39,16 @@ export function headTop(look, pose) {
 
 /**
  * @param {{ map: import('../../core/map.js').GameMap, materials: ReturnType<typeof import('./kit.js').createWorldMaterials>,
- *   detail: number, cap: number, shadows: boolean, atlas: THREE.Texture | null }} opts `cap` is the tier's
- *   `visitorCap`; `atlas` the emotion icons' painted atlas (null in tests)
+ *   detail: number, cap: number, shadows: boolean, atlas: THREE.Texture | null, holiday?: string | null }} opts `cap` is the
+ *   tier's `visitorCap`; `atlas` the emotion icons' painted atlas (null in tests); `holiday` the outfits they wear
  */
-export function createZooPeople({ map, materials, detail, cap, shadows, atlas }) {
+export function createZooPeople({ map, materials, detail, cap, shadows, atlas, holiday = null }) {
   const n = map.size;
   const group = new THREE.Group();
   group.name = 'people';
   const geometries = createPeopleGeometries(detail);
   const crowdMaterials = createCrowdMaterials();
-  const visitors = createCrowd({ capacity: Math.max(1, cap), geometries, materials: crowdMaterials, name: 'visitors', shadows });
+  let visitors = createCrowd({ capacity: Math.max(1, cap), geometries, materials: crowdMaterials, name: 'visitors', shadows });
   const icons = createEmotionIcons({ capacity: Math.max(1, cap), atlas });
   group.add(visitors.group, icons.mesh);
 
@@ -87,7 +89,7 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas })
    */
   const walkers = Array.from({ length: cap }, (_, i) => {
     const seed = hashString(`visitor:${i}`);
-    const look = visitorLook(seed);
+    const look = visitorLook(seed, { holiday: holiday ?? 'none' });
     const habit = seed % 10 < 2 ? 'sit' : seed % 10 < 4 ? 'view' : 'walk';
     const w = { i, seed, look, habit, speed: 0.75 + ((seed >>> 8) % 50) / 100, side: (((seed >>> 4) % 100) / 100 - 0.5) * 1.1, from: -1, to: -1, prev: -1, t: 0, step: 0, emotion: null, x: 0, z: 0, yaw: 0, pose: 'walk', shown: false };
     w.index = visitors.add(look, { pose: 'walk', phase: seed * 0.53, speed: w.speed * 1.4, hidden: true });
@@ -106,11 +108,41 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas })
   function nextTile(w) {
     const list = neighbours(w.from);
     const ahead = list.filter((j) => j !== w.prev);
-    const pick = ahead.length ? ahead : list;
+    let pick = ahead.length ? ahead : list;
     if (!pick.length) return w.from;
+    // Near an animal on the loose, away from it (turning back if need be).
+    if (loose.length && nearestLoose(((w.from % n) + 0.5) * TILE, (Math.floor(w.from / n) + 0.5) * TILE) < PANIC_RADIUS) {
+      const away = (j) => nearestLoose(((j % n) + 0.5) * TILE, (Math.floor(j / n) + 0.5) * TILE);
+      const best = Math.max(...list.map(away));
+      pick = list.filter((j) => away(j) >= best);
+    }
     w.step++;
     return pick[hashString(`${w.seed}:${w.step}`) % pick.length];
   }
+
+  /** Dresses the sample for a holiday (or none): the visitors' layer is built again with the new looks. */
+  function setHoliday(h) {
+    holiday = h;
+    group.remove(visitors.group);
+    visitors.dispose();
+    visitors = createCrowd({ capacity: Math.max(1, cap), geometries, materials: crowdMaterials, name: 'visitors', shadows });
+    group.add(visitors.group);
+    for (const w of walkers) {
+      w.look = visitorLook(w.seed, { holiday: h ?? 'none' });
+      w.index = visitors.add(w.look, { pose: 'walk', phase: w.seed * 0.53, speed: w.speed * 1.4, hidden: true });
+      w.shown = false;
+    }
+  }
+
+  /**
+   * Visitors this close (metres) to an animal on the loose hurry away from it (PRD §13.2); the ones closer than
+   * `FLED_RADIUS` have left.
+   */
+  const PANIC_RADIUS = 18;
+  const FLED_RADIUS = 9;
+  /** Animals on the loose (metres), for the walkers this frame. */
+  let loose = [];
+  const nearestLoose = (x, z) => loose.reduce((best, l) => Math.min(best, Math.hypot(l.x - x, l.z - z)), Infinity);
 
   let mix = null;
   let mixHour = -1;
@@ -125,8 +157,12 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas })
     }
     let seat = 0;
     let view = 0;
+    loose = state.animals.filter((a) => a.escape).map((a) => ({ x: a.escape.x * TILE, z: a.escape.z * TILE }));
     for (const w of walkers) {
-      const show = w.i < count && pathTiles.length > 0;
+      // Those right by an animal on the loose flee the zoo (until it's caught).
+      if (!loose.length) w.fled = false;
+      else if (w.shown && nearestLoose(w.x, w.z) < FLED_RADIUS) w.fled = true;
+      const show = w.i < count && pathTiles.length > 0 && !w.fled;
       if (!show) {
         if (w.shown) {
           visitors.place(w.index, { hidden: true });
@@ -138,9 +174,11 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas })
       w.shown = true;
       let pose = 'walk';
       let y = 0;
+      // Near an animal on the loose everyone hurries along; nobody sits or stops to look.
+      const panic = loose.length > 0 && nearestLoose(w.x, w.z) < PANIC_RADIUS;
       // Tired visitors sit if there's a bench free; some always do. Others stop at an enclosure.
-      const s = (w.habit === 'sit' || w.emotion === 'tired') && seat < seats.length ? seats[seat++] : null;
-      const v = !s && w.habit === 'view' && views.length ? views[(view++ + w.seed) % views.length] : null;
+      const s = !panic && (w.habit === 'sit' || w.emotion === 'tired') && seat < seats.length ? seats[seat++] : null;
+      const v = !panic && !s && w.habit === 'view' && views.length ? views[(view++ + w.seed) % views.length] : null;
       if (s) {
         Object.assign(w, { x: s.x, z: s.z, yaw: s.yaw });
         y = s.y;
@@ -153,7 +191,7 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas })
         w.yaw = v.yaw;
         pose = w.emotion === 'wowed' ? 'cheer' : 'idle';
       } else {
-        w.t += (w.speed * dt) / TILE;
+        w.t += (w.speed * (panic ? 3 : 1) * dt) / TILE;
         while (w.t >= 1) {
           w.t -= 1;
           w.prev = w.from;
@@ -193,6 +231,14 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas })
   /** Where an employee is heading (tiles) and what they do there. */
   function targetOf(state, m, grid, hour) {
     const minute = state.clock.minute;
+    if (m.role === 'inspector') {
+      // The inspector looks at each enclosure in turn, from the path in front, half an hour each.
+      const list = enclosuresOf(state);
+      if (!list.length) return wander(m, hour);
+      const p = list[(Math.floor(minute / 30) + m.seed) % list.length];
+      const d = doorTile(p);
+      return { key: `door:${p.id}`, x: d.x + 0.5, z: d.z + 0.5, pose: 'idle' };
+    }
     const zone = zoneOf(state, m);
     if (m.role === 'guard') {
       // Patrol: the front of a zone enclosure, a new one every hour.
@@ -226,15 +272,24 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas })
   }
 
   /** Where a new figure appears: the staff quarters for the night shift, else the storehouse, else the gate. */
+  /** The inspector arrives at the gate. */
+  function gateSpot(state) {
+    const gate = state.placements.find((p) => p.kind === 'entrance-gate');
+    const d = gate ? doorTile(gate) : { x: n / 2, z: n / 2 };
+    return { x: d.x + 0.5, z: d.z + 0.5 };
+  }
+
   function spawn(state, m) {
     const at = state.placements.find((p) => p.kind === (m.night ? 'quarters' : 'storehouse')) ?? state.placements.find((p) => p.kind === 'storehouse') ?? state.placements.find((p) => p.kind === 'entrance-gate');
     const d = doorTile(at);
     return { x: d.x + 0.5, z: d.z + 0.5 };
   }
 
-  function stepStaff(state, grid, dt) {
+  function stepStaff(state, grid, dt, inspector) {
     const hour = Math.floor(state.clock.minute / MINUTES_PER_HOUR);
     const on = (state.staff ?? []).filter((m) => onShift(m, hour % HOURS_PER_DAY));
+    // The welfare inspector walks round like staff while they visit.
+    if (inspector) on.push({ id: -1, role: 'inspector', seed: hashString(`${state.seed}:inspector:${inspector.year}`), night: false });
     const key = on.map((m) => `${m.id}:${m.role}`).join(',');
     if (key !== staffKey) {
       staffKey = key;
@@ -248,7 +303,7 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas })
       for (const id of [...figures.keys()]) if (!keep.has(id)) figures.delete(id);
       for (const m of on) {
         const look = staffLook(m.role, m.seed);
-        const cur = figures.get(m.id) ?? { k: { ...spawn(state, m), facing: 0 }, route: [], target: '', pose: 'idle', role: m.role };
+        const cur = figures.get(m.id) ?? { k: { ...(m.role === 'inspector' ? gateSpot(state) : spawn(state, m)), facing: 0 }, route: [], target: '', pose: 'idle', role: m.role };
         cur.index = staffCrowd.add(look, { pose: 'idle', phase: m.seed * 0.31 });
         figures.set(m.id, cur);
       }
@@ -314,12 +369,16 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas })
      * One frame: the visitors in the park (up to the cap), the staff on shift and the litter.
      * @param {number} t animation time (seconds)
      */
-    update(state, grid, t, dt) {
+    update(state, grid, t, dt, { inspector = null } = {}) {
       CROWD_UNIFORMS.uPeopleTime.value = t;
       icons.uniforms.uTime.value = t;
       stepVisitors(state, Math.min(cap, Math.round(state.crowd?.inPark ?? 0)), dt);
-      stepStaff(state, grid, dt);
+      stepStaff(state, grid, dt, inspector);
       syncLitter(state, false);
+    },
+    setHoliday,
+    get holiday() {
+      return holiday;
     },
     /** Visitors shown now. */
     get visitorCount() {

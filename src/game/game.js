@@ -46,7 +46,7 @@ import { num, placeName } from '../ui/widgets.js';
 import { BUILD_DIST, createCameraRig, NEAR_DIST, OVERVIEW_VIEW } from './camera.js';
 import { createSaves, download, pickFile } from './saves.js';
 import {
-  goalsSheet, levelUpDialog, marketDialog, moveDialog, partDialog, PRICES_TABS, pricesDialog, ribbonDialog, starsDialog, statsScreen, tipCard,
+  goalsSheet, inspectionDialog, levelUpDialog, marketDialog, moveDialog, partDialog, PRICES_TABS, pricesDialog, ribbonDialog, starsDialog, statsScreen, tipCard,
   tutorialPanel,
 } from '../ui/economy.js';
 import { areasModel, conservationModel, goalsModel, listingModel, marketModel, moveModel, partModel, piecesModel, pricesModel, recordsModel, staffModel, statsModel, zonesModel } from '../ui/model.js';
@@ -56,6 +56,7 @@ import { pendingTip, tutorialActive, tutorialStep, tutorialTarget } from '../cor
 import { isBuilt, speciesLevel } from '../core/progression.js';
 import { SPECIES } from '../data/species.js';
 import { createWorldView } from './view.js';
+import { holidayOfDate } from '../core/holidays.js';
 
 const NAME_MAX = 28;
 const NAME_IDEAS = 8;
@@ -64,7 +65,7 @@ const ANIMAL_NAME_MAX = 20;
  * Screens that stop the clock everywhere; the shop, "Get stars", a listing, statistics and prices stop it on phones,
  * where they fill the screen.
  */
-const PAUSING = ['pause', 'slots', 'name', 'controls', 'animal-name', 'death', 'remembered', 'levelup', 'ribbon'];
+const PAUSING = ['pause', 'slots', 'name', 'controls', 'animal-name', 'death', 'remembered', 'levelup', 'ribbon', 'inspection'];
 const FULL_ON_PHONE = ['shop', 'stars', 'market', 'part', 'stats', 'prices'];
 
 /** A fresh seed for a new zoo (input, not logic: the seed is then stored and everything follows from it). */
@@ -162,6 +163,13 @@ export function createGame(env) {
     levelQueue: [],
     levelUp: null,
     ribbon: null,
+    /** The welfare inspector's reports waiting for their card, and the one shown (PRD §13.3). */
+    inspectionQueue: [],
+    inspection: null,
+    /** The day whose weather was announced (PRD §13.4), and an action button held for a chore that needs it. */
+    weatherDay: -1,
+    heldAction: false,
+    skipClick: false,
     /** The tip shown. */
     tip: null,
     /** What the HUD shows last render, to know when to render again. */
@@ -187,7 +195,11 @@ export function createGame(env) {
     g.mode = 'play';
     g.selected = null;
     g.levelQueue = [];
+    g.inspectionQueue = [];
     g.tip = null;
+    g.weatherDay = Math.floor(state.clock.minute / 1440);
+    // Real-world holidays follow the device's date (PRD §13.5); `holiday=` in the URL tries one out.
+    setHoliday(env.holiday !== undefined ? env.holiday : holidayOfDate(new Date()));
     // Tips wait a little after a zoo opens.
     g.tipAfter = performance.now() + 4000;
     cam.snap(keeperPos());
@@ -281,6 +293,7 @@ export function createGame(env) {
     if (g.screen === 'zones') return actions['zone-done']();
     if (g.screen === 'areas') return actions['areas-done']();
     if (g.screen === 'levelup') return actions['levelup-ok']();
+    if (g.screen === 'inspection') return actions['inspection-ok']();
     if (g.screen === 'ribbon') return actions['ribbon-cut'](g.ribbon?.biome);
     if (g.screen === 'tip') return actions['tip-ok']();
     if (g.screen === 'animal-name') return g.naming?.variant === 'baby' ? saveAnimalName() : show(g.animal != null ? 'animal' : 'hud');
@@ -578,8 +591,8 @@ export function createGame(env) {
     build: (size) => startPlacing({ kind: 'enclosure', size, biome: g.biome }),
     /** A facility, decoration or landmark from the shop: build mode places it (refused ones say why). */
     'build-piece': (id) => {
-      const p = piecesModel(session.state, g.shopSection);
-      const row = [...p.facilities, ...p.decorations, ...p.landmarks].find((x) => x.id === id);
+      const p = piecesModel(session.state, g.shopSection, session.holiday);
+      const row = [...p.facilities, ...p.decorations, ...p.seasonal, ...p.landmarks].find((x) => x.id === id);
       if (!row || row.locked || row.owned) return flash(strings.t(row?.owned ? 'build.reason.owned' : 'build.reason.level'), 'info');
       startPlacing({ kind: 'piece', id });
     },
@@ -836,6 +849,10 @@ export function createGame(env) {
       g.levelUp = null;
       show('hud');
     },
+    'inspection-ok': () => {
+      g.inspection = null;
+      show('hud');
+    },
     ribbon: () => {
       const biome = g.levelUp?.unlocks.find((u) => u.kind === 'biome')?.id;
       g.ribbon = biome ? { biome, species: SPECIES.filter((sp) => sp.biome === biome && isBuilt(sp.id) && speciesLevel(sp.id) <= session.state.level).map((sp) => sp.id) } : null;
@@ -922,7 +939,21 @@ export function createGame(env) {
       render();
     },
     // ---- Animals and care ----
-    action: () => doAction(),
+    action: () => {
+      // A held action button already started (and stopped) its chore.
+      if (g.skipClick) {
+        g.skipClick = false;
+        return;
+      }
+      doAction();
+    },
+    /** The vet with a tranquilliser for a dangerous animal on the loose (PRD §13.2). */
+    'call-tranq': (id) => {
+      const r = session.callTranquilliser(Number(id));
+      if (r.ok) flash(strings.t('vet.called', { count: Math.ceil((r.arrive - session.state.clock.minute) / 60) }), 'cross');
+      else flash(strings.t(`vet.reason.${r.reason}`), 'info');
+      render();
+    },
     'go-alert': (id) => {
       const al = session.alerts.find((a) => a.id === id);
       if (al && al.enclosure != null) travel({ enclosure: al.enclosure, animal: al.animal });
@@ -1062,10 +1093,19 @@ export function createGame(env) {
     startChore(c);
   }
 
-  /** A chore's label for the prompt: "Fill the feeder", "Pet Daisy". */
+  /** Letting go of the action button stops a chore that must be held (catching an animal, PRD §13.2). */
+  function releaseAction() {
+    const ch = session.chore;
+    if (!ch || !CHORES[ch.chore.kind].hold || ch.t >= ch.seconds) return;
+    session.cancelChore();
+    flash(strings.t('chore.catch.hold'), CHORES[ch.chore.kind].icon);
+  }
+
+  /** A chore's label for the prompt: "Fill the feeder", "Pet Daisy", "Catch Daisy · Hold to catch". */
   function choreLabel(c) {
     const a = c.animal != null ? session.state.animals.find((b) => b.id === c.animal) : null;
-    return strings.t(c.kind === 'feed' && c.extra ? 'chore.feed.extra' : `chore.${c.kind}`, { name: animalName(ctx(), a) });
+    const label = strings.t(c.kind === 'feed' && c.extra ? 'chore.feed.extra' : `chore.${c.kind}`, { name: animalName(ctx(), a) });
+    return CHORES[c.kind].hold && c.ok ? `${label} · ${strings.t('chore.catch.hold')}` : label;
   }
   function choreReason(c, reason) {
     if (reason === 'no-food' && c) {
@@ -1117,6 +1157,13 @@ export function createGame(env) {
       else if (e.type === 'vet' && (e.by == null || e.cured)) flash(strings.t(e.cured ? 'vet.cured' : 'vet.visit', { name: name(e.animal) }), 'cross');
       // ---- Staff and visitors ----
       else if (e.type === 'incident') flash(strings.t(`event.incident.${e.kind}`, { name: name(e.animal) }), 'info');
+      // ---- Events (PRD §13) ----
+      else if (e.type === 'escape') flash(e.left ? strings.t('event.escapeLeft', { name: name(e.animal), count: e.left }) : strings.t('event.escape', { name: name(e.animal) }), 'fence');
+      else if (e.type === 'caught') {
+        const m = (st.staff ?? []).find((x) => x.id === e.staff);
+        if (e.by !== 'keeper') flash(strings.t(`event.caught.${e.by}`, { name: name(e.animal), staff: m?.name ?? '' }), 'check');
+      } else if (e.type === 'inspector') flash(strings.t('event.inspector'), 'shield');
+      else if (e.type === 'inspection') g.inspectionQueue.push(e);
       else if (e.type === 'unpaid') flash(strings.t('toast.unpaid', { count: e.count }), 'info');
       else if (e.type === 'quit') flash(strings.t('toast.quit', { count: e.count, names: e.names.join(', ') }), 'people');
       else if (e.type === 'fence-broke') flash(strings.t('event.fenceBroke', { place: placeText(e.enclosure) }), 'fence');
@@ -1133,6 +1180,30 @@ export function createGame(env) {
       else if (e.type === 'tutorial-step') flash(strings.t('toast.tutorialStep', { step: strings.t(`goal.tutorial.${e.step}`) }), 'check');
       else if (e.type === 'tutorial-done') flash(strings.t(e.how === 'done' ? 'toast.tutorialDone' : 'toast.tutorialSkipped', { coins: num(ctx(), e.coins) }), 'gift');
     }
+  }
+
+  /** A new day's heat wave, snow or rain gets a toast once (PRD §13.4). */
+  function announceWeather() {
+    const day = Math.floor(session.state.clock.minute / 1440);
+    if (day === g.weatherDay) return;
+    g.weatherDay = day;
+    const w = session.weather();
+    if (w !== 'sun' && !tutorialActive(session.state)) flash(strings.t(`event.weather.${w}`), w);
+  }
+
+  /**
+   * Today's real-world holiday (PRD §13.5): the shop's holiday decorations and the visitors' outfits; a toast the first
+   * time this holiday comes round each year.
+   */
+  function setHoliday(h) {
+    const id = session.setHoliday(h);
+    view?.setHoliday(id);
+    const key = `${id}:${new Date().getFullYear()}`;
+    if (id && session.state.flags.holidaySeen !== key) {
+      session.state.flags.holidaySeen = key;
+      flash(strings.t(`toast.holiday.${id}`), 'gift');
+    }
+    return id;
   }
 
   function pop(anchor) {
@@ -1153,6 +1224,10 @@ export function createGame(env) {
       if (!a) continue;
       g.naming = { id: a.id, variant: 'baby', value: a.name ?? '', species: a.species, mother: b.mother };
       return show('animal-name');
+    }
+    if (g.inspectionQueue.length) {
+      g.inspection = g.inspectionQueue.shift();
+      return show('inspection');
     }
     if (g.levelQueue.length) {
       // Several level-ups at once show as one card: the last level, all the stars and every unlock.
@@ -1292,7 +1367,7 @@ export function createGame(env) {
     let layer = '';
     const building = g.mode !== 'play';
     const cams = cameraButtons(c, { overview: g.overview });
-    const OVER_HUD = ['hud', 'sell', 'plot', 'stars', 'part', 'tip', 'levelup', 'ribbon', 'move-animal'];
+    const OVER_HUD = ['hud', 'sell', 'plot', 'stars', 'part', 'tip', 'levelup', 'ribbon', 'inspection', 'move-animal'];
     if (OVER_HUD.includes(g.screen)) {
       if (building) {
         hud = renderHud(c, { parts: 'top', ...hudOpts }) + cams;
@@ -1341,7 +1416,8 @@ export function createGame(env) {
       }
       else if (g.screen === 'levelup' && g.levelUp) layer += levelUpDialog(c, g.levelUp);
       else if (g.screen === 'ribbon' && g.ribbon) layer += ribbonDialog(c, g.ribbon);
-    } else if (g.screen === 'shop') layer = shopScreen(c, shopModel(st, g.biome), g.shopSection, careShopModel(st, g.equipFor), { market: marketModel(st), conservation: conservationModel(st), pieces: piecesModel(st, g.shopSection) });
+      else if (g.screen === 'inspection' && g.inspection) layer += inspectionDialog(c, g.inspection);
+    } else if (g.screen === 'shop') layer = shopScreen(c, shopModel(st, g.biome), g.shopSection, careShopModel(st, g.equipFor), { market: marketModel(st), conservation: conservationModel(st), pieces: piecesModel(st, g.shopSection, session.holiday) });
     else if (g.screen === 'market') {
       const l = listingModel(st, g.listing, g.listingPlace);
       layer = l ? marketDialog(c, l) : '';
@@ -1526,6 +1602,7 @@ export function createGame(env) {
       else if (g.screen === 'market') actions['buy-animal']();
       else if (g.screen === 'levelup') actions[g.levelUp?.unlocks.some((u) => u.kind === 'biome') ? 'ribbon' : 'levelup-ok']();
       else if (g.screen === 'ribbon') actions['ribbon-cut'](g.ribbon?.biome);
+      else if (g.screen === 'inspection') actions['inspection-ok']();
       else if (g.screen === 'tip') actions['tip-ok']();
       else if (g.screen === 'zones') actions['zone-done']();
       else if (g.screen === 'areas') actions['areas-done']();
@@ -1571,7 +1648,27 @@ export function createGame(env) {
     else return;
     e.preventDefault();
   });
-  addEventListener('keyup', (e) => held.delete(e.key.toLowerCase()));
+  addEventListener('keyup', (e) => {
+    const k = e.key.toLowerCase();
+    held.delete(k);
+    if (k === 'e' || k === ' ') releaseAction();
+  });
+  // The touch action button: a chore that must be held starts when it's pressed and stops when it's let go.
+  ui.addEventListener('pointerdown', (e) => {
+    if (!/** @type {HTMLElement} */ (e.target).closest('.action')) return;
+    const best = g.mode === 'play' && g.screen === 'hud' && !session.chore ? session.bestChore() : null;
+    if (!best || !CHORES[best.kind].hold) return;
+    g.heldAction = true;
+    doAction();
+  });
+  const letGo = () => {
+    if (!g.heldAction) return;
+    g.heldAction = false;
+    g.skipClick = true;
+    releaseAction();
+  };
+  addEventListener('pointerup', letGo);
+  addEventListener('pointercancel', letGo);
   addEventListener('blur', () => held.clear());
 
   // The joystick: drag from its middle; the stick follows the finger and the keeper walks that way.
@@ -1773,6 +1870,7 @@ export function createGame(env) {
     const out = session.step(dt, { move, paused: paused() });
     if (out.walking && g.mode === 'play' && !cam.overview) cam.rig.follow = true;
     if (out.happened.length) onEvents(out.happened);
+    announceWeather();
     nextNotice();
     if (out.days.length) save();
     cam.update(dt, keeperPos());
@@ -1788,6 +1886,7 @@ export function createGame(env) {
   return {
     frame,
     render,
+    setHoliday,
     save,
     newZoo,
     preview,

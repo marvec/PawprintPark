@@ -34,6 +34,8 @@ import { doChore, CHORES } from '../src/core/chores.js';
 import { enclosuresOf, dailyNeed } from '../src/core/care.js';
 import { buyFood, buyMedicine, addEquipment, checkEquipment, upgradeCost, upgradeEnclosure } from '../src/core/shop.js';
 import { callVet, canMedicate } from '../src/core/illness.js';
+import { callTranquilliser, canTranquillise, isDangerous } from '../src/core/escapes.js';
+import { weatherAt } from '../src/core/weather.js';
 import { marketOf, buyListing, fitOf, transferAnimal, canPart } from '../src/core/market.js';
 import {
   appealOf, exchangeStars, fundProject, projectCost, setPrice, speciesPrice, storeRoom, storeUpgrade, upgradeStore,
@@ -115,6 +117,13 @@ const canAfford = (cost) => state.coins - cost >= reserve();
 
 function choreList() {
   const out = [];
+  // Animals on the loose first (PRD §13.2): the keeper catches the ones that aren't dangerous; for a dangerous one the
+  // vet comes with a tranquilliser (unless a guard on shift catches it first).
+  for (const a of state.animals) {
+    if (!a.escape) continue;
+    if (!isDangerous(a.species)) out.push({ kind: 'catch', enclosure: a.enclosure, animal: a.id });
+    else if (canTranquillise(state, a).reason !== 'called' && ensureCash(canTranquillise(state, a).cost)) callTranquilliser(state, a, state.clock.minute);
+  }
   for (const p of enclosuresOf(state)) {
     const residents = state.animals.filter((a) => a.enclosure === p.id);
     const c = p.care;
@@ -129,7 +138,7 @@ function choreList() {
     if (c.cleanliness < 70) out.push({ kind: 'clean', enclosure: p.id });
   }
   // Food and water everywhere first, then medicine, repairs, poop and cleaning.
-  const order = ['feed', 'water', 'medicine', 'repair', 'poop', 'clean'];
+  const order = ['catch', 'feed', 'water', 'medicine', 'repair', 'poop', 'clean'];
   return out.sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind));
 }
 
@@ -562,6 +571,10 @@ function events(list) {
     const xp = e.type === 'xp' ? e.xp : e.type === 'goal-done' || e.type === 'award' || e.type === 'new-species' ? e.xp : 0;
     if (xp) (sim.xp ??= {})[e.type === 'xp' ? e.why : e.type] = ((sim.xp ??= {})[e.type === 'xp' ? e.why : e.type] ?? 0) + xp;
     if (e.type === 'died' && e.preventable) sim.deaths = (sim.deaths ?? 0) + 1;
+    // Events (PRD §13): escapes and who caught them, the inspector's grades.
+    if (e.type === 'escape') (sim.escapes ??= { ordinary: 0, dangerous: 0 })[e.dangerous ? 'dangerous' : 'ordinary']++;
+    if (e.type === 'caught') (sim.caught ??= {})[e.by] = ((sim.caught ??= {})[e.by] ?? 0) + 1;
+    if (e.type === 'inspection') (sim.inspections ??= []).push(`${e.grade} ${e.score}${e.fine ? ` (fine ${e.fine})` : ''}`);
     if (e.type === 'ill' || e.type === 'worse') (sim.ill ??= {})[`${e.type}:${e.illness}:${e.severity ?? ''}`] = ((sim.ill ??= {})[`${e.type}:${e.illness}:${e.severity ?? ''}`] ?? 0) + 1;
   }
 }
@@ -618,6 +631,7 @@ while (ci < marks.length) {
   const ev = runHour(state, h);
   events(ev);
   const inDay = h % HOURS_PER_DAY;
+  if (inDay === 0) (sim.weather ??= {})[weatherAt(state)] = ((sim.weather ??= {})[weatherAt(state)] ?? 0) + 1;
   if (inDay === 7 || inDay === 12 || inDay === 17) {
     careForIll();
     stockFood();
@@ -685,6 +699,7 @@ console.log(widths.map((w) => '-'.repeat(w)).join('  '));
 rows.forEach((r) => console.log(line(r)));
 console.log('\nMilestones:');
 for (const e of sim.log) console.log(`  ${time(Math.round(((e.hour - startHour) / HOURS_PER_DAY) * MIN_PER_DAY)).padStart(8)}  ${e.what}`);
+console.log(`\nEvents: escapes ${JSON.stringify(sim.escapes ?? {})}, caught by ${JSON.stringify(sim.caught ?? {})}; inspections ${(sim.inspections ?? []).join(', ') || 'none'}; weather days ${JSON.stringify(sim.weather ?? {})}`);
 if (args.trace) {
   console.log('\nIllnesses:', JSON.stringify(sim.ill));
   console.log('XP by source:', JSON.stringify(sim.xp), 'goals done:', state.progress.goalsDone, 'active:', JSON.stringify(state.progress.goals.map((g) => [g.kind, g.target, ...goalProgressOf(g)])));
