@@ -750,6 +750,8 @@ The milestone 8 decisions below were approved on 2026-11-28.
 
 ### Milestone 8b: work areas, stand prices and attraction tickets
 
+The milestone 8b decisions below were approved on 2026-11-29.
+
 - **Work areas** (M8b, PRD §9, the approved M3 zones screen): up to 8 areas, one per colour (the mockup's orange,
   blue and purple first), each with a name of up to 24 characters. An enclosure may be in several areas. A person
   works in one area, in enclosures picked just for them (M8's picker, now under "Or on their own"), or in the whole
