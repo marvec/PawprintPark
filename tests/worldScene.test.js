@@ -183,10 +183,12 @@ describe('the world scene', () => {
     const { leafy, pines, rocks } = world.scatter.counts;
     expect(leafy + pines).toBeLessThan(zoo.map.trees.length);
     expect(rocks).toBeLessThanOrEqual(zoo.map.rocks.length);
-    const crowns = world.group.getObjectByName('trunks');
+    const trunks = [];
+    world.scatter.group.traverse((o) => o.name.startsWith('trunks:') && trunks.push(o));
+    expect(trunks.length).toBeGreaterThan(0);
     const m = new THREE.Matrix4();
     const p = new THREE.Vector3();
-    for (let i = 0; i < crowns.count; i++) {
+    for (const crowns of trunks) for (let i = 0; i < crowns.count; i++) {
       crowns.getMatrixAt(i, m);
       p.setFromMatrixPosition(m);
       const tx = Math.floor(p.x / TILE);
@@ -197,6 +199,32 @@ describe('the world scene', () => {
         expect(tx >= r.x0 && tx < r.x1 && tz >= r.z0 && tz < r.z1).toBe(false);
       }
     }
+  });
+
+  test('trees and rocks come in chunks of the terrain’s size, each with its own bounds, so the camera culls them (PRD §17.1)', () => {
+    const meshes = [];
+    world.scatter.group.traverse((o) => o.isInstancedMesh && meshes.push(o));
+    expect(world.scatter.counts.chunks).toBeGreaterThan(10);
+    expect(meshes.length).toBeGreaterThan(world.scatter.counts.chunks);
+    const m = new THREE.Matrix4();
+    const p = new THREE.Vector3();
+    let trees = 0;
+    for (const mesh of meshes) {
+      expect(mesh.frustumCulled).toBe(true);
+      // Every instance lies in its chunk, and the chunk's bounds are about a chunk across.
+      const [kind, kx, kz] = mesh.name.split(':');
+      // Trunks and rocks stand exactly in their chunk (crowns lean a little over its edge).
+      if (kind === 'trunks' || kind === 'rocks') {
+        for (let i = 0; i < mesh.count; i++) {
+          mesh.getMatrixAt(i, m);
+          p.setFromMatrixPosition(m);
+          expect([Math.floor(p.x / TILE / 48), Math.floor(p.z / TILE / 48)]).toEqual([Number(kx), Number(kz)]);
+        }
+      }
+      expect(mesh.boundingSphere.radius).toBeLessThan(48 * TILE);
+      if (mesh.name.startsWith('trunks:')) trees += mesh.count;
+    }
+    expect(trees).toBe(world.scatter.counts.leafy + world.scatter.counts.pines);
   });
 
   test('no lamp stands in a gateway or against a fence or building', () => {

@@ -7,7 +7,7 @@ import { createWorld, serialize } from './core/state.js';
 import { calendarOf, HOURS, MINUTES_PER_DAY, MINUTES_PER_HOUR } from './core/time.js';
 import { dayOfPlay } from './ui/model.js';
 import { createAnimal, lifeStage } from './core/animals.js';
-import { die } from './core/care.js';
+import { dailyNeed, die } from './core/care.js';
 import { fallIll } from './core/illness.js';
 import { headOf, partsOf } from './core/enclosure.js';
 import { addXp } from './core/progression.js';
@@ -15,9 +15,14 @@ import { fillGoals, tutorialSteps, yearAwards } from './core/goals.js';
 import { marketOf } from './core/market.js';
 import { appealOf, reputationTarget, visitorsPerDay, zooValue, loanLimit } from './core/economy.js';
 import { pieceLevel, unlocksAt } from './core/progression.js';
-import { capacityOf, payday, roleLevel, workloadOf } from './core/staff.js';
+import { capacityOf, hire, hiringList, payday, roleLevel, workloadOf } from './core/staff.js';
+import { QUALITY } from './data/quality.js';
 import { crowdOf, emotionMix, visitorMood } from './core/visitors.js';
 import { ECONOMY } from './data/economy.js';
+import { NEEDS } from './data/animals.js';
+import { SPECIES } from './data/species.js';
+import { BIOMES } from './data/world.js';
+import { buyablePlots } from './core/plots.js';
 import { catchAnimal } from './core/escapes.js';
 import { inspect, inspectionGrades } from './core/inspection.js';
 import { fits } from './core/keeper.js';
@@ -481,6 +486,135 @@ export function attach({ game, renderer, scene, camera }) {
       game.render();
       return a.incident;
     },
+    // ---- Drawing a big zoo (milestone 10, PRD §17.1) ----
+    /**
+     * Fills the zoo to economy.md §7's late-game size: every plot bought, enclosures of every v1 biome (XL first, then
+     * L) wherever they fit, `animals` animals of the biomes' v1 species, and `staff` staff from the weekly lists. The
+     * clock stops. Returns what it built and how long it took.
+     */
+    fillZoo({ animals = 1100, staff = 110 } = {}) {
+      const t0 = performance.now();
+      const s = game.session;
+      const st = s.state;
+      if (st.flags.tutorial === 'active') s.skipTutorial();
+      s.setSpeed(0);
+      st.level = 50;
+      st.coins = 1e9;
+      for (;;) {
+        const next = buyablePlots(st.plots)[0];
+        if (next == null) break;
+        st.stars = Math.max(st.stars, 1e6);
+        if (!s.buyPlot(next).ok) break;
+      }
+      const biomes = BIOMES.filter((b) => b.v1).map((b) => b.id);
+      const speciesOf = Object.fromEntries(biomes.map((b) => [b, SPECIES.filter((sp) => sp.v1 && sp.biome === b && NEEDS[sp.id]).map((sp) => sp.id)]));
+      const n = s.map.size;
+      const pens = st.placements.filter((p) => p.kind === 'enclosure').map((p) => p.id);
+      let bi = 0;
+      for (const size of ['XL', 'L']) {
+        const side = { XL: 20, L: 14 }[size];
+        for (let z = 2; z < n - side; z += 3) {
+          for (let x = 2; x < n - side; x += 3) {
+            const biome = biomes[bi % biomes.length];
+            const item = { kind: 'enclosure', size, biome };
+            st.stars = Math.max(st.stars, 1e6);
+            for (const rot of [0, 1, 2, 3]) {
+              if (!s.checkPlace(item, { x, z, rot }).ok) continue;
+              pens.push(s.place(item, { x, z, rot }).placement.id);
+              bi++;
+              x += side;
+              break;
+            }
+          }
+        }
+      }
+      // The animals: one species per enclosure (the biome's v1 species in turn), dealt round the enclosures; a few
+      // babies among them.
+      const year = 84 * MINUTES_PER_DAY;
+      const seen = {};
+      const speciesFor = new Map();
+      for (const id of pens) {
+        const p = st.placements.find((q) => q.id === id);
+        const list = speciesOf[p.biome] ?? [];
+        if (!list.length) continue;
+        const k = (seen[p.biome] = (seen[p.biome] ?? -1) + 1);
+        speciesFor.set(id, st.animals.find((a) => a.enclosure === id)?.species ?? list[k % list.length]);
+      }
+      const homes = [...speciesFor.keys()];
+      let added = st.animals.length;
+      for (let i = 0; added < animals && homes.length; i++, added++) {
+        const id = homes[i % homes.length];
+        const baby = i % 13 === 0;
+        createAnimal(st, { species: speciesFor.get(id), sex: i % 2 ? 'female' : 'male', enclosure: id, bornMinute: st.clock.minute - (baby ? 2 * MINUTES_PER_DAY : (1 + (i % 7)) * year) });
+      }
+      // Everyone fed and watered, so the alerts and badges show the zoo as a good keeper runs it.
+      for (const p of st.placements) {
+        if (p.kind !== 'enclosure' || !p.care) continue;
+        Object.assign(p.care, { water: 100, waterQuality: 100, cleanliness: 100, fence: 100, broken: false, poop: [], fedAt: st.clock.minute });
+        p.care.feeder = Object.fromEntries(Object.entries(dailyNeed(st, p)).map(([f, k]) => [f, k * 2]));
+      }
+      for (const a of st.animals) {
+        a.breeding = false;
+        Object.assign(a.stats, { food: 90, water: 90, happiness: 85, health: 100 });
+      }
+      // The staff, from the weekly lists of the weeks ahead.
+      let hired = (st.staff ?? []).length;
+      for (let w = 0; hired < staff && w < 200; w++) {
+        const minute = st.clock.minute + w * 7 * MINUTES_PER_DAY;
+        for (const c of hiringList(st, minute)) {
+          if (hired >= staff) break;
+          const r = hire(st, c.id, minute);
+          if (r.ok) {
+            r.staff.hired = st.clock.minute;
+            hired++;
+          }
+        }
+      }
+      st.hiring = { week: -1, taken: [] };
+      game.session.touch();
+      game.render();
+      return { enclosures: st.placements.filter((p) => p.kind === 'enclosure').length, animals: st.animals.length, staff: st.staff.length, ms: Math.round(performance.now() - t0) };
+    },
+    /** What the draw selection chose last frame: full models, stand-ins, the overview, and staff drawn. */
+    drawn() {
+      const d = game.view.drawn();
+      return { overview: d.overview, full: d.full, standin: d.standin, standinsDrawn: d.standinsDrawn, staff: game.view.staffCount(), models: game.view.animals.map((a) => a.res).reduce((o, r) => ((o[r] = (o[r] ?? 0) + 1), o), {}) };
+    },
+    /**
+     * What a frame costs now (PRD §17.1's perf report): triangles and draw calls in all, in the main pass and in the
+     * shadow pass (its share), and per part of the scene (each hidden in turn, so culling counts as it really does).
+     */
+    perf() {
+      const r = renderer.renderer;
+      const frame = () => {
+        r.render(scene, camera);
+        return { draws: r.info.render.calls, tris: r.info.render.triangles };
+      };
+      renderer.step(2);
+      const total = frame();
+      r.shadowMap.autoUpdate = false;
+      const main = frame();
+      r.shadowMap.autoUpdate = true;
+      const parts = {};
+      for (const [name, objs] of Object.entries(game.view.parts())) {
+        const was = objs.map((o) => o.visible);
+        objs.forEach((o) => (o.visible = false));
+        const without = frame();
+        objs.forEach((o, i) => (o.visible = was[i]));
+        parts[name] = { draws: total.draws - without.draws, tris: total.tris - without.tris };
+      }
+      const shadow = { draws: total.draws - main.draws, tris: total.tris - main.tris };
+      return {
+        quality: Object.keys(QUALITY).find((k) => QUALITY[k] === renderer.tier) ?? null,
+        distance: Math.round(game.cam.rig.dist),
+        total,
+        mainPass: main,
+        shadowPass: { ...shadow, share: total.tris ? Math.round((100 * shadow.tris) / total.tris) : 0, drawShare: total.draws ? Math.round((100 * shadow.draws) / total.draws) : 0 },
+        parts,
+        drawn: this.drawn(),
+        memory: { ...r.info.memory, programs: r.info.programs.length },
+      };
+    },
     // ---- Events (milestone 9, PRD §13) ----
     /**
      * Today's weather until midnight: 'sun', 'rain', 'snow' or 'heat' (a heat wave). Without an id, today's weather
@@ -618,7 +752,7 @@ export function attach({ game, renderer, scene, camera }) {
       return { ...r.info.memory, calls: r.info.render.calls, triangles: r.info.render.triangles };
     },
   });
-  console.info('Pawprint Park game helpers: __pawprint.{ newZoo(seed, name), time(when), build(size, biome), place(), land(), view(what), walk(x, z), stars(n), coins(n), save(), snapshot(), loaded(), loseContext(), memory({ all }), state(), game, animals(), addAnimal(species, o), stats(id, v), ill(id, illness, severity), care(id, v), store(food, medicine), chore(start), alerts(), travel(to), enter(id), panel(id, tab), enclosurePanel(id), breed(id, days), hours(n), tutorial(on), die(id, cause), join(a, b), split(id), parts(id), joinMode(a, b), xp(n, { level }), levelUp(level), reputation(n), economy(), steps(), skipTutorial(), market(), buy(i, enclosure), open(screen, arg), goals(awards), tip(id), hire(role, o), staff(), workload(), payday(missed), crowd(v), incident(id, kind), piece(id), award(id, grade), fund(id), area(name, enclosures, o), areas(), price(which, step, kind), weather(id), escape(id), catch(id, { by, ring }), tranquillise(id), inspector({ now, grades }), holiday(id) }');
+  console.info('Pawprint Park game helpers: __pawprint.{ newZoo(seed, name), time(when), build(size, biome), place(), land(), view(what), walk(x, z), stars(n), coins(n), save(), snapshot(), loaded(), loseContext(), memory({ all }), state(), game, animals(), addAnimal(species, o), stats(id, v), ill(id, illness, severity), care(id, v), store(food, medicine), chore(start), alerts(), travel(to), enter(id), panel(id, tab), enclosurePanel(id), breed(id, days), hours(n), tutorial(on), die(id, cause), join(a, b), split(id), parts(id), joinMode(a, b), xp(n, { level }), levelUp(level), reputation(n), economy(), steps(), skipTutorial(), market(), buy(i, enclosure), open(screen, arg), goals(awards), tip(id), hire(role, o), staff(), workload(), payday(missed), crowd(v), incident(id, kind), piece(id), award(id, grade), fund(id), area(name, enclosures, o), areas(), price(which, step, kind), fillZoo({ animals, staff }), drawn(), perf(), weather(id), escape(id), catch(id, { by, ring }), tranquillise(id), inspector({ now, grades }), holiday(id) }');
 }
 
 console.info('Pawprint Park dev helpers: __pawprint.{ mockup(), worldMockup(query), uiMockup(query), world(seed), map(seed), slots(), saveNew(seed) }, __step(frames)');

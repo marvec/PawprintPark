@@ -32,7 +32,7 @@ const DRAWN = new Set(['entrance-gate', 'storehouse']);
  *   trees and lamps keep clear of too. Facilities and landmarks (other than the storehouse) are footprints here: they
  *   take their tiles and keep lamps off their doors, and `buildPiece` (landmarks.js) draws them.
  */
-export function buildWorldScene({ map, plots, placements, network, name, materials, detail = 1, sign, terrain: reuse, reserved = [] }) {
+export function buildWorldScene({ map, plots, placements, network, name, materials, detail = 1, sign, terrain: reuse, reserved = [], sway = false }) {
   const group = new THREE.Group();
   group.name = 'world';
   const ground = (x, z) => groundY(map, x, z);
@@ -45,7 +45,8 @@ export function buildWorldScene({ map, plots, placements, network, name, materia
   for (const p of placements) eachTile(p, (x, z) => x >= 0 && z >= 0 && x < n && z < n && (occupied[z * n + x] = 1));
   for (const i of reserved) occupied[i] = 1;
   const blocked = (x, z) => x >= 0 && z >= 0 && x < n && z < n && (occupied[z * n + x] === 1 || network.path[z * n + x] === 1);
-  const scatter = buildScatter(map, { material: materials.flat, blocked, detail });
+  // Swaying tree crowns on High only (PRD §17).
+  const scatter = buildScatter(map, { material: materials.flat, foliage: sway ? materials.foliage : materials.flat, blocked, detail });
   group.add(scatter.group);
 
   const paths = buildPaths(map, network.path, materials.path);

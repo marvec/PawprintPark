@@ -130,6 +130,25 @@ export const WEATHER_UNIFORMS = {
   uDry: { value: 0 },
 };
 
+/** The clock the swaying foliage follows (High only, PRD §17); the view sets it every frame. */
+export const SWAY_UNIFORMS = { uSwayTime: { value: 0 } };
+
+/**
+ * Swaying foliage: each instanced crown or cone leans gently with the breeze, the top more than the bottom, out of step
+ * with its neighbours.
+ */
+const SWAY_VERTEX_HEAD = 'uniform float uSwayTime;\n';
+const SWAY_VERTEX_BODY = /* glsl */ `
+#ifdef USE_INSTANCING
+{
+  float swayPhase = instanceMatrix[3].x * 0.13 + instanceMatrix[3].z * 0.21;
+  float lean = 0.06 * (position.y + 0.6);
+  transformed.x += sin(uSwayTime * 1.1 + swayPhase) * lean;
+  transformed.z += cos(uSwayTime * 0.8 + swayPhase * 1.3) * lean * 0.7;
+}
+#endif
+`;
+
 const WEATHER_VERTEX_HEAD = /* glsl */ `
 varying vec3 vWPos;
 varying vec3 vWNormal;
@@ -170,12 +189,15 @@ const WEATHER_FRAGMENT_BODY = /* glsl */ `
  * the weather (the terrain's grid and locked plots use it).
  * @param {THREE.Material} material
  * @param {{ dry?: number, snow?: number, uniforms?: Record<string, { value: unknown }>, fragmentHead?: string,
- *   fragmentBody?: string, key?: string }} [opts]
+ *   fragmentBody?: string, vertexHead?: string, vertexBody?: string, key?: string }} [opts] `vertexBody` runs after
+ *   `begin_vertex` (it can move `transformed`)
  */
-export function withWeather(material, { dry = 1, snow = 1, uniforms = {}, fragmentHead = '', fragmentBody = '', key = '' } = {}) {
+export function withWeather(material, { dry = 1, snow = 1, uniforms = {}, fragmentHead = '', fragmentBody = '', vertexHead = '', vertexBody = '', key = '' } = {}) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, WEATHER_UNIFORMS, uniforms);
-    shader.vertexShader = WEATHER_VERTEX_HEAD + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n${WEATHER_VERTEX_BODY}`);
+    shader.vertexShader = WEATHER_VERTEX_HEAD + vertexHead + shader.vertexShader
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${vertexBody}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>\n${WEATHER_VERTEX_BODY}`);
     shader.fragmentShader = `${WEATHER_FRAGMENT_HEAD}${fragmentHead}\n${shader.fragmentShader}`.replace(
       '#include <color_fragment>',
       `#include <color_fragment>\n#define DRY_STRENGTH ${dry.toFixed(2)}\n#define SNOW_STRENGTH ${snow.toFixed(2)}\n${WEATHER_FRAGMENT_BODY}\n${fragmentBody}`,
@@ -193,6 +215,10 @@ export function createWorldMaterials() {
   const m = {
     /** Faceted props, fences, buildings, rocks, trees. */
     flat: withWeather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, flatShading: true }), { dry: 0.6, key: 'flat' }),
+    /** Tree crowns that sway in the breeze (on High only: `buildWorldScene`'s `sway`). */
+    foliage: withWeather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, flatShading: true }), {
+      dry: 0.6, key: 'foliage', uniforms: SWAY_UNIFORMS, vertexHead: SWAY_VERTEX_HEAD, vertexBody: SWAY_VERTEX_BODY,
+    }),
     /** Soft shapes: people, carts, ground patches. */
     smooth: withWeather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }), { dry: 0.6, key: 'smooth' }),
     /** Paths: swept, so only a dusting of snow. */

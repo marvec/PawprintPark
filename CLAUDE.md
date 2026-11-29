@@ -41,6 +41,7 @@ bun scripts/screenshot.js <url> <out.png> # headless-Chrome screenshot (port 943
 bun scripts/world-mockup-shots.js [--only=a,b]   # world mockup screenshots, High and Low → docs/mockups/world/ (dev server on 5428)
 bun scripts/ui-mockup-shots.js [--only=phone,desktop] [--screens=hud,shop]   # UI mockup screenshots → docs/mockups/ui/
 bun scripts/people-mockup-shots.js [--only=a,b] [--perf] [--perf=landmarks]   # people and buildings mockup, High and Low → docs/mockups/people/; --perf prints the crowd's cost per tier, --perf=landmarks each landmark's own cost per tier
+bun scripts/big-zoo.js [--tiers=low,medium,high] [--phone]   # a late-game zoo (__pawprint.fillZoo) at each tier from near, mid and overview: screenshots, perf.json and the checklist's table → docs/game/m10/
 bun scripts/game-shots.js [--set=m08] [--only=desktop,phone] [--shots=walk,build]   # game screenshots → docs/game/<set>/ (m04 world and build mode, m05 animals, care and joining, m06 the tutorial, shop, market, statistics, prices, goals, level-up, m08 a busy zoo: staff, visitors, facilities, landmarks, the shelf and the wall, the staff sheet, m08b work areas, the prices per stand type and ride, ticket income, m09 events: an escape and its catch, a lion and the tranquilliser, the inspector and their reports, snow, a heat wave, the zoo at Halloween and Christmas), and a save-reload check
 ```
 
@@ -184,6 +185,13 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   `sellPlacement` (empty enclosures for `sellRefund` of the coins, pieces for `pieceRefund`; the gate, storehouse and
   entrance pieces stay), `buyPlot`, `addStars`, `enclosureNumber`. Refusals come back as a `reason`
   (`build.reason.*` in the strings).
+- `src/core/drawing.js` (PRD §17.1, milestone 10): what to draw, a pure function of the world, the camera and the
+  tier's budget. `chooseDrawn(items, camera, { budget, best, standins }, prev)`: nothing in the overview or off screen
+  (`inFrustum` against the camera's six planes); full models up to the budget in priority order (`priorityOf`:
+  selected, an active warning, a baby, then nearest the focus), each at the mesh resolution for its distance
+  (`resolutionAt`, capped by the tier); stand-ins for the rest on screen. Margins (`DRAW.margin`, `DRAW.keep`) stop
+  flicker at every switch. `animalItems(state, minute, { positionOf, selected, warned })`, `audibleOf(choices)` (the
+  animals that may make sounds). Staff use it too (`zoo-people.js`, the tier's `staffBudget`, no stand-ins).
 - `src/core/session.js`: `createSession(state, { map })`: one loaded zoo with its map, path network and walk grid;
   `step(dt, { move, paused })` is the main loop (clock, `runHour` each in-game hour, keeper, chore ring with its XP) and
   returns the clock's boundaries (`days` drives the autosave) and `happened` (births, deaths, illness, finished
@@ -329,7 +337,11 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   `rev` changes, keeping the terrain; one enclosure is rebuilt when its look changes (`lookKey`); animals walk to
   the feeder, the water and the toy, wander, play and sleep as `activityOf` says, babies use the baby model and
   juveniles a smaller adult; a joined enclosure's parts draw with the shared care and no fence between them, and its
-  animals wander all of it; an animal on the loose paces on the path in front of its enclosure; the sky, rain or
+  animals wander all of it; an animal on the loose paces on the path in front of its enclosure. Drawing a big zoo
+  (PRD §17.1, milestone 10): every animal keeps a light entry (where it is, what it's doing), and each frame
+  `chooseDrawn` (core/drawing.js) picks the full models (built at their mesh resolution, swapped when it changes,
+  dropped once faded out), the stand-ins and, zoomed out, nothing; `drawn()`, `audibleAnimals()` (the audio's hook),
+  `parts()` (for the perf report), `staffCount()`; the selected animal comes as `update`'s `selectedAnimal`. The sky, rain or
   snow and the ground follow the day's weather; keeper (in the golf cart on quick-travel once it unlocks), ghost (a piece's ghost is the
   piece itself), selection, join-target, land and work-area overlays (`setAreas`); the zoo's pieces and people (milestone 8: `pieces`,
   `pieceCentre(id)`, `anchorAt('piece:<id>')`, `crowdCount`, `iconCount`, `visitorList`, `staffFigures`,
@@ -358,7 +370,9 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   requirement with its proof, mockup review status, decisions to review).
 - `src/data/species.js`: the 233-species catalogue, **generated** from `docs/species.md` (a test checks they match).
 - `src/data/palette.js`, `src/data/quality.js`: world colours; quality tiers (`low`/`medium`/`high`: DPR cap,
-  shadows, geometry detail, animal draw budget, `visitorCap` 40/80/150 walking visitors).
+  shadows and their small map, geometry detail, `animalBudget` 40/80/150 full models, `staffBudget` 12/24/40,
+  `bestMesh` low/medium/high, `standinTriangles`, `visitorCap` 40/80/150 walking visitors, `sway` on High);
+  `MESH_DETAIL` (the builder's detail per resolution) and `DRAW` (the distances, margins and fade of drawing a big zoo).
 - `src/scene/animals/`: code-built animals, one skinned mesh each. `buildAnimal(id, { sex, age, seed, detail, cache })`
   → `{ group, rig, look }`; `animate(rig, pose, t, opts)` with poses `idle | walk | eat | sleep`. Pass the quality
   tier's `detail`; `cache: true` shares geometry per species, sex, age and detail. A code-built quad cage (`cage.js`:
@@ -372,7 +386,11 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   travels in bone 0 of the skeleton. Detail tiers (`detailSettings` in `index.js`) sample the same limit surface:
   high subdivides the cage twice, low subdivides the same cage once, and medium subdivides once a cage with twice
   the rings. Animating resets the bones to rest every frame and never touches the animal's own position, rotation or
-  scale.
+  scale. `shadowDetail` adds a coarser `rig.shadow` mesh on the same skeleton that only the sun's shadow camera sees
+  (`SHADOW_LAYER`), so shadows always come from the low mesh. Each model fades in and out with an ordered dither
+  (`setAnimalFade(mesh, 0–1)`, no transparency sorting). `standins.js` (`createStandins({ triangles })`): distant
+  animals as one instanced mesh per species, the Low model posed and frozen (statues.js), with an idle bob
+  (`STANDIN_UNIFORMS`), the coat's seed and a fade per instance; `set(list)` each frame.
 - `src/scene/world/`: the world scene (approved visuals feed milestone 4). One tile is `TILE` = 2 m; map heights
   are in tiles too.
   - `index.js`: `buildWorldScene({ map, plots, placements, network, name, materials, detail, sign, terrain, reserved })`
@@ -385,7 +403,9 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     enclosure); `withinAll(kits, frame, fn)`; `placementFrame(rect, rot)` (local +z = the placement's front);
     `createWorldMaterials()`; `WEATHER_UNIFORMS` (`uSnow`, `uWet`, `uDry`) shared by every world material.
   - `terrain.js`: 5×5 terrain chunks (the shader draws the grid, plot borders and muted locked plots), water,
-    land beyond the map, paths with kerbs, instanced trees and rocks (cleared under footprints and paths).
+    land beyond the map, paths with kerbs, instanced trees and rocks (cleared under footprints and paths) split into
+    the same chunks so the camera culls them (`scatter.counts.chunks`); the crowns in `materials.foliage`, which
+    sways (`SWAY_UNIFORMS`, kit.js) when `buildWorldScene` gets `sway` (High).
   - `enclosures.js`: `buildEnclosure(placement, look, ctx)`: biome ground, fences per biome (`BIOME_LOOKS`) in
     `new`/`worn`/`broken`, habitat levels 0–3 (more plants; glass panes and an info board from 2; a viewing deck,
     flower beds and a pond at 3), equipment, poop and dirt, the Reptile House (tanks, liftable roof) and the Aviary
@@ -398,7 +418,8 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     zoo up to the tier's `visitorCap`, along the paths, sitting on benches and looking into the pens, each with an
     icon from `emotionFor`; staff on shift walking the keeper's grid to their last task and working there, guards
     patrolling; the welfare inspector on a visit walking from enclosure to enclosure; visitors fleeing an animal on
-    the loose; holiday outfits (`setHoliday`); litter on the paths; `settle()`).
+    the loose; holiday outfits (`setHoliday`); litter on the paths; `settle()`; staff drawn by `chooseDrawn` up to the
+    tier's `staffBudget`, nearest the focus, the inspector first: `staffCount`).
   - People and buildings (milestone 7 and 7b mockup; M8 places them in the game): `crowd.js` (`createCrowd`: visitors and
     staff as one instanced figure plus one instanced mesh per item kind, colours, shape and pose per instance, limbs
     posed in the vertex shader; `createPeopleGeometries(detail)`, `createCrowdMaterials`, `ITEMS`, `PERSON_POSES`
@@ -452,6 +473,10 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   (`market` i, `part` `sell:id`, `stats` tab, `prices` fee step or tab `stands`/`rides`, `goals` tab, `stars`, `shop`
   section, `areas` an area id), `.goals(awards)`
   (fill the goals; `true` runs the year's awards), `.tip(id)`.
+- Drawing a big zoo (milestone 10): `__pawprint.fillZoo({ animals, staff })` (every plot, XL and L enclosures of
+  every v1 biome, 1,100 animals and 110 staff by default; the clock stops), `.drawn()` (full models by mesh, stand-ins,
+  the overview, staff drawn of those on shift), `.perf()` (this frame's triangles and draw calls, the main and shadow
+  passes and the shadow pass's share, per part of the scene).
 - Events (milestone 9): `__pawprint.weather(id)` (today's weather until midnight: `sun`, `rain`, `snow`, `heat`;
   without an id, today's weather and temperature), `.escape(id)` (an animal out through its fence now),
   `.catch(id, { by, ring })` (`keeper`: the keeper beside it holding the action button, the ring `ring` full; `guard`

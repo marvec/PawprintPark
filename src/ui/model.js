@@ -121,6 +121,47 @@ export function placeOf(state, id) {
   return p.kind === 'enclosure' ? { biome: p.biome, n: enclosureNumber(state, p.id) } : { building: p.kind };
 }
 
+/**
+ * The overview's badges (PRD §17.1): one per enclosure with animals, with its most numerous species, the animal
+ * count and its warnings (the enclosure's and its animals', one per kind, critical first, at most three).
+ * @param {import('../core/alerts.js').Alert[]} [alerts]
+ * @returns {{ id: number, species: string, count: number, warnings: { kind: string, level: string }[] }[]}
+ */
+export function badgesModel(state, minute = state.clock.minute, alerts) {
+  const w = warningsOf(state, minute, alerts);
+  const out = [];
+  for (const p of state.placements) {
+    if (p.kind !== 'enclosure' || p.joined != null) continue;
+    const residents = state.animals.filter((a) => a.enclosure === p.id);
+    if (!residents.length) continue;
+    const bySpecies = new Map();
+    for (const a of residents) bySpecies.set(a.species, (bySpecies.get(a.species) ?? 0) + 1);
+    const species = [...bySpecies.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0][0];
+    const kinds = new Map();
+    const add = (x) => {
+      const cur = kinds.get(x.kind);
+      if (!cur || (x.level === 'critical' && cur.level !== 'critical')) kinds.set(x.kind, { kind: x.kind, level: x.level });
+    };
+    for (const x of w.enclosures.get(p.id) ?? []) add(x);
+    for (const a of residents) if (w.animals.has(a.id)) add(w.animals.get(a.id));
+    const warnings = [...kinds.values()].sort((x, y) => Number(y.level === 'critical') - Number(x.level === 'critical')).slice(0, 3);
+    out.push({ id: p.id, species, count: residents.length, warnings });
+  }
+  return out;
+}
+
+/** A badge's animal list: the enclosure, its animals with their hunger and worst warning (the approved M3 popover). */
+export function badgeListModel(ctx, state, id, minute = state.clock.minute, alerts) {
+  const p = headOf(state, state.placements.find((q) => q.id === id));
+  if (!p) return null;
+  const w = warningsOf(state, minute, alerts);
+  const animals = state.animals
+    .filter((a) => a.enclosure === p.id)
+    .map((a) => ({ id: a.id, name: animalName(ctx, a), species: a.species, sex: a.sex, stage: lifeStage(a, minute), food: Math.round(a.stats.food), warn: w.animals.get(a.id) ?? null }));
+  const species = [...new Set(animals.map((a) => a.species))];
+  return { id: p.id, place: placeOf(state, p.id), animals, species: species[0] ?? null, count: animals.length, mixed: species.length > 1 };
+}
+
 /** Alert params in words: animals by name, foods, species, illnesses and severities translated. */
 export function alertText(ctx, state, al) {
   const params = { ...al.params };

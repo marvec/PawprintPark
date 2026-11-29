@@ -1,0 +1,974 @@
+{
+  "low": {
+    "filled": {
+      "enclosures": 103,
+      "animals": 1100,
+      "staff": 110,
+      "ms": 55141
+    },
+    "views": {
+      "near": {
+        "quality": "low",
+        "distance": 34,
+        "total": {
+          "draws": 90,
+          "tris": 297653
+        },
+        "mainPass": {
+          "draws": 90,
+          "tris": 297653
+        },
+        "shadowPass": {
+          "draws": 0,
+          "tris": 0,
+          "share": 0,
+          "drawShare": 0
+        },
+        "parts": {
+          "terrain": {
+            "draws": 11,
+            "tris": 38686
+          },
+          "trees, rocks": {
+            "draws": 11,
+            "tris": 1362
+          },
+          "paths": {
+            "draws": 1,
+            "tris": 60734
+          },
+          "enclosures, gate, lamps": {
+            "draws": 28,
+            "tris": 107136
+          },
+          "animals (full)": {
+            "draws": 14,
+            "tris": 42656
+          },
+          "stand-ins": {
+            "draws": 0,
+            "tris": 0
+          },
+          "visitors, staff": {
+            "draws": 23,
+            "tris": 46119
+          },
+          "pieces": {
+            "draws": 0,
+            "tris": 0
+          },
+          "keeper, cart": {
+            "draws": 0,
+            "tris": 0
+          },
+          "sky, weather": {
+            "draws": 2,
+            "tris": 960
+          }
+        },
+        "drawn": {
+          "overview": false,
+          "full": 14,
+          "standin": 0,
+          "standinsDrawn": 0,
+          "staff": {
+            "shown": 4,
+            "onShift": 110
+          },
+          "models": {
+            "low": 14
+          }
+        },
+        "memory": {
+          "geometries": 138,
+          "textures": 20,
+          "programs": 21
+        }
+      },
+      "mid": {
+        "quality": "low",
+        "distance": 80,
+        "total": {
+          "draws": 141,
+          "tris": 437239
+        },
+        "mainPass": {
+          "draws": 141,
+          "tris": 437239
+        },
+        "shadowPass": {
+          "draws": 0,
+          "tris": 0,
+          "share": 0,
+          "drawShare": 0
+        },
+        "parts": {
+          "terrain": {
+            "draws": 14,
+            "tris": 52510
+          },
+          "trees, rocks": {
+            "draws": 16,
+            "tris": 4554
+          },
+          "paths": {
+            "draws": 1,
+            "tris": 60734
+          },
+          "enclosures, gate, lamps": {
+            "draws": 50,
+            "tris": 179816
+          },
+          "animals (full)": {
+            "draws": 25,
+            "tris": 76784
+          },
+          "stand-ins": {
+            "draws": 5,
+            "tris": 6518
+          },
+          "visitors, staff": {
+            "draws": 28,
+            "tris": 55363
+          },
+          "pieces": {
+            "draws": 0,
+            "tris": 0
+          },
+          "keeper, cart": {
+            "draws": 0,
+            "tris": 0
+          },
+          "sky, weather": {
+            "draws": 2,
+            "tris": 960
+          }
+        },
+        "drawn": {
+          "overview": false,
+          "full": 25,
+          "standin": 41,
+          "standinsDrawn": 41,
+          "staff": {
+            "shown": 12,
+            "onShift": 110
+          },
+          "models": {
+            "low": 25
+          }
+        },
+        "memory": {
+          "geometries": 175,
+          "textures": 31,
+          "programs": 22
+        }
+      },
+      "overview": {
+        "quality": "low",
+        "distance": 300,
+        "total": {
+          "draws": 240,
+          "tris": 753445
+        },
+        "mainPass": {
+          "draws": 240,
+          "tris": 753445
+        },
+        "shadowPass": {
+          "draws": 0,
+          "tris": 0,
+          "share": 0,
+          "drawShare": 0
+        },
+        "parts": {
+          "terrain": {
+            "draws": 22,
+            "tris": 89374
+          },
+          "trees, rocks": {
+            "draws": 38,
+            "tris": 6726
+          },
+          "paths": {
+            "draws": 1,
+            "tris": 60734
+          },
+          "enclosures, gate, lamps": {
+            "draws": 164,
+            "tris": 553940
+          },
+          "animals (full)": {
+            "draws": 0,
+            "tris": 0
+          },
+          "stand-ins": {
+            "draws": 0,
+            "tris": 0
+          },
+          "visitors, staff": {
+            "draws": 13,
+            "tris": 41711
+          },
+          "pieces": {
+            "draws": 0,
+            "tris": 0
+          },
+          "keeper, cart": {
+            "draws": 0,
+            "tris": 0
+          },
+          "sky, weather": {
+            "draws": 2,
+            "tris": 960
+          }
+        },
+        "drawn": {
+          "overview": true,
+          "full": 0,
+          "standin": 0,
+          "standinsDrawn": 0,
+          "staff": {
+            "shown": 0,
+            "onShift": 110
+          },
+          "models": {}
+        },
+        "memory": {
+          "geometries": 288,
+          "textures": 6,
+          "programs": 23
+        }
+      }
+    }
+  },
+  "medium": {
+    "filled": {
+      "enclosures": 103,
+      "animals": 1100,
+      "staff": 110,
+      "ms": 57058
+    },
+    "views": {
+      "near": {
+        "quality": "medium",
+        "distance": 34,
+        "total": {
+          "draws": 133,
+          "tris": 638348
+        },
+        "mainPass": {
+          "draws": 92,
+          "tris": 406561
+        },
+        "shadowPass": {
+          "draws": 41,
+          "tris": 231787,
+          "share": 36,
+          "drawShare": 31
+        },
+        "parts": {
+          "terrain": {
+            "draws": 11,
+            "tris": 38686
+          },
+          "trees, rocks": {
+            "draws": 16,
+            "tris": 1698
+          },
+          "paths": {
+            "draws": 1,
+            "tris": 60734
+          },
+          "enclosures, gate, lamps": {
+            "draws": 40,
+            "tris": 198290
+          },
+          "animals (full)": {
+            "draws": 14,
+            "tris": 57312
+          },
+          "stand-ins": {
+            "draws": 0,
+            "tris": 0
+          },
+          "visitors, staff": {
+            "draws": 49,
+            "tris": 280668
+          },
+          "pieces": {
+            "draws": 0,
+            "tris": 0
+          },
+          "keeper, cart": {
+            "draws": 0,
+            "tris": 0
+          },
+          "sky, weather": {
+            "draws": 2,
+            "tris": 960
+          }
+        },
+        "drawn": {
+          "overview": false,
+          "full": 14,
+          "standin": 0,
+          "standinsDrawn": 0,
+          "staff": {
+            "shown": 4,
+            "onShift": 110
+          },
+          "models": {
+            "medium": 14
+          }
+        },
+        "memory": {
+          "geometries": 147,
+          "textures": 22,
+          "programs": 29
+        }
+      },
+      "mid": {
+        "quality": "medium",
+        "distance": 80,
+        "total": {
+          "draws": 224,
+          "tris": 963274
+        },
+        "mainPass": {
+          "draws": 142,
+          "tris": 551153
+        },
+        "shadowPass": {
+          "draws": 82,
+          "tris": 412121,
+          "share": 43,
+          "drawShare": 37
+        },
+        "parts": {
+          "terrain": {
+            "draws": 14,
+            "tris": 52510
+          },
+          "trees, rocks": {
+            "draws": 29,
+            "tris": 5820
+          },
+          "paths": {
+            "draws": 1,
+            "tris": 60734
+          },
+          "enclosures, gate, lamps": {
+            "draws": 76,
+            "tris": 390104
+          },
+          "animals (full)": {
+            "draws": 40,
+            "tris": 132352
+          },
+          "stand-ins": {
+            "draws": 5,
+            "tris": 9794
+          },
+          "visitors, staff": {
+            "draws": 57,
+            "tris": 311000
+          },
+          "pieces": {
+            "draws": 0,
+            "tris": 0
+          },
+          "keeper, cart": {
+            "draws": 0,
+            "tris": 0
+          },
+          "sky, weather": {
+            "draws": 2,
+            "tris": 960
+          }
+        },
+        "drawn": {
+          "overview": false,
+          "full": 25,
+          "standin": 41,
+          "standinsDrawn": 41,
+          "staff": {
+            "shown": 13,
+            "onShift": 110
+          },
+          "models": {
+            "medium": 10,
+            "low": 15
+          }
+        },
+        "memory": {
+          "geometries": 193,
+          "textures": 33,
+          "programs": 30
+        }
+      },
+      "overview": {
+        "quality": "medium",
+        "distance": 300,
+        "total": {
+          "draws": 458,
+          "tris": 1843392
+        },
+        "mainPass": {
+          "draws": 241,
+          "tris": 845179
+        },
+        "shadowPass": {
+          "draws": 217,
+          "tris": 998213,
+          "share": 54,
+          "drawShare": 47
+        },
+        "parts": {
+          "terrain": {
+            "draws": 22,
+            "tris": 89374
+          },
+          "trees, rocks": {
+            "draws": 112,
+            "tris": 21054
+          },
+          "paths": {
+            "draws": 1,
+            "tris": 60734
+          },
+          "enclosures, gate, lamps": {
+            "draws": 283,
+            "tris": 1399090
+          },
+          "animals (full)": {
+            "draws": 0,
+            "tris": 0
+          },
+          "stand-ins": {
+            "draws": 0,
+            "tris": 0
+          },
+          "visitors, staff": {
+            "draws": 28,
+            "tris": 266970
+          },
+          "pieces": {
+            "draws": 4,
+            "tris": 716
+          },
+          "keeper, cart": {
+            "draws": 6,
+            "tris": 4494
+          },
+          "sky, weather": {
+            "draws": 2,
+            "tris": 960
+          }
+        },
+        "drawn": {
+          "overview": true,
+          "full": 0,
+          "standin": 0,
+          "standinsDrawn": 0,
+          "staff": {
+            "shown": 0,
+            "onShift": 110
+          },
+          "models": {}
+        },
+        "memory": {
+          "geometries": 332,
+          "textures": 8,
+          "programs": 31
+        }
+      }
+    }
+  },
+  "high": {
+    "filled": {
+      "enclosures": 103,
+      "animals": 1100,
+      "staff": 110,
+      "ms": 57264
+    },
+    "views": {
+      "near": {
+        "quality": "high",
+        "distance": 34,
+        "total": {
+          "draws": 135,
+          "tris": 945300
+        },
+        "mainPass": {
+          "draws": 93,
+          "tris": 571548
+        },
+        "shadowPass": {
+          "draws": 42,
+          "tris": 373752,
+          "share": 40,
+          "drawShare": 31
+        },
+        "parts": {
+          "terrain": {
+            "draws": 11,
+            "tris": 38686
+          },
+          "trees, rocks": {
+            "draws": 16,
+            "tris": 2778
+          },
+          "paths": {
+            "draws": 1,
+            "tris": 60734
+          },
+          "enclosures, gate, lamps": {
+            "draws": 40,
+            "tris": 198290
+          },
+          "animals (full)": {
+            "draws": 14,
+            "tris": 80272
+          },
+          "stand-ins": {
+            "draws": 0,
+            "tris": 0
+          },
+          "visitors, staff": {
+            "draws": 51,
+            "tris": 563580
+          },
+          "pieces": {
+            "draws": 0,
+            "tris": 0
+          },
+          "keeper, cart": {
+            "draws": 0,
+            "tris": 0
+          },
+          "sky, weather": {
+            "draws": 2,
+            "tris": 960
+          }
+        },
+        "drawn": {
+          "overview": false,
+          "full": 14,
+          "standin": 0,
+          "standinsDrawn": 0,
+          "staff": {
+            "shown": 4,
+            "onShift": 110
+          },
+          "models": {
+            "medium": 11,
+            "high": 3
+          }
+        },
+        "memory": {
+          "geometries": 152,
+          "textures": 22,
+          "programs": 30
+        }
+      },
+      "mid": {
+        "quality": "high",
+        "distance": 80,
+        "total": {
+          "draws": 226,
+          "tris": 1258992
+        },
+        "mainPass": {
+          "draws": 143,
+          "tris": 703192
+        },
+        "shadowPass": {
+          "draws": 83,
+          "tris": 555800,
+          "share": 44,
+          "drawShare": 37
+        },
+        "parts": {
+          "terrain": {
+            "draws": 14,
+            "tris": 52510
+          },
+          "trees, rocks": {
+            "draws": 29,
+            "tris": 12660
+          },
+          "paths": {
+            "draws": 1,
+            "tris": 60734
+          },
+          "enclosures, gate, lamps": {
+            "draws": 76,
+            "tris": 390104
+          },
+          "animals (full)": {
+            "draws": 40,
+            "tris": 132352
+          },
+          "stand-ins": {
+            "draws": 5,
+            "tris": 13052
+          },
+          "visitors, staff": {
+            "draws": 59,
+            "tris": 596620
+          },
+          "pieces": {
+            "draws": 0,
+            "tris": 0
+          },
+          "keeper, cart": {
+            "draws": 0,
+            "tris": 0
+          },
+          "sky, weather": {
+            "draws": 2,
+            "tris": 960
+          }
+        },
+        "drawn": {
+          "overview": false,
+          "full": 25,
+          "standin": 41,
+          "standinsDrawn": 41,
+          "staff": {
+            "shown": 13,
+            "onShift": 110
+          },
+          "models": {
+            "medium": 10,
+            "low": 15
+          }
+        },
+        "memory": {
+          "geometries": 199,
+          "textures": 33,
+          "programs": 31
+        }
+      },
+      "overview": {
+        "quality": "high",
+        "distance": 300,
+        "total": {
+          "draws": 459,
+          "tris": 2152210
+        },
+        "mainPass": {
+          "draws": 242,
+          "tris": 993372
+        },
+        "shadowPass": {
+          "draws": 217,
+          "tris": 1158838,
+          "share": 54,
+          "drawShare": 47
+        },
+        "parts": {
+          "terrain": {
+            "draws": 22,
+            "tris": 89374
+          },
+          "trees, rocks": {
+            "draws": 112,
+            "tris": 48414
+          },
+          "paths": {
+            "draws": 1,
+            "tris": 60734
+          },
+          "enclosures, gate, lamps": {
+            "draws": 283,
+            "tris": 1399090
+          },
+          "animals (full)": {
+            "draws": 0,
+            "tris": 0
+          },
+          "stand-ins": {
+            "draws": 0,
+            "tris": 0
+          },
+          "visitors, staff": {
+            "draws": 29,
+            "tris": 548380
+          },
+          "pieces": {
+            "draws": 4,
+            "tris": 764
+          },
+          "keeper, cart": {
+            "draws": 6,
+            "tris": 4494
+          },
+          "sky, weather": {
+            "draws": 2,
+            "tris": 960
+          }
+        },
+        "drawn": {
+          "overview": true,
+          "full": 0,
+          "standin": 0,
+          "standinsDrawn": 0,
+          "staff": {
+            "shown": 0,
+            "onShift": 110
+          },
+          "models": {}
+        },
+        "memory": {
+          "geometries": 338,
+          "textures": 8,
+          "programs": 32
+        }
+      }
+    }
+  },
+  "medium-phone": {
+    "filled": {
+      "enclosures": 103,
+      "animals": 1100,
+      "staff": 110,
+      "ms": 56769
+    },
+    "views": {
+      "near": {
+        "quality": "medium",
+        "distance": 34,
+        "total": {
+          "draws": 107,
+          "tris": 549344
+        },
+        "mainPass": {
+          "draws": 66,
+          "tris": 319290
+        },
+        "shadowPass": {
+          "draws": 41,
+          "tris": 230054,
+          "share": 42,
+          "drawShare": 38
+        },
+        "parts": {
+          "terrain": {
+            "draws": 8,
+            "tris": 24862
+          },
+          "trees, rocks": {
+            "draws": 11,
+            "tris": 1122
+          },
+          "paths": {
+            "draws": 1,
+            "tris": 60734
+          },
+          "enclosures, gate, lamps": {
+            "draws": 28,
+            "tris": 152208
+          },
+          "animals (full)": {
+            "draws": 8,
+            "tris": 32256
+          },
+          "stand-ins": {
+            "draws": 0,
+            "tris": 0
+          },
+          "visitors, staff": {
+            "draws": 49,
+            "tris": 277202
+          },
+          "pieces": {
+            "draws": 0,
+            "tris": 0
+          },
+          "keeper, cart": {
+            "draws": 0,
+            "tris": 0
+          },
+          "sky, weather": {
+            "draws": 2,
+            "tris": 960
+          }
+        },
+        "drawn": {
+          "overview": false,
+          "full": 8,
+          "standin": 0,
+          "standinsDrawn": 0,
+          "staff": {
+            "shown": 3,
+            "onShift": 110
+          },
+          "models": {
+            "medium": 8
+          }
+        },
+        "memory": {
+          "geometries": 110,
+          "textures": 15,
+          "programs": 27
+        }
+      },
+      "mid": {
+        "quality": "medium",
+        "distance": 80,
+        "total": {
+          "draws": 160,
+          "tris": 772280
+        },
+        "mainPass": {
+          "draws": 88,
+          "tris": 392515
+        },
+        "shadowPass": {
+          "draws": 72,
+          "tris": 379765,
+          "share": 49,
+          "drawShare": 45
+        },
+        "parts": {
+          "terrain": {
+            "draws": 11,
+            "tris": 38686
+          },
+          "trees, rocks": {
+            "draws": 21,
+            "tris": 2628
+          },
+          "paths": {
+            "draws": 1,
+            "tris": 60734
+          },
+          "enclosures, gate, lamps": {
+            "draws": 51,
+            "tris": 313346
+          },
+          "animals (full)": {
+            "draws": 22,
+            "tris": 70464
+          },
+          "stand-ins": {
+            "draws": 3,
+            "tris": 1670
+          },
+          "visitors, staff": {
+            "draws": 49,
+            "tris": 283792
+          },
+          "pieces": {
+            "draws": 0,
+            "tris": 0
+          },
+          "keeper, cart": {
+            "draws": 0,
+            "tris": 0
+          },
+          "sky, weather": {
+            "draws": 2,
+            "tris": 960
+          }
+        },
+        "drawn": {
+          "overview": false,
+          "full": 13,
+          "standin": 6,
+          "standinsDrawn": 7,
+          "staff": {
+            "shown": 5,
+            "onShift": 110
+          },
+          "models": {
+            "medium": 4,
+            "low": 9
+          }
+        },
+        "memory": {
+          "geometries": 135,
+          "textures": 20,
+          "programs": 29
+        }
+      },
+      "overview": {
+        "quality": "medium",
+        "distance": 300,
+        "total": {
+          "draws": 327,
+          "tris": 1496886
+        },
+        "mainPass": {
+          "draws": 110,
+          "tris": 498673
+        },
+        "shadowPass": {
+          "draws": 217,
+          "tris": 998213,
+          "share": 67,
+          "drawShare": 66
+        },
+        "parts": {
+          "terrain": {
+            "draws": 15,
+            "tris": 57118
+          },
+          "trees, rocks": {
+            "draws": 91,
+            "tris": 18756
+          },
+          "paths": {
+            "draws": 1,
+            "tris": 60734
+          },
+          "enclosures, gate, lamps": {
+            "draws": 180,
+            "tris": 1087138
+          },
+          "animals (full)": {
+            "draws": 0,
+            "tris": 0
+          },
+          "stand-ins": {
+            "draws": 0,
+            "tris": 0
+          },
+          "visitors, staff": {
+            "draws": 28,
+            "tris": 266970
+          },
+          "pieces": {
+            "draws": 4,
+            "tris": 716
+          },
+          "keeper, cart": {
+            "draws": 6,
+            "tris": 4494
+          },
+          "sky, weather": {
+            "draws": 2,
+            "tris": 960
+          }
+        },
+        "drawn": {
+          "overview": true,
+          "full": 0,
+          "standin": 0,
+          "standinsDrawn": 0,
+          "staff": {
+            "shown": 0,
+            "onShift": 110
+          },
+          "models": {}
+        },
+        "memory": {
+          "geometries": 257,
+          "textures": 7,
+          "programs": 30
+        }
+      }
+    }
+  }
+}

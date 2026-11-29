@@ -685,6 +685,7 @@ export const STRINGS = {
     // ---- Overview badges (PRD §17.1) ----
     'badge.count': { one: '{count} {species}', other: '{count} animals: {species} and more' },
     'badge.goThere': 'Go there',
+    'badge.species': '{count} × {species}',
     'badge.enclosure': 'Enclosure',
 
     // ---- Zoopedia (PRD §14) ----

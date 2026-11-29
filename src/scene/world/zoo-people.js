@@ -18,6 +18,8 @@ import { createRng, hashString } from '../../core/rng.js';
 import { onShift, zoneOf } from '../../core/staff.js';
 import { HOURS_PER_DAY, MINUTES_PER_HOUR } from '../../core/time.js';
 import { emotionFor, emotionMix } from '../../core/visitors.js';
+import { chooseDrawn } from '../../core/drawing.js';
+import { DRAW } from '../../data/quality.js';
 import { CROWD_UNIFORMS, createCrowd, createCrowdMaterials, createPeopleGeometries } from './crowd.js';
 import { createEmotionIcons } from './emotions.js';
 import { addLitterBit } from './facilities.js';
@@ -25,6 +27,9 @@ import { groundY, TILE } from './index.js';
 import { createKit } from './kit.js';
 import { staffLook, visitorLook } from './people-looks.js';
 import { pieceFrame } from './zoo-pieces.js';
+
+/** Staff figures are cheap instances: they're drawn as far out as the animals' stand-ins, up to the staff budget. */
+const STAFF_DRAW = { ...DRAW, full: DRAW.standin };
 
 /** Litter drawn on the paths at most (the core may count more). */
 export const LITTER_DRAWN = 90;
@@ -42,7 +47,7 @@ export function headTop(look, pose) {
  *   detail: number, cap: number, shadows: boolean, atlas: THREE.Texture | null, holiday?: string | null }} opts `cap` is the
  *   tier's `visitorCap`; `atlas` the emotion icons' painted atlas (null in tests); `holiday` the outfits they wear
  */
-export function createZooPeople({ map, materials, detail, cap, shadows, atlas, holiday = null }) {
+export function createZooPeople({ map, materials, detail, cap, shadows, atlas, holiday = null, staffBudget = Infinity }) {
   const n = map.size;
   const group = new THREE.Group();
   group.name = 'people';
@@ -285,11 +290,33 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas, h
     return { x: d.x + 0.5, z: d.z + 0.5 };
   }
 
-  function stepStaff(state, grid, dt, inspector) {
+  /** Last frame's staff choices, for the selection's margins. */
+  let staffChoices = new Map();
+  /** Staff on shift and drawn now, and all on shift. */
+  let staffShown = 0;
+  let staffOn = 0;
+
+  function stepStaff(state, grid, dt, inspector, camera) {
     const hour = Math.floor(state.clock.minute / MINUTES_PER_HOUR);
-    const on = (state.staff ?? []).filter((m) => onShift(m, hour % HOURS_PER_DAY));
+    const shift = (state.staff ?? []).filter((m) => onShift(m, hour % HOURS_PER_DAY));
     // The welfare inspector walks round like staff while they visit.
-    if (inspector) on.push({ id: -1, role: 'inspector', seed: hashString(`${state.seed}:inspector:${inspector.year}`), night: false });
+    if (inspector) shift.push({ id: -1, role: 'inspector', seed: hashString(`${state.seed}:inspector:${inspector.year}`), night: false });
+    staffOn = shift.length;
+    // Staff follow the animals' rule with a smaller budget (PRD §17.1): the nearest the camera's focus, on screen; the
+    // inspector first. Where someone is: their figure, or where they're heading.
+    const targets = new Map(shift.map((m) => [m.id, targetOf(state, m, grid, hour)]));
+    const items = shift.map((m) => {
+      const f = figures.get(m.id);
+      const to = targets.get(m.id);
+      const at = f ? f.k : to.x >= 0 ? to : spawn(state, m);
+      return { id: m.id, x: at.x * TILE, y: groundY(map, at.x * TILE, at.z * TILE), z: at.z * TILE, r: 1, selected: m.role === 'inspector' };
+    });
+    const sel = camera
+      ? chooseDrawn(items, camera, { budget: staffBudget, standins: false }, staffChoices, STAFF_DRAW)
+      : { choices: new Map(items.map((it, i) => [it.id, { mode: i < staffBudget ? 'full' : 'none' }])) };
+    staffChoices = sel.choices;
+    const on = shift.filter((m) => staffChoices.get(m.id)?.mode === 'full');
+    staffShown = on.length;
     const key = on.map((m) => `${m.id}:${m.role}`).join(',');
     if (key !== staffKey) {
       staffKey = key;
@@ -303,14 +330,17 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas, h
       for (const id of [...figures.keys()]) if (!keep.has(id)) figures.delete(id);
       for (const m of on) {
         const look = staffLook(m.role, m.seed);
-        const cur = figures.get(m.id) ?? { k: { ...(m.role === 'inspector' ? gateSpot(state) : spawn(state, m)), facing: 0 }, route: [], target: '', pose: 'idle', role: m.role };
+        // Someone coming into view appears where they're heading (the inspector at the gate when they arrive).
+        const to = targets.get(m.id);
+        const start = m.role === 'inspector' && !figures.size ? gateSpot(state) : to.x >= 0 ? { x: to.x, z: to.z } : spawn(state, m);
+        const cur = figures.get(m.id) ?? { k: { ...start, facing: 0 }, route: [], target: '', pose: 'idle', role: m.role };
         cur.index = staffCrowd.add(look, { pose: 'idle', phase: m.seed * 0.31 });
         figures.set(m.id, cur);
       }
     }
     for (const m of on) {
       const f = figures.get(m.id);
-      const to = targetOf(state, m, grid, hour);
+      const to = targets.get(m.id);
       if (to.key !== f.target) {
         f.target = to.key;
         f.route = to.x < 0 ? [] : (findRoute(grid, n, f.k.x, f.k.z, to.x, to.z) ?? []);
@@ -369,16 +399,20 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas, h
      * One frame: the visitors in the park (up to the cap), the staff on shift and the litter.
      * @param {number} t animation time (seconds)
      */
-    update(state, grid, t, dt, { inspector = null } = {}) {
+    update(state, grid, t, dt, { inspector = null, camera = null } = {}) {
       CROWD_UNIFORMS.uPeopleTime.value = t;
       icons.uniforms.uTime.value = t;
       stepVisitors(state, Math.min(cap, Math.round(state.crowd?.inPark ?? 0)), dt);
-      stepStaff(state, grid, dt, inspector);
+      stepStaff(state, grid, dt, inspector, camera);
       syncLitter(state, false);
     },
     setHoliday,
     get holiday() {
       return holiday;
+    },
+    /** Staff drawn now (up to the tier's staff budget) and staff on shift. */
+    get staffCount() {
+      return { shown: staffShown, onShift: staffOn };
     },
     /** Visitors shown now. */
     get visitorCount() {

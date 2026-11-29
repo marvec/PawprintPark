@@ -128,16 +128,22 @@ describe('the view of staff, visitors and pieces (milestone 8)', async () => {
     const { session, state, pen } = setup();
     const scene = new THREE.Scene();
     const view = createWorldView(scene, session, { quality: 'low', sign: () => null });
-    view.update(camera, rig, 0, { walking: false, dt: 0.016 });
+    // Staff off screen aren't drawn (PRD §17.1): this camera looks down on the start area from higher up.
+    const wide = new THREE.PerspectiveCamera(38, 1, 0.3, 5000);
+    wide.position.set(250, 110, 540);
+    wide.lookAt(250, 0, 455);
+    wide.updateMatrixWorld();
+    const wideRig = { target: new THREE.Vector3(250, 0, 455), dist: 100 };
+    view.update(wide, wideRig, 0, { walking: false, dt: 0.016 });
     expect(view.staffFigures().map((f) => f.role).sort()).toEqual(['caretaker', 'guard']);
-    for (let i = 0; i < 400; i++) view.update(camera, rig, i * 0.1, { walking: false, dt: 0.1 });
+    for (let i = 0; i < 400; i++) view.update(wide, wideRig, i * 0.1, { walking: false, dt: 0.1 });
     const caretaker = view.staffFigures().find((f) => f.role === 'caretaker');
     expect(caretaker.pose).toBe('work');
     const r = { x0: pen.x * 2, z0: pen.z * 2, x1: (pen.x + 6) * 2, z1: (pen.z + 6) * 2 };
     expect(caretaker.x > r.x0 - 3 && caretaker.x < r.x1 + 3 && caretaker.z > r.z0 - 3 && caretaker.z < r.z1 + 3).toBe(true);
     // Night: the day shift goes home.
     state.clock.minute += 11 * 60;
-    view.update(camera, rig, 50, { walking: false, dt: 0.016 });
+    view.update(wide, wideRig, 50, { walking: false, dt: 0.016 });
     expect(view.staffFigures()).toEqual([]);
     view.dispose();
   }, 30000);
@@ -181,4 +187,88 @@ describe('the view of staff, visitors and pieces (milestone 8)', async () => {
     view.dispose();
     expect([...live].filter((r) => !animalParts.has(r))).toEqual([]);
   }, 30000);
+});
+
+describe('drawing a big zoo (milestone 10, PRD §17.1)', async () => {
+  const { createWorldView } = await import('../src/game/view.js');
+  const { SHADOW_LAYER } = await import('../src/scene/animals/index.js');
+
+  /** Sixty goats in the second starting pen, and a camera close over it. */
+  function crowded() {
+    const { session, state, pen } = setup();
+    for (let i = 0; i < 60; i++) createAnimal(state, { species: 'domestic-goat', sex: i % 2 ? 'female' : 'male', enclosure: pen.id, bornMinute: state.clock.minute - 2 * DAYS_PER_YEAR * MINUTES_PER_DAY });
+    session.touch();
+    const cx = (pen.x + 3) * 2;
+    const cz = (pen.z + 3) * 2;
+    const near = new THREE.PerspectiveCamera(38, 1, 0.3, 5000);
+    near.position.set(cx, 24, cz + 26);
+    near.lookAt(cx, 0, cz);
+    near.updateMatrixWorld();
+    return { session, state, pen, near, rig: { target: new THREE.Vector3(cx, 0, cz), dist: 35 } };
+  }
+  const run = (view, cam, rig, frames = 40, sel = null) => {
+    for (let i = 0; i < frames; i++) view.update(cam, rig, i * 0.05, { walking: false, dt: 0.05, selectedAnimal: sel });
+  };
+
+  test('full models up to the tier’s budget, the rest stand-ins; each model fades in; the shadow comes from the low mesh', async () => {
+    await statuesReady;
+    const { session, near, rig } = crowded();
+    const scene = new THREE.Scene();
+    const view = createWorldView(scene, session, { quality: 'medium', sign: () => null });
+    run(view, near, rig);
+    const d = view.drawn();
+    expect(d.overview).toBe(false);
+    // Every animal on screen gets a model: there are fewer than Medium's budget.
+    const onScreen = [...d.choices.values()].filter((c) => c.mode !== 'none').length;
+    expect(onScreen).toBeGreaterThan(55);
+    expect(d.full).toBe(onScreen);
+    expect(view.animals).toHaveLength(d.full);
+    // Medium never draws the high mesh; the coarse shadow mesh lives on the shadow camera's layer only.
+    for (const a of view.animals) {
+      expect(a.res).not.toBe('high');
+      expect(a.fade).toBe(1);
+      expect(a.rig.shadow.layers.mask).toBe(1 << SHADOW_LAYER);
+      expect(a.rig.mesh.castShadow).toBe(false);
+      expect(a.rig.shadow.geometry.index.count).toBeLessThan(a.rig.mesh.geometry.index.count + 1);
+    }
+    // Low: a smaller budget.
+    const low = createWorldView(new THREE.Scene(), session, { quality: 'low', sign: () => null });
+    run(low, near, rig);
+    expect(low.drawn().full).toBe(QUALITY.low.animalBudget);
+    expect(low.drawn().standin).toBeGreaterThan(0);
+    expect(low.drawn().standinsDrawn).toBe(low.drawn().standin);
+    for (const a of low.animals) expect(a.res).toBe('low');
+    low.dispose();
+    view.dispose();
+  }, 60000);
+
+  test('zoomed out to the overview no animal is drawn; zooming back in fades them in again; sounds only from drawn ones', async () => {
+    await statuesReady;
+    const { session, state, near, rig } = crowded();
+    const view = createWorldView(new THREE.Scene(), session, { quality: 'low', sign: () => null });
+    run(view, near, rig);
+    const before = view.audibleAnimals();
+    expect(before.length).toBe(view.drawn().full);
+    // A goat that was only a stand-in.
+    const sheep = [...view.drawn().choices].find(([, c]) => c.mode === 'standin')[0];
+    // The overview: everything fades out, then the models go.
+    const far = new THREE.PerspectiveCamera(38, 1, 0.3, 5000);
+    far.position.set(rig.target.x, 260, rig.target.z + 160);
+    far.lookAt(rig.target);
+    far.updateMatrixWorld();
+    view.update(far, { target: rig.target, dist: 300 }, 0, { walking: false, dt: 0.05 });
+    expect(view.drawn().overview).toBe(true);
+    // Fading out, not gone at once.
+    expect(view.animals.length).toBeGreaterThan(0);
+    expect(view.animals.every((a) => a.fade < 1)).toBe(true);
+    run(view, far, { target: rig.target, dist: 300 }, 30);
+    expect(view.animals).toHaveLength(0);
+    expect(view.audibleAnimals()).toEqual([]);
+    expect(view.drawn().standinsDrawn).toBe(0);
+    // Back in, the selected animal first.
+    view.update(near, rig, 0, { walking: false, dt: 0.05, selectedAnimal: sheep });
+    expect(view.animals.find((a) => a.id === sheep)).toBeDefined();
+    expect(view.animals.every((a) => a.fade < 1)).toBe(true);
+    view.dispose();
+  }, 60000);
 });

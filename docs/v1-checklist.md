@@ -232,15 +232,15 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 |---|---|---|---|
 | [x] | Warm pastel palette, low warm sun, gentle haze | 2 | `docs/mockups/world/*.jpg` (day, dawn, dusk, night, rain, snow, heat); `worldScene.test.js › atmosphere › …` |
 | [x] | Toy-like animals, guests, staff and props; faceted scenery | 2, 7 | M2: keeper, cart, props and scenery in `docs/mockups/world/` (`keeper-*.jpg`, `equipment-*.jpg`). M7: visitors, staff, facilities and landmarks in `docs/mockups/people/` (`visitors-*.jpg`, `staff-*.jpg`, `food-*.jpg`, `landmarks-*.jpg`); `peopleMockup.test.js` |
-| [ ] | Quality tiers: pixel ratio, shadows, best animal mesh, visitor count; foliage sway and post-processing on High only | 10 | |
-| [ ] | Full-detail animals up to a budget per tier (~40/80/150); staff with a smaller budget | 10 | |
-| [ ] | Detail by distance with a margin; the tier caps the best resolution | 10 | |
-| [ ] | Shadows always from the low mesh; small shadow map | 10 | |
-| [ ] | Priority: selected, warnings, babies, then nearest | 10 | |
-| [ ] | Instanced stand-ins further away; overview badges with icon, count and warnings | 10 | |
-| [ ] | Models fade in and out; no flicker at the edge of the detail range | 10 | |
-| [ ] | Sounds only from drawn animals | 11 | |
-| [ ] | Choosing what to draw is a pure, tested function | 10 | |
+| [x] | Quality tiers: pixel ratio, shadows, best animal mesh, visitor count; foliage sway and post-processing on High only | 10 | `src/data/quality.js` (`maxDpr`, `shadows`/`shadowMapSize`, `bestMesh`, `visitorCap`, `sway`); `drawing.test.js › detail by distance… › high close up…; the tier caps the best`; `gameView.test.js › drawing a big zoo… › full models up to the tier’s budget…` (Medium never high, Low only low); the swaying crowns (`kit.js` `SWAY_UNIFORMS`, High only). Post-processing: see Problems |
+| [x] | Full-detail animals up to a budget per tier (~40/80/150); staff with a smaller budget | 10 | `drawing.test.js › the budget and the priority › full models up to the tier’s budget…`, `› staff follow the same rule with a smaller budget…`; `gameView.test.js › drawing a big zoo (milestone 10, PRD §17.1) › full models up to the tier’s budget…`, `› the view of staff… › staff on shift walk…`; The perf report of a late-game zoo (1,100 animals, 110 staff; `bun scripts/big-zoo.js --phone`, `docs/game/m10/README.md`, `perf.json`): High near 945k triangles, 135 draws, shadow pass 40% of triangles; mid 1.26M, 226, 44%; overview 2.15M, 459, 54%. Medium near 638k, 133, 36%; mid 963k, 224, 43%; overview 1.84M, 458, 54%. Low near 298k, 90; mid 437k, 141; overview 753k, 240 (no shadows). Animals: 80k triangles for 14 models close up on High, none in the overview; `__pawprint.fillZoo()`, `.drawn()`, `.perf()` |
+| [x] | Detail by distance with a margin; the tier caps the best resolution | 10 | `drawing.test.js › detail by distance and the margins (PRD §17.1) › high close up, then medium, then low…`, `› a resolution holds until its switch is crossed by the margin…`, `› an animal pacing across the edge of the full range doesn’t flicker…`, `› two animals at nearly the same distance… don’t swap`; `docs/game/m10/near-high.jpg` (high 3, medium 11) |
+| [x] | Shadows always from the low mesh; small shadow map | 10 | `gameView.test.js › drawing a big zoo… › … the shadow comes from the low mesh` (the shadow mesh on `SHADOW_LAYER`, the drawn mesh casts none); `quality.js` (1,024 on Medium and High); the shadow pass's share in the perf report (`docs/game/m10/README.md`) |
+| [x] | Priority: selected, warnings, babies, then nearest | 10 | `drawing.test.js › the budget and the priority › priority: the selected animal, then active warnings, then babies, then the nearest`; `› from the world state › animal items carry the warnings, babies and the selected animal…` |
+| [x] | Instanced stand-ins further away; overview badges with icon, count and warnings | 10 | `src/scene/animals/standins.js`; `gameView.test.js › drawing a big zoo… › full models up to the tier’s budget, the rest stand-ins…`; `gameUi.test.js › drawing a big zoo (milestone 10) › the overview shows a badge per enclosure…`; `docs/game/m10/mid-*.jpg` (stand-ins), `overview-*.jpg` (badges) |
+| [x] | Models fade in and out; no flicker at the edge of the detail range | 10 | `gameView.test.js › drawing a big zoo… › zoomed out to the overview no animal is drawn; zooming back in fades them in again…`; `drawing.test.js › … › an animal pacing across the edge of the full range doesn’t flicker…`; the dithered fade (`material.js` `setAnimalFade`, the stand-ins' `aFade`) |
+| [ ] | Sounds only from drawn animals | 11 | The hook is in (M10): `view.audibleAnimals()`, `audibleOf` (`drawing.test.js › from the world state › … sounds come only from full models`); the sounds come in M11 |
+| [x] | Choosing what to draw is a pure, tested function | 10 | `src/core/drawing.js` (`chooseDrawn`, `animalItems`, `resolutionAt`, `inFrustum`); `tests/drawing.test.js` (11 tests: selection, priority, budgets, frustum, overview, hysteresis, determinism, sounds) |
 
 ## §18 Saves
 
@@ -832,16 +832,59 @@ The milestone 9 decisions below were approved on 2026-11-29.
   at 4.9 hours (3.5); the inspector gave A and B, never a fine; no animal escaped, since fences are repaired before
   they break. Nothing was tuned (economy.md §7, §8).
 
+### Milestone 10: drawing a big zoo
+
+- **What is drawn** (M10, PRD §17.1): `chooseDrawn` (core/drawing.js) each frame, from the animals' positions, the
+  camera (its eye, its focus, its distance and the six frustum planes) and the tier. Full, animated models up to the
+  tier's budget (40, 80, 150) within 95 m of the camera's eye; stand-ins for the rest on screen within 420 m; nothing
+  off screen. Priority: the animal whose details are open, animals with an active warning, babies, then the nearest
+  to the camera's focus. The selected animal gets its model even beyond 95 m.
+- **The overview** (M10): from the camera's own overview distance (110 m, where taps start picking enclosures) no
+  animal is drawn, and each enclosure with animals shows the approved M3 badge: its most numerous species' portrait,
+  the animal count and up to three warnings (critical first). Tapping a badge opens the approved popover with the
+  animals (their stage, hunger and worst warning; tap one for its details), Go there and Enclosure; Esc or the cross
+  closes it. M (the approved M3 hotkey) toggles the overview like V. Badges show in play only: build mode's ghost and
+  picking keep the overview clear. Build mode's view (130 m) is an overview too, so it shows no animals.
+- **Detail by distance** (M10): the high mesh within 42 m of the eye, medium within 70 m, low beyond; the tier caps it
+  (Low: low only; Medium: up to medium; High: up to high). Every switch has an 8 m margin, and when the budget is full
+  a model already drawn counts 6 m nearer, so two animals at nearly the same distance don't swap. A resolution switch
+  swaps the mesh at once (the shape stays: the resolutions sample the same surface); only coming and going fades.
+- **Shadows** (M10): a full model casts its shadow from its low mesh, a second skinned mesh on the same skeleton that
+  only the sun's shadow camera sees (a render layer), so the shadow pass never draws the high or medium mesh. The
+  shadow map is 1,024 on Medium and High (High had 2,048), softened by the PCF filter. Stand-ins cast no shadow.
+- **Stand-ins** (M10): one instanced mesh per species: the Low model of a standing adult female, posed and frozen like
+  the landmark statues and thinned to 160, 240 or 320 triangles by tier, in the animal material (its coat painted per
+  pixel, a seed per instance). They bob up and down by 3.5% of their height, out of step with each other (still with
+  reduced motion). Babies and juveniles are the adult stand-in, smaller.
+- **No popping** (M10): models and stand-ins fade in and out over 0.45 s with an ordered dither (no transparency to
+  sort), crossing over between model and stand-in; with reduced motion they switch at once.
+- **Staff** (M10): the same selection with the tier's staff budget (12, 24, 40) and no stand-ins: the inspector
+  first, then the nearest the focus, on screen, up to the stand-ins' range (staff are cheap instanced figures). Staff
+  coming into view appear where they're heading, without a fade (the figures are instances of one mesh).
+- **Sounds** (M10): `view.audibleAnimals()` lists the animals drawn in full, nearest first; the audio (milestone 11)
+  plays animal sounds only from them.
+- **Trees and rocks** (M10): split into the terrain's 48-tile chunks (up to 25), four instanced meshes each at most.
+  On High the tree crowns sway gently in the breeze (not with reduced motion); see Problems for post-processing.
+- **The late-game zoo** (M10): `__pawprint.fillZoo()` buys every plot and builds XL then L enclosures of every v1
+  biome wherever they fit, 1,100 animals (one species per enclosure, a few babies) and 110 staff from the weekly
+  lists of the weeks ahead, everyone fed. `bun scripts/big-zoo.js` measures it (the perf report under §17).
+
 ## Problems
 
 - **Trees are never culled** (M2): each tree part is one instanced mesh over the whole map, so every tree is
   drawn every frame, close up too. That is 252k triangles on High and 52k on Low (`docs/mockups/world/README.md`).
   Proposed change: split the scatter into instanced chunks by plot group in M10, as the terrain already is.
   *Planned 2026-11-21:* milestone 10's prompt now includes it and resolves this entry.
+  *Resolved in milestone 10:* the scatter is split into the terrain's 48-tile chunks, each chunk's trees and rocks
+  their own instanced meshes with their own bounds, so the camera culls the chunks it can't see
+  (`worldScene.test.js › … › trees and rocks come in chunks…`; the perf report under §17).
 - **Skinned animals skip frustum culling** (M2): the animal builder sets `frustumCulled = false`. The world
   mockup checks each animal against the camera's frustum itself, which cut the keeper close-up from 1.47M to
   0.37M triangles on High. Proposed change: M10's draw selection does the same check.
   *Planned 2026-11-21:* milestone 10's prompt now includes it and resolves this entry.
+  *Resolved in milestone 10:* the draw selection (`chooseDrawn`, core/drawing.js) checks every animal against the
+  camera's six frustum planes, and an animal off screen gets no model and no stand-in (`drawing.test.js › … › off
+  screen is never drawn…`).
 - **Joining enclosures isn't built** (M5). *Resolved in milestone 5b:* enclosures join and split (`src/core/joining.js`);
   the path rules needed no change, because two footprints can already share a side; the fence builder takes the
   fence down along the shared side; the animal model treats a joined enclosure as one. Its choices are under
@@ -905,3 +948,16 @@ The milestone 9 decisions below were approved on 2026-11-29.
   *Resolved in milestone 8:* built as proposed (the review kept them): the shelf shows the 12 newest trophies, the wall
   one pin and one plaque per project funded at least once, and the carousel and the landmarks sell at their M7 prices
   and levels (`gameView.test.js`, `visitors.test.js`; `docs/game/m08/shelf-*.jpg`, `wall-*.jpg`).
+- **Post-processing on High** (M10, PRD §17: "Swaying foliage and post-processing are high tier only"). Foliage sway
+  is built (the tree crowns on High). Post-processing isn't: no effect has an approved look (the M2 world mockup has
+  none, and PRD §17 says not to copy summer-afternoon's heavy post-processing), and a pass that changes nothing would
+  only cost the frame. Proposed change: try one subtle effect (a light bloom on the lamps and the light arch at night,
+  or a soft vignette) on the world mockup page, approve or drop it there, and add it on High in milestone 12 if it's
+  approved; otherwise drop "post-processing" from PRD §17.
+- **What's left heavy in a late-game zoo** (M10): with the animals drawn by the budget, they are a small part of a
+  frame (none in the overview; 80k triangles for 14 models close up on High). What's left is outside PRD §17.1's
+  animal rules: the enclosures (fences, ground and equipment of 103 enclosures: 1.4M triangles in the overview on
+  High, half of it the shadow pass) and, on High, the crowd (150 visitors and their shadows, about 550k triangles in
+  any view; 45k on Low). Proposed change: in milestone 12, draw enclosures beyond the stand-ins' range without their
+  fence posts' shadows (or a coarser fence), and let the crowd's shadows go past a distance; measure again with
+  `bun scripts/big-zoo.js`.

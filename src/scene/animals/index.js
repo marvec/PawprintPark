@@ -11,7 +11,7 @@ import { buildBirdCage } from './bird.js';
 import { CHANNELS, Cage, v3 } from './cage.js';
 import { LOOKS } from './looks.js';
 import { MESH_LOOKS, MESH_PLAN_DEFAULTS } from './looks-quadrupeds.js';
-import { PAT_NONE, createAnimalMaterial } from './material.js';
+import { PAT_NONE, SHADOW_LAYER, createAnimalMaterial } from './material.js';
 import { buildPinnipedCage } from './pinniped.js';
 import { buildQuadCage } from './quadruped.js';
 import { buildLizardCage, buildTurtleCage } from './reptile.js';
@@ -20,7 +20,7 @@ import { subdivide, toLimit } from './subdivide.js';
 export { animate, POSES } from './animate.js';
 export { LOOKS, V1_PLANS } from './looks.js';
 export { MESH_LOOKS, MESH_SPECIES } from './looks-quadrupeds.js';
-export { createAnimalMaterial } from './material.js';
+export { createAnimalMaterial, setAnimalFade, SHADOW_LAYER, STANDIN_UNIFORMS } from './material.js';
 
 /** Parts that adults have and babies don't grow until later. */
 const ADULT_ONLY = ['horns', 'antlers', 'tusks', 'beard'];
@@ -439,7 +439,8 @@ const cache = new Map();
 /**
  * Builds an animal.
  * @param {string} id  species id (MESH_SPECIES)
- * @param {{ sex?: 'male'|'female', age?: 'adult'|'baby', seed?: number, detail?: number, material?: THREE.Material, cache?: boolean }} [opts]
+ * @param {{ sex?: 'male'|'female', age?: 'adult'|'baby', seed?: number, detail?: number, shadowDetail?: number, material?: THREE.Material, cache?: boolean }} [opts]
+ *   `shadowDetail`: a coarser detail whose mesh casts the shadow instead (on SHADOW_LAYER)
  *   cache: reuse the geometry of an earlier build of the same species, sex, age and detail.
  */
 export function buildAnimal(id, opts = {}) {
@@ -479,6 +480,26 @@ export function buildAnimal(id, opts = {}) {
   group.updateMatrixWorld(true);
   const skeleton = new THREE.Skeleton(tpl.bones.map((n) => bones[n]));
   mesh.bind(skeleton);
+  // Low-resolution shadows (PRD §17.1): a coarser mesh on the same skeleton casts the shadow, seen only by the shadow
+  // camera (SHADOW_LAYER), so the shadow pass never draws the fine mesh. Every detail has the same bones.
+  let shadow = null;
+  const sd = opts.shadowDetail;
+  if (sd != null && sd !== detail) {
+    const skey = `${id}|${sex}|${age}|${sd}`;
+    let low = opts.cache ? cache.get(skey) : null;
+    if (!low) {
+      low = buildTemplate(id, { sex, age, detail: sd });
+      if (opts.cache) cache.set(skey, low);
+    }
+    shadow = new THREE.SkinnedMesh(low.geometry, material);
+    shadow.name = 'shadow';
+    shadow.castShadow = true;
+    shadow.frustumCulled = false;
+    shadow.layers.set(SHADOW_LAYER);
+    group.add(shadow);
+    shadow.bind(skeleton, mesh.bindMatrix);
+    mesh.castShadow = false;
+  }
   // The seed bone carries the individual's pattern offset (material.js).
   bones.seed.position.set(...seedOffset(seed));
 
@@ -491,6 +512,7 @@ export function buildAnimal(id, opts = {}) {
     plan: look.plan,
     root: group,
     mesh,
+    shadow,
     bones,
     rest,
     legs,

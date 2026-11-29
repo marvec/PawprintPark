@@ -29,12 +29,12 @@ import { ageYears, suggestName } from '../core/animals.js';
 import { dailyNeed } from '../core/care.js';
 import { CHORES } from '../core/chores.js';
 import {
-  alertRows, animalModel, animalName, careShopModel, enclosureModel, hudModel, placeOf, plotsModel, shopModel, slotRows,
+  alertRows, animalModel, animalName, badgeListModel, badgesModel, careShopModel, enclosureModel, hudModel, placeOf, plotsModel, shopModel, slotRows,
   travelRows,
 } from '../ui/model.js';
 import {
   alertsScreen, animalNameScreen, animalScreen, choreRing, chorePrompt, deathDialog, enclosureScreen, floatingWarnings,
-  hearts, rememberedScreen, travelBanner, travelScreen,
+  badgePopover, hearts, overviewBadges, rememberedScreen, travelBanner, travelScreen,
 } from '../ui/care.js';
 import {
   buildScreen, cameraButtons, controlsScreen, nameScreen, overviewHint, pauseScreen, plotDialog, plotTags, sellDialog,
@@ -160,6 +160,8 @@ export function createGame(env) {
     /** The screen the UI layer last drew (a sheet drawn again for it keeps its scroll). */
     renderedScreen: '',
     /** Level-ups waiting for their card, the one shown, and a new biome's ribbon. */
+    /** The overview badge whose animal list is open (an enclosure id). */
+    badge: null,
     levelQueue: [],
     levelUp: null,
     ribbon: null,
@@ -522,6 +524,7 @@ export function createGame(env) {
   function toggleOverview() {
     if (cam.overview) cam.followKeeper(NEAR_DIST);
     else cam.setDist(OVERVIEW_VIEW);
+    g.badge = null;
     render();
   }
 
@@ -964,7 +967,19 @@ export function createGame(env) {
       session.stopWalking();
       render();
     },
-    'open-animal': (id) => openAnimal(Number(id)),
+    'open-animal': (id) => {
+      g.badge = null;
+      openAnimal(Number(id));
+    },
+    /** An overview badge: its animal list opens over the enclosure (tap again to close it). */
+    badge: (id) => {
+      g.badge = g.badge === Number(id) ? null : Number(id);
+      render();
+    },
+    'badge-close': () => {
+      g.badge = null;
+      render();
+    },
     'animal-tab': (tab) => {
       g.animalTab = tab;
       render();
@@ -1327,9 +1342,16 @@ export function createGame(env) {
     let out = '';
     const w = warningsOf(st, st.clock.minute, session.alerts);
     const list = [];
-    if (!cam.overview) for (const [id, x] of w.animals) list.push({ anchor: `animal:${id}`, ...x });
-    for (const [id, xs] of w.enclosures) list.push({ anchor: `enclosure:${id}`, ...xs.sort((a, b) => Number(b.level === 'critical') - Number(a.level === 'critical'))[0] });
-    out += floatingWarnings(c, list);
+    if (cam.overview && g.mode === 'play') {
+      // The overview (PRD §17.1): no animal models, a badge per enclosure with its species, count and warnings; tap
+      // one for its animals.
+      under += overviewBadges(c, badgesModel(st, st.clock.minute, session.alerts), g.badge);
+      if (g.badge != null) out += badgePopover(c, badgeListModel(c, st, g.badge, st.clock.minute, session.alerts));
+    } else {
+      if (!cam.overview) for (const [id, x] of w.animals) list.push({ anchor: `animal:${id}`, ...x });
+      for (const [id, xs] of w.enclosures) list.push({ anchor: `enclosure:${id}`, ...xs.sort((a, b) => Number(b.level === 'critical') - Number(a.level === 'critical'))[0] });
+      out += floatingWarnings(c, list);
+    }
     const now = performance.now();
     g.hearts = g.hearts.filter((h) => h.until > now);
     out += hearts(g.hearts);
@@ -1354,8 +1376,12 @@ export function createGame(env) {
     return len;
   };
 
+  /** World-anchored bits drawn under the HUD (the overview's badges), gathered while rendering. */
+  let under = '';
+
   function render() {
     if (!session) return;
+    under = '';
     fitLayout();
     const c = { ...ctx(), data: hudData() };
     const st = session.state;
@@ -1473,7 +1499,7 @@ export function createGame(env) {
     const hudCls = hud ? (building ? 'top' : g.screen === 'hud' || g.screen === 'tip' ? 'full' : 'top') : 'none';
     // A sheet rendered again for the same screen keeps its scroll (switching things in a long list).
     const scrolled = g.screen === g.renderedScreen ? ui.querySelector('.layer .sheet-body')?.scrollTop ?? 0 : 0;
-    ui.innerHTML = `<div class="hud ${hudCls}">${hud}</div><div class="layer screen-${g.screen} mode-${g.mode}">${layer}</div>`;
+    ui.innerHTML = `<div class="layer under">${under}</div><div class="hud ${hudCls}">${hud}</div><div class="layer screen-${g.screen} mode-${g.mode}">${layer}</div>`;
     for (const el of [stage, ui]) el.scrollTop = el.scrollLeft = 0;
     if (scrolled) ui.querySelector('.layer .sheet-body')?.scrollTo(0, scrolled);
     g.renderedScreen = g.screen;
@@ -1588,7 +1614,8 @@ export function createGame(env) {
     }
     const dialog = g.screen !== 'hud';
     if (k === 'escape') {
-      if (dialog) close();
+      if (g.badge != null && !dialog) actions['badge-close']();
+      else if (dialog) close();
       else if (g.mode === 'move' || g.mode === 'join') select(g.selected);
       else if (g.mode !== 'play') actions[g.mode === 'place' ? 'cancel' : 'done']();
       else show('pause');
@@ -1642,7 +1669,7 @@ export function createGame(env) {
     else if (k === 'u' && g.mode === 'select' && partsOf(session.state, selectedPlacement()).length > 1) splitSelected();
     else if (k === 'i' && g.mode === 'select' && selectedPlacement()?.kind === 'enclosure') actions.details();
     else if (k === 'x' && g.mode === 'select') show('sell');
-    else if (k === 'v') toggleOverview();
+    else if (k === 'v' || (k === 'm' && g.mode === 'play')) toggleOverview();
     else if (k === '+' || k === '=') cam.zoomBy(0.8);
     else if (k === '-' || k === '_') cam.zoomBy(1.25);
     else return;
@@ -1875,7 +1902,8 @@ export function createGame(env) {
     if (out.days.length) save();
     cam.update(dt, keeperPos());
     if ((g.mode === 'place' || g.mode === 'move') && g.ghostFrom === 'centre') ghostTo(cam.rig.goal.target.x, cam.rig.goal.target.z);
-    view.update(camera, cam.rig, t, { walking: out.walking, dt, grid: g.mode === 'place' || g.mode === 'move', plotLines: g.mode === 'plots' });
+    // The animal whose details are open is drawn first (PRD §17.1's priority).
+    view.update(camera, cam.rig, t, { walking: out.walking, dt, grid: g.mode === 'place' || g.mode === 'move', plotLines: g.mode === 'plots', selectedAnimal: ['animal', 'animal-name', 'move-animal', 'part'].includes(g.screen) ? g.animal : null });
     updateHud();
     placeAnchors();
     // The joystick's stick follows the finger.

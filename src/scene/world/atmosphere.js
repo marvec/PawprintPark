@@ -3,6 +3,7 @@
 // renderer's exposure and environment are left to the caller.
 
 import * as THREE from 'three';
+import { SHADOW_LAYER } from '../animals/material.js';
 import { createRng } from '../../core/rng.js';
 import { WEATHER_UNIFORMS } from './kit.js';
 
@@ -246,6 +247,8 @@ export function createAtmosphere(scene, tier) {
   if (tier.shadows) {
     sun.shadow.mapSize.set(tier.shadowMapSize, tier.shadowMapSize);
     sun.shadow.radius = 3;
+    // Animals cast their shadows from a coarse mesh only the shadow camera sees (PRD §17.1).
+    sun.shadow.camera.layers.enable(SHADOW_LAYER);
   }
   const count = tier.particles ?? 4000;
   const rain = buildFall('rain', count, rng);

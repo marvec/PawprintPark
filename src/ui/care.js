@@ -311,3 +311,40 @@ export function careShopSection(ctx, section, m) {
 }
 
 export { stars };
+
+// ---- The overview's badges (PRD §17.1, the approved M3 badges) ---------------------------------------------------
+
+/**
+ * A badge over each enclosure with animals: its species' portrait, the count and its warnings. Tapping one lists the
+ * animals.
+ * @param {ReturnType<typeof import('./model.js').badgesModel>} list
+ */
+export function overviewBadges(ctx, list, open = null) {
+  return `<div class="badges">${list
+    .map(
+      (b) => `<button type="button" class="badge" data-anchor="enclosure:${b.id}" data-act="badge" data-arg="${b.id}" aria-pressed="${b.id === open}" aria-label="${esc(speciesName(ctx, b.species))} ×${b.count}">
+      ${portrait(b.species, 30)}<b>${b.count}</b>${b.warnings.map((w) => warningIcon(w.kind, w.level, { size: 20, label: ctx.t(`warning.${w.kind}`) })).join('')}
+    </button>`,
+    )
+    .join('')}</div>`;
+}
+
+/**
+ * A badge's animal list, over its enclosure: each animal with its life stage, hunger and worst warning (tap: its
+ * details), and Go there or the enclosure's panel.
+ * @param {ReturnType<typeof import('./model.js').badgeListModel>} m
+ */
+export function badgePopover(ctx, m) {
+  if (!m) return '';
+  const rows = m.animals
+    .map(
+      (a) => `<li><button type="button" class="animal-row" data-act="open-animal" data-arg="${a.id}">${portrait(a.species, 40)}<span><b>${esc(a.name)} ${sexMark(ctx, a.sex)}</b><small>${ctx.t(`stage.${a.stage}`)}</small></span>
+      <span class="mini-stats"><span class="mini" title="${ctx.t('stat.hunger')}"><span style="width:${a.food}%"></span></span></span>${a.warn ? warningIcon(a.warn.kind, a.warn.level, { size: 22, label: ctx.t(`warning.${a.warn.kind}`) }) : ''}${icon('next', { size: 18 })}</button></li>`,
+    )
+    .join('');
+  return `<div class="popover" data-anchor="enclosure:${m.id}" role="dialog" aria-label="${esc(placeName(ctx, m.place))}">
+    <header><b>${placeName(ctx, m.place)}</b><small>${m.mixed ? ctx.t('badge.count', { count: m.count, species: speciesName(ctx, m.species) }) : ctx.t('badge.species', { count: m.count, species: speciesName(ctx, m.species) })}</small>${btn(ctx.t('ui.close'), { icon: 'close', iconOnly: true, act: 'badge-close', cls: 'ghost round small', key: 'escape' })}</header>
+    <ul class="animal-rows">${rows}</ul>
+    <footer>${btn(ctx.t('badge.goThere'), { icon: 'walk', act: 'go-enclosure', arg: m.id, cls: 'small' })}${btn(ctx.t('badge.enclosure'), { icon: 'info', act: 'open-enclosure', arg: m.id, cls: 'small' })}</footer>
+  </div>`;
+}

@@ -280,12 +280,14 @@ function white(geo) {
 }
 
 /**
- * Trees and rocks from the map, as a few instanced meshes. Anything on a blocked tile (a footprint or a path) is
- * left out: building clears the land.
+ * Trees and rocks from the map, as instanced meshes split into the terrain's chunks (CHUNK tiles across), so the
+ * camera's frustum culls the ones it can't see (PRD §17.1; the M2 Problem "Trees are never culled"). Anything on a
+ * blocked tile (a footprint or a path) is left out: building clears the land. `foliage` draws the crowns (the swaying
+ * material on High); the trunks and rocks use `material`.
  * @param {import('../../core/map.js').GameMap} map
- * @param {{ material: THREE.Material, blocked: (tx: number, tz: number) => boolean, detail?: number }} opts
+ * @param {{ material: THREE.Material, foliage?: THREE.Material, blocked: (tx: number, tz: number) => boolean, detail?: number }} opts
  */
-export function buildScatter(map, { material, blocked, detail = 1 }) {
+export function buildScatter(map, { material, foliage = material, blocked, detail = 1 }) {
   const group = new THREE.Group();
   group.name = 'scatter';
   const leafy = [];
@@ -297,91 +299,118 @@ export function buildScatter(map, { material, blocked, detail = 1 }) {
     const h = tileHeightAt(map, t.x, t.z);
     (h > 2.2 || t.seed % 10 < 3 ? pines : leafy).push(t);
   }
+  const rockList = map.rocks.filter((r) => !blocked(Math.floor(r.x), Math.floor(r.z)));
   const m = new THREE.Matrix4();
   const c = new THREE.Color();
   const up = (t) => groundY(map, t.x * TILE, t.z * TILE) - 0.15;
 
-  // Leafy trees: a trunk and three crown blobs each.
+  // The shapes, shared by every chunk.
   const trunkGeo = white(new THREE.CylinderGeometry(0.2, 0.32, 2.6, 6).translate(0, 1.3, 0));
   // Rounder crowns on High only.
   const blobGeo = white(new THREE.IcosahedronGeometry(1, detail >= 0.95 ? 1 : 0));
   const coneGeo = white(new THREE.ConeGeometry(1, 1, 7));
-  const trunks = new THREE.InstancedMesh(trunkGeo, material, leafy.length + pines.length);
-  const blobs = new THREE.InstancedMesh(blobGeo, material, leafy.length * 3);
-  const cones = new THREE.InstancedMesh(coneGeo, material, pines.length * 3);
-  let ti = 0;
-  let bi = 0;
-  for (const t of leafy) {
-    const rng = createRng(t.seed);
-    const s = t.scale * 1.15;
-    const x = t.x * TILE;
-    const z = t.z * TILE;
-    const y = up(t);
-    m.makeScale(s, s, s).setPosition(x, y, z);
-    trunks.setMatrixAt(ti, m);
-    trunks.setColorAt(ti++, c.setHex(PALETTE.trunk));
-    const base = rng.pick(PALETTE.leaves);
-    for (let i = 0; i < 3; i++) {
-      const r = rng.range(1.25, 1.7) * s;
-      m.makeRotationY(rng.range(0, 6.28));
-      m.scale(new THREE.Vector3(r, r * 0.92, r));
-      m.setPosition(x + rng.range(-0.7, 0.7) * s, y + (2.9 + i * 0.75) * s, z + rng.range(-0.7, 0.7) * s);
-      blobs.setMatrixAt(bi, m);
-      blobs.setColorAt(bi++, c.setHex(i === 2 ? mixHex(base, 0xffffff, 0.12) : base));
-    }
-  }
-  let ci = 0;
-  for (const t of pines) {
-    const rng = createRng(t.seed);
-    const s = t.scale * 1.1;
-    const x = t.x * TILE;
-    const z = t.z * TILE;
-    const y = up(t);
-    m.makeScale(s * 0.8, s * 0.7, s * 0.8).setPosition(x, y, z);
-    trunks.setMatrixAt(ti, m);
-    trunks.setColorAt(ti++, c.setHex(PALETTE.trunk));
-    const tint = rng.pick(PALETTE.pines);
-    for (let i = 0; i < 3; i++) {
-      const r = (1.9 - i * 0.5) * s;
-      const hgt = (2.4 - i * 0.35) * s;
-      m.makeRotationY(rng.range(0, 6.28));
-      m.scale(new THREE.Vector3(r, hgt, r));
-      m.setPosition(x, y + (2.2 + i * 1.25) * s, z);
-      cones.setMatrixAt(ci, m);
-      cones.setColorAt(ci++, c.setHex(mixHex(tint, 0xffffff, i * 0.06)));
-    }
-  }
-  for (const [mesh, name] of [[trunks, 'trunks'], [blobs, 'crowns'], [cones, 'pines']]) {
-    mesh.name = name;
+  const rockGeo = white(new THREE.DodecahedronGeometry(1, 0));
+
+  // Trees and rocks by chunk.
+  const chunkOf = (t) => `${Math.floor(t.x / CHUNK)}:${Math.floor(t.z / CHUNK)}`;
+  const chunks = new Map();
+  const bucket = (t) => {
+    const k = chunkOf(t);
+    let b = chunks.get(k);
+    if (!b) chunks.set(k, (b = { leafy: [], pines: [], rocks: [] }));
+    return b;
+  };
+  for (const t of leafy) bucket(t).leafy.push(t);
+  for (const t of pines) bucket(t).pines.push(t);
+  for (const r of rockList) bucket(r).rocks.push(r);
+
+  const finish = (mesh, name, key) => {
+    mesh.name = `${name}:${key}`;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
     group.add(mesh);
+  };
+  for (const [key, b] of chunks) {
+    const trees = b.leafy.length + b.pines.length;
+    if (trees) {
+      // Leafy trees: a trunk and three crown blobs each; pines a trunk and three cones.
+      const trunks = new THREE.InstancedMesh(trunkGeo, material, trees);
+      let ti = 0;
+      if (b.leafy.length) {
+        const blobs = new THREE.InstancedMesh(blobGeo, foliage, b.leafy.length * 3);
+        let bi = 0;
+        for (const t of b.leafy) {
+          const rng = createRng(t.seed);
+          const sc = t.scale * 1.15;
+          const x = t.x * TILE;
+          const z = t.z * TILE;
+          const y = up(t);
+          m.makeScale(sc, sc, sc).setPosition(x, y, z);
+          trunks.setMatrixAt(ti, m);
+          trunks.setColorAt(ti++, c.setHex(PALETTE.trunk));
+          const base = rng.pick(PALETTE.leaves);
+          for (let i = 0; i < 3; i++) {
+            const r = rng.range(1.25, 1.7) * sc;
+            m.makeRotationY(rng.range(0, 6.28));
+            m.scale(new THREE.Vector3(r, r * 0.92, r));
+            m.setPosition(x + rng.range(-0.7, 0.7) * sc, y + (2.9 + i * 0.75) * sc, z + rng.range(-0.7, 0.7) * sc);
+            blobs.setMatrixAt(bi, m);
+            blobs.setColorAt(bi++, c.setHex(i === 2 ? mixHex(base, 0xffffff, 0.12) : base));
+          }
+        }
+        finish(blobs, 'crowns', key);
+      }
+      if (b.pines.length) {
+        const cones = new THREE.InstancedMesh(coneGeo, foliage, b.pines.length * 3);
+        let ci = 0;
+        for (const t of b.pines) {
+          const rng = createRng(t.seed);
+          const sc = t.scale * 1.1;
+          const x = t.x * TILE;
+          const z = t.z * TILE;
+          const y = up(t);
+          m.makeScale(sc * 0.8, sc * 0.7, sc * 0.8).setPosition(x, y, z);
+          trunks.setMatrixAt(ti, m);
+          trunks.setColorAt(ti++, c.setHex(PALETTE.trunk));
+          const tint = rng.pick(PALETTE.pines);
+          for (let i = 0; i < 3; i++) {
+            const r = (1.9 - i * 0.5) * sc;
+            const hgt = (2.4 - i * 0.35) * sc;
+            m.makeRotationY(rng.range(0, 6.28));
+            m.scale(new THREE.Vector3(r, hgt, r));
+            m.setPosition(x, y + (2.2 + i * 1.25) * sc, z);
+            cones.setMatrixAt(ci, m);
+            cones.setColorAt(ci++, c.setHex(mixHex(tint, 0xffffff, i * 0.06)));
+          }
+        }
+        finish(cones, 'pines', key);
+      }
+      finish(trunks, 'trunks', key);
+    }
+    if (b.rocks.length) {
+      // Rocks: squashed, turned dodecahedrons.
+      const rocks = new THREE.InstancedMesh(rockGeo, material, b.rocks.length);
+      b.rocks.forEach((r, i) => {
+        const rng = createRng(r.seed);
+        const sc = r.scale * 0.9;
+        m.makeRotationFromEuler(new THREE.Euler(rng.range(0, 3), rng.range(0, 6), rng.range(0, 3)));
+        m.scale(new THREE.Vector3(sc * rng.range(1, 1.5), sc * rng.range(0.55, 0.8), sc));
+        m.setPosition(r.x * TILE, groundY(map, r.x * TILE, r.z * TILE) + sc * 0.2, r.z * TILE);
+        rocks.setMatrixAt(i, m);
+        rocks.setColorAt(i, c.setHex(mixHex(PALETTE.rock, PALETTE.rockDark, rng.next() * 0.6)));
+      });
+      finish(rocks, 'rocks', key);
+    }
   }
-
-  // Rocks: squashed, turned dodecahedrons.
-  const rockList = map.rocks.filter((r) => !blocked(Math.floor(r.x), Math.floor(r.z)));
-  const rocks = new THREE.InstancedMesh(white(new THREE.DodecahedronGeometry(1, 0)), material, rockList.length);
-  rockList.forEach((r, i) => {
-    const rng = createRng(r.seed);
-    const s = r.scale * 0.9;
-    m.makeRotationFromEuler(new THREE.Euler(rng.range(0, 3), rng.range(0, 6), rng.range(0, 3)));
-    m.scale(new THREE.Vector3(s * rng.range(1, 1.5), s * rng.range(0.55, 0.8), s));
-    m.setPosition(r.x * TILE, groundY(map, r.x * TILE, r.z * TILE) + s * 0.2, r.z * TILE);
-    rocks.setMatrixAt(i, m);
-    rocks.setColorAt(i, c.setHex(mixHex(PALETTE.rock, PALETTE.rockDark, rng.next() * 0.6)));
-  });
-  rocks.name = 'rocks';
-  rocks.castShadow = true;
-  rocks.receiveShadow = true;
-  rocks.computeBoundingSphere();
-  group.add(rocks);
 
   return {
     group,
-    counts: { leafy: leafy.length, pines: pines.length, rocks: rockList.length },
+    counts: { leafy: leafy.length, pines: pines.length, rocks: rockList.length, chunks: chunks.size },
     dispose() {
-      group.traverse((o) => o.isMesh && (o.geometry.dispose(), o.dispose?.()));
+      // The shapes are shared by the chunks: each freed once.
+      for (const g of [trunkGeo, blobGeo, coneGeo, rockGeo]) g.dispose();
+      group.traverse((o) => o.isMesh && o.dispose?.());
     },
   };
 }

@@ -96,12 +96,45 @@ float me = max(fwidth(vMark), 1e-5);
 diffuseColor.rgb *= mix(coatColor, markColor, smoothstep(-me, me, vMark));
 `;
 
-/** The shared animal material (vertex colours, procedural coat, skinning). */
-export function createAnimalMaterial({ flat = false } = {}) {
+/**
+ * Fading in and out without transparency (PRD §17.1, "no popping"): a 4×4 ordered dither drops more of the model's
+ * pixels as its fade goes from 1 to 0, so models never need sorting.
+ */
+const DITHER = /* glsl */ `
+float animalDither(vec2 p) {
+  vec2 q = mod(floor(p), 4.0);
+  float i = q.x + q.y * 4.0;
+  // The 4×4 Bayer matrix, row by row.
+  float b = i < 1.0 ? 0.0 : i < 2.0 ? 8.0 : i < 3.0 ? 2.0 : i < 4.0 ? 10.0 : i < 5.0 ? 12.0 : i < 6.0 ? 4.0 : i < 7.0 ? 14.0 : i < 8.0 ? 6.0
+    : i < 9.0 ? 3.0 : i < 10.0 ? 11.0 : i < 11.0 ? 1.0 : i < 12.0 ? 9.0 : i < 13.0 ? 15.0 : i < 14.0 ? 7.0 : i < 15.0 ? 13.0 : 5.0;
+  return (b + 0.5) / 16.0;
+}
+`;
+
+/**
+ * The layer only the shadow camera sees: an animal's coarse shadow mesh lives there (the sun's shadow camera enables
+ * it; the view's camera doesn't), PRD §17.1.
+ */
+export const SHADOW_LAYER = 1;
+
+/** Uniforms every stand-in shares: the clock for the idle bob. */
+export const STANDIN_UNIFORMS = { uBobTime: { value: 0 } };
+
+/**
+ * The shared animal material (vertex colours, procedural coat, skinning). Each skinned model sets its own fade
+ * (`setAnimalFade`). With `standin: true` it is the stand-ins' instanced version (PRD §17.1): no skinning, a gentle
+ * idle bob from the shared clock, and the fade and the coat's seed per instance (`aFade`, `aSeed`).
+ */
+export function createAnimalMaterial({ flat = false, standin = false } = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, flatShading: flat });
+  const fade = { value: 1 };
   m.onBeforeCompile = (shader) => {
+    shader.uniforms ??= {};
+    shader.uniforms.uFade = fade;
+    if (standin) Object.assign(shader.uniforms, STANDIN_UNIFORMS);
+    const head = standin ? 'attribute float aFade;\nattribute vec3 aSeed;\nvarying float vFade;\nuniform float uBobTime;\n' : 'varying float vFade;\nuniform float uFade;\n';
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute vec3 color2;\nattribute vec3 color3;\nattribute float mark;\nattribute float stripe;\nattribute vec4 pat;\n${VARYINGS}`)
+      .replace('#include <common>', `#include <common>\nattribute vec3 color2;\nattribute vec3 color3;\nattribute float mark;\nattribute float stripe;\nattribute vec4 pat;\n${VARYINGS}\n${head}`)
       .replace(
         '#include <color_vertex>',
         `#include <color_vertex>
@@ -110,12 +143,45 @@ vColor2 = color2; vColor3 = color3; vMark = mark; vCoat = vec4(position, stripe)
 vSeed = (bindMatrixInverse * getBoneMatrix(0.0) * bindMatrix)[3].xyz;
 #else
 vSeed = vec3(0.0);
+#endif
+${standin ? 'vSeed = aSeed; vFade = aFade;' : 'vFade = uFade;'}`,
+      );
+    if (standin) {
+      // The idle bob: a slow rise and fall, out of step from one animal to the next.
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+#ifdef USE_INSTANCING
+float bobPhase = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.61;
+transformed.y += (0.5 + 0.5 * sin(uBobTime * 1.6 + bobPhase)) * 0.035 * max(position.y, 0.0);
 #endif`,
       );
+    }
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${VARYINGS}\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\n${VARYINGS}\nvarying float vFade;\n${NOISE}\n${DITHER}`)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vFade < 0.999 && animalDither(gl_FragCoord.xy) >= vFade) discard;')
       .replace('#include <color_fragment>', PAINT);
   };
-  m.customProgramCacheKey = () => 'animal';
+  m.customProgramCacheKey = () => (standin ? 'animal-standin' : 'animal');
+  m.userData.fade = fade;
   return m;
+}
+
+/**
+ * Sets one skinned model's fade (0–1) on the shared material: the value is uploaded just before that model is drawn.
+ * @param {THREE.Mesh} mesh
+ */
+export function setAnimalFade(mesh, value) {
+  mesh.userData.fade = value;
+  if (mesh.userData.fadeHooked) return;
+  mesh.userData.fadeHooked = true;
+  mesh.onBeforeRender = (renderer, scene, camera, geometry, material) => {
+    const u = material.userData.fade;
+    if (!u) return;
+    const v = mesh.userData.fade ?? 1;
+    if (u.value !== v) {
+      u.value = v;
+      material.uniformsNeedUpdate = true;
+    }
+  };
 }

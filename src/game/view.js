@@ -16,11 +16,14 @@ import { createStrings } from '../core/strings.js';
 import { hourOf } from '../core/time.js';
 import { weatherAt } from '../core/weather.js';
 import { FOOTPRINTS, PLOT_SIZE } from '../data/world.js';
-import { QUALITY } from '../data/quality.js';
-import { animate, buildAnimal, createAnimalMaterial } from '../scene/animals/index.js';
+import { DRAW, MESH_DETAIL, QUALITY } from '../data/quality.js';
+import { animate, buildAnimal, createAnimalMaterial, setAnimalFade, STANDIN_UNIFORMS } from '../scene/animals/index.js';
+import { createStandins } from '../scene/animals/standins.js';
+import { animalItems, audibleOf, chooseDrawn } from '../core/drawing.js';
+import { warningsOf } from '../core/alerts.js';
 import { createAtmosphere } from '../scene/world/atmosphere.js';
 import { buildWorldScene, groundY, TILE } from '../scene/world/index.js';
-import { createWorldMaterials } from '../scene/world/kit.js';
+import { createWorldMaterials, SWAY_UNIFORMS } from '../scene/world/kit.js';
 import { paintEmotionAtlas } from '../scene/world/emotions.js';
 import { paintConservationWall } from '../scene/world/wall-paint.js';
 import { createZooPeople } from '../scene/world/zoo-people.js';
@@ -134,8 +137,11 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
   scene.add(pieces.group);
   /** Today's real-world holiday (PRD §13.5): the visitors' outfits. */
   let holiday = null;
-  let people = createZooPeople({ map, materials, detail: tier.detail, cap: tier.visitorCap, shadows: tier.shadows, atlas, holiday });
+  let people = createZooPeople({ map, materials, detail: tier.detail, cap: tier.visitorCap, shadows: tier.shadows, atlas, holiday, staffBudget: tier.staffBudget });
   scene.add(people.group);
+  // Distant animals: one instanced stand-in per species (PRD §17.1).
+  let standins = createStandins({ triangles: tier.standinTriangles });
+  scene.add(standins.group);
   /** The awards and projects the shelf and the wall were last built for. */
   let builtProgress = '';
   /** Build mode's ghost of a piece: the piece itself, see-through, kept while the same kind moves around. */
@@ -171,6 +177,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       detail: tier.detail,
       sign,
       terrain,
+      sway: tier.sway && !reduced,
     });
     if (old) {
       scene.remove(old.group);
@@ -209,52 +216,82 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     builtCare = session.careRev;
   }
 
-  /** Each skinned animal's skeleton holds its own bone texture; the geometry is cached and stays. */
+  /** Drops an animal's model: its skeleton holds its own bone texture; the geometry is cached and stays. */
+  function dropModel(a) {
+    if (!a.model) return;
+    animalGroup.remove(a.model.group);
+    a.model.group.traverse((o) => o.isSkinnedMesh && o.skeleton.dispose());
+    a.model = null;
+  }
   function dropAnimal(a) {
-    animalGroup.remove(a.group);
-    a.group.traverse((o) => o.isSkinnedMesh && o.skeleton.dispose());
+    dropModel(a);
     animals.delete(a.id);
   }
   function disposeAnimals() {
     for (const a of [...animals.values()]) dropAnimal(a);
   }
 
-  /** Model heights per species and age, for the icons that float over them. */
+  /** A species' height (metres, for the icons over it) and size, by age, measured once from its low model. */
   const heights = new Map();
+  function measure(species, age) {
+    const key = `${species}:${age}`;
+    let m = heights.get(key);
+    if (!m) {
+      const built = buildAnimal(species, { age, detail: MESH_DETAIL.low, cache: true, material: animalMaterial });
+      m = { height: new THREE.Box3().setFromObject(built.group).getSize(new THREE.Vector3()).y || 1, scale: built.group.scale.x };
+      built.group.traverse((o) => o.isSkinnedMesh && o.skeleton.dispose());
+      heights.set(key, m);
+    }
+    return m;
+  }
 
-  /** Adds animals that arrived (born, bought), drops those gone, and swaps models that grew up. */
+  /**
+   * Keeps one light entry per animal (where it is, what it's doing, how faded in it is); only the ones the draw
+   * selection picks get a model (`model`), the rest a stand-in or nothing (PRD §17.1). New animals (born, bought) get an
+   * entry; gone ones lose theirs; one that grew up into another model or moved enclosure starts again.
+   */
   function syncAnimals() {
     const minute = state.clock.minute;
     const live = new Set();
     for (const a of state.animals) {
       live.add(a.id);
       const stage = lifeStage(a, minute);
-      const cur = animals.get(a.id);
-      if (cur && modelAge(cur.stage) === modelAge(stage) && cur.enclosure === a.enclosure) {
+      const age = modelAge(stage);
+      let cur = animals.get(a.id);
+      if (cur && (cur.enclosure !== a.enclosure || cur.age !== age)) {
+        dropAnimal(cur);
+        cur = null;
+      }
+      if (cur) {
         if (cur.stage !== stage) {
           cur.stage = stage;
-          cur.group.scale.setScalar(cur.baseScale * stageScale(stage));
+          cur.model?.group.scale.setScalar(cur.baseScale * stageScale(stage));
         }
         continue;
       }
-      const at = cur ? { x: cur.x, z: cur.z, yaw: cur.yaw } : null;
-      if (cur) dropAnimal(cur);
-      const built = buildAnimal(a.species, { sex: a.sex, age: modelAge(stage), detail: tier.detail, cache: true, seed: a.seed, material: animalMaterial });
-      // The model carries its species' (and a baby's) size; juveniles are a smaller adult on top of that.
-      const baseScale = built.group.scale.x;
-      const hKey = `${a.species}:${modelAge(stage)}`;
-      if (!heights.has(hKey)) heights.set(hKey, new THREE.Box3().setFromObject(built.group).getSize(new THREE.Vector3()).y || 1);
-      built.group.scale.setScalar(baseScale * stageScale(stage));
-      animalGroup.add(built.group);
+      const m = measure(a.species, age);
       const entry = {
-        id: a.id, baseScale, group: built.group, rig: built.rig, offset: (a.id % 7) * 1.3, pose: 'idle', stage, species: a.species, enclosure: a.enclosure,
-        x: 0, z: 0, yaw: 0, tx: 0, tz: 0, slot: -1, act: null, walkT: 0, height: heights.get(hKey), perch: false, fixed: null,
+        id: a.id, species: a.species, sex: a.sex, seed: a.seed, enclosure: a.enclosure, stage, age, baseScale: m.scale, height: m.height,
+        offset: (a.id % 7) * 1.3, pose: 'idle', x: 0, z: 0, yaw: 0, tx: 0, tz: 0, slot: -1, act: null, walkT: 0, fixed: null, out: false,
+        model: null, fade: 0, sfade: 0,
       };
-      const spot = spawnSpot(a, at);
+      const spot = spawnSpot(a, null);
       Object.assign(entry, spot, { tx: spot.x, tz: spot.z });
       animals.set(a.id, entry);
     }
     for (const a of [...animals.values()]) if (!live.has(a.id)) dropAnimal(a);
+  }
+
+  /** Builds an animal's full model at a mesh resolution, with its shadow from the low mesh (PRD §17.1). */
+  function buildModel(a, res) {
+    const built = buildAnimal(a.species, {
+      sex: a.sex, age: a.age, detail: MESH_DETAIL[res], shadowDetail: tier.shadows ? MESH_DETAIL.low : undefined, cache: true, seed: a.seed, material: animalMaterial,
+    });
+    // The model carries its species' (and a baby's) size; juveniles are a smaller adult on top of that.
+    a.baseScale = built.group.scale.x;
+    built.group.scale.setScalar(a.baseScale * stageScale(a.stage));
+    animalGroup.add(built.group);
+    a.model = { group: built.group, rig: built.rig, res };
   }
 
   /**
@@ -325,11 +362,57 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
   }
 
   /** Moves every animal a frame toward what it's doing, and poses it. */
-  function stepAnimals(t, dt, visibleNear) {
+  /** Last frame's draw choices (for the margins), the selection's counts, and the cached warnings. */
+  let choices = new Map();
+  let drawn = { overview: false, full: 0, standin: 0 };
+  let warned = new Map();
+  let warnedRev = -1;
+
+  /**
+   * Chooses what to draw (core/drawing.js: the tier's budget, the priority, detail by distance) and moves every
+   * animal that is drawn a frame toward what it's doing: full models are posed, stand-ins bob; each fades in and out.
+   */
+  function stepAnimals(t, dt, camera, rig, selected) {
     const minute = state.clock.minute;
+    if (warnedRev !== session.careRev) {
+      warned = warningsOf(state, minute).animals;
+      warnedRev = session.careRev;
+    }
+    const liveById = new Map(state.animals.map((b) => [b.id, b]));
+    const placeById = new Map(state.placements.map((q) => [q.id, q]));
+    // The selection: every animal where it stands, against the camera's frustum.
+    frustum.setFromProjectionMatrix(projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const planes = frustum.planes.map((pl) => [pl.normal.x, pl.normal.y, pl.normal.z, pl.constant]);
+    const items = animalItems(state, minute, {
+      selected,
+      warned,
+      positionOf: (b) => {
+        const a = animals.get(b.id);
+        if (!a) return null;
+        const fx = a.fixed;
+        const x = fx ? fx.x : a.x;
+        const z = fx ? fx.z : a.z;
+        return { x, y: fx ? fx.y : groundY(map, x, z), z };
+      },
+    });
+    const sel = chooseDrawn(items, { eye: camera.position, focus: { x: rig.target.x, z: rig.target.z }, dist: rig.dist, planes }, { budget: tier.animalBudget, best: tier.bestMesh }, choices);
+    choices = sel.choices;
+    drawn = sel;
+    const k = reduced ? 1 : dt / DRAW.fade;
+    const stand = [];
     for (const a of animals.values()) {
-      const live = state.animals.find((b) => b.id === a.id);
-      const p = live && state.placements.find((q) => q.id === live.enclosure);
+      const c = choices.get(a.id);
+      const full = c?.mode === 'full';
+      a.fade = Math.min(1, Math.max(0, a.fade + (full ? k : -k)));
+      a.sfade = Math.min(1, Math.max(0, a.sfade + (c?.mode === 'standin' ? k : -k)));
+      // A model at its resolution (a switch swaps the mesh; the shape stays); gone once it has faded out.
+      if (full && (!a.model || a.model.res !== c.res)) {
+        dropModel(a);
+        buildModel(a, c.res);
+      } else if (!full && a.model && a.fade <= 0) dropModel(a);
+      if (!a.model && a.sfade <= 0) continue;
+      const live = liveById.get(a.id);
+      const p = live && placeById.get(live.enclosure);
       if (!live || !p) continue;
       // On the loose (PRD §13.2): it jumps out onto the path in front of its enclosure and paces about there; caught,
       // it's back inside.
@@ -399,13 +482,18 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       const fx = a.fixed;
       const x = fx ? fx.x : a.x;
       const z = fx ? fx.z : a.z;
-      a.group.position.set(x, fx ? fx.y : groundY(map, x, z), z);
-      a.group.rotation.y = fx ? fx.yaw : a.yaw;
-      sphere.center.copy(a.group.position);
-      sphere.radius = 1 + size;
-      a.group.visible = visibleNear && frustum.intersectsSphere(sphere);
-      if (a.group.visible) animate(a.rig, pose, pose === 'walk' ? a.walkT : t + a.offset, { reduced });
+      const y = fx ? fx.y : groundY(map, x, z);
+      const yaw = fx ? fx.yaw : a.yaw;
+      if (a.model) {
+        a.model.group.position.set(x, y, z);
+        a.model.group.rotation.y = yaw;
+        setAnimalFade(a.model.rig.mesh, a.fade);
+        animate(a.model.rig, pose, pose === 'walk' ? a.walkT : t + a.offset, { reduced });
+      }
+      if (a.sfade > 0) stand.push({ species: a.species, x, y, z, yaw, scale: a.baseScale * stageScale(a.stage), fade: a.sfade, seed: a.seed });
     }
+    standins.set(stand);
+    STANDIN_UNIFORMS.uBobTime.value = reduced ? 0 : t;
   }
 
   /** What the shelf and the wall show (awards won, projects funded): when it changes, they're rebuilt. */
@@ -629,13 +717,25 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       lastHour = hour;
     }
     atmosphere.update(camera, rig.target, rig.dist, t);
+    SWAY_UNIFORMS.uSwayTime.value = t;
     world.terrain.uniforms.uPlotLines.value = f.plotLines ? 1 : THREE.MathUtils.smoothstep(rig.dist, 180, 380);
     world.terrain.uniforms.uGrid.value = f.grid ? 1 : 0;
     world.setRoofs(rig.dist > 110);
-    // No animal models in the overview (PRD §17.1), and none outside the view (skinned meshes skip three's culling).
-    frustum.setFromProjectionMatrix(projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    stepAnimals(t, Math.min(f.dt, 0.1), rig.dist < 260);
-    people.update(state, session.grid, reduced ? t * 0.5 : t, Math.min(f.dt, 0.1), { inspector: session.inspector() });
+    // Drawing a big zoo (PRD §17.1): full models up to the tier's budget, stand-ins further out, none in the overview
+    // and none outside the view (skinned meshes skip three's culling; the selection checks the frustum).
+    stepAnimals(t, Math.min(f.dt, 0.1), camera, rig, f.selectedAnimal ?? null);
+    people.update(state, session.grid, reduced ? t * 0.5 : t, Math.min(f.dt, 0.1), {
+      inspector: session.inspector(),
+      camera: { eye: camera.position, focus: { x: rig.target.x, z: rig.target.z }, dist: rig.dist, planes: frustum.planes.map((pl) => [pl.normal.x, pl.normal.y, pl.normal.z, pl.constant]) },
+    });
+  }
+
+  /** Where an animal stands now (metres). */
+  function positionOf(a) {
+    const fx = a.fixed;
+    const x = fx ? fx.x : a.x;
+    const z = fx ? fx.z : a.z;
+    return new THREE.Vector3(x, fx ? fx.y : groundY(map, x, z), z);
   }
 
   /** The animal under a screen ray (the closest one whose body the ray passes near), or null. */
@@ -643,9 +743,9 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     let best = null;
     const v = new THREE.Vector3();
     for (const a of animals.values()) {
-      if (!a.group.visible) continue;
+      if (!a.model && a.sfade < 0.5) continue;
       const r = 0.5 + 0.35 * NEEDS[a.species].size;
-      v.copy(a.group.position).y += a.height * stageScale(a.stage) * 0.5;
+      v.copy(positionOf(a)).y += a.height * stageScale(a.stage) * 0.5;
       const d = ray.distanceToPoint(v);
       const along = v.clone().sub(ray.origin).dot(ray.direction);
       if (d < r && (!best || along < best.along)) best = { id: a.id, along };
@@ -670,8 +770,8 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     }
     if (name.startsWith('animal:')) {
       const a = animals.get(Number(name.slice(7)));
-      if (!a || !a.group.visible) return null;
-      return a.group.position.clone().add(new THREE.Vector3(0, a.height * stageScale(a.stage) + 0.5, 0));
+      if (!a || (!a.model && a.sfade <= 0)) return null;
+      return positionOf(a).add(new THREE.Vector3(0, a.height * stageScale(a.stage) + 0.5, 0));
     }
     if (name.startsWith('enclosure:')) {
       const p = headOf(state, state.placements.find((q) => q.id === Number(name.slice(10))));
@@ -705,9 +805,10 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
   function disposeAll() {
     for (const name of Object.keys(parts)) clearPart(name);
     dropGhostPiece();
-    scene.remove(pieces.group, people.group);
+    scene.remove(pieces.group, people.group, standins.group);
     pieces.dispose();
     people.dispose();
+    standins.dispose();
     atlas?.dispose();
     atlas = null;
     if (world) {
@@ -730,8 +831,10 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     atlas = paintAtlas();
     pieces = createZooPieces({ map, materials, detail: tier.detail, wall });
     scene.add(pieces.group);
-    people = createZooPeople({ map, materials, detail: tier.detail, cap: tier.visitorCap, shadows: tier.shadows, atlas, holiday });
+    people = createZooPeople({ map, materials, detail: tier.detail, cap: tier.visitorCap, shadows: tier.shadows, atlas, holiday, staffBudget: tier.staffBudget });
     scene.add(people.group);
+    standins = createStandins({ triangles: tier.standinTriangles });
+    scene.add(standins.group);
   }
 
   buildWorld();
@@ -744,9 +847,31 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     get terrain() {
       return terrain;
     },
+    /** The animals drawn in full: their model (`group`, `rig`), mesh resolution and fade. */
     get animals() {
-      return [...animals.values()];
+      return [...animals.values()].filter((a) => a.model).map((a) => ({ ...a, group: a.model.group, rig: a.model.rig, res: a.model.res }));
     },
+    /**
+     * What the draw selection chose last frame (PRD §17.1): `full` and `standin` counts, `overview`, and each animal's
+     * choice by id.
+     */
+    drawn: () => ({ overview: drawn.overview, full: drawn.full, standin: drawn.standin, standinsDrawn: standins.count, choices: choices }),
+    /** The scene's parts by name (each a list of objects), for the dev helpers' cost report. */
+    parts: () => ({
+      terrain: [terrain.group],
+      'trees, rocks': [world.scatter.group],
+      paths: [world.paths].filter(Boolean),
+      'enclosures, gate, lamps': world.group.children.filter((o) => o !== terrain.group && o !== world.scatter.group && o !== world.paths),
+      'animals (full)': [animalGroup],
+      'stand-ins': [standins.group],
+      'visitors, staff': [people.group],
+      pieces: [pieces.group],
+      'keeper, cart': [keeper.group, cart.group],
+      // The sky and the falling rain or snow, not the lights (hiding the sun would drop the shadow pass).
+      'sky, weather': atmosphere.group.children.filter((o) => !o.isLight && o !== atmosphere.group.getObjectByName('sun')?.target),
+    }),
+    /** The animals that may make sounds: only those drawn in full, nearest the focus first (the audio's hook, M11). */
+    audibleAnimals: () => audibleOf(choices),
     animalAt,
     keeper: () => keeper,
     /** The pieces layer: facilities, decorations, landmarks, the shelf and the wall (`pieceOf(id)`, `count`). */
@@ -759,6 +884,8 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     iconCount: () => people.iconCount,
     /** The visitors shown: where (metres), pose and emotion. */
     visitorList: () => people.visitorList(),
+    /** Staff drawn and staff on shift (PRD §17.1's staff budget). */
+    staffCount: () => people.staffCount,
     /** Staff on shift: id, role, where (metres) and pose. */
     staffFigures: () => people.staffFigures(),
     /** Staff figures straight to where they're heading (screenshots). */

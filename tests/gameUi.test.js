@@ -754,3 +754,45 @@ describe('events (milestone 9)', async () => {
     expect([...missing]).toEqual([]);
   });
 });
+
+describe('drawing a big zoo (milestone 10)', async () => {
+  const model = await import('../src/ui/model.js');
+  const careUi = await import('../src/ui/care.js');
+  const { createAnimal } = await import('../src/core/animals.js');
+
+  test('the overview shows a badge per enclosure with animals: species, count and warnings; tapping one lists its animals', () => {
+    for (const long of [false, true]) {
+      const session = createSession(createWorld({ seed: 7 }), { map });
+      const st = session.state;
+      session.skipTutorial();
+      const pen = st.placements.find((p) => p.kind === 'enclosure' && !st.animals.some((a) => a.enclosure === p.id));
+      for (let i = 0; i < 3; i++) createAnimal(st, { species: 'domestic-goat', sex: i ? 'female' : 'male', enclosure: pen.id, bornMinute: st.clock.minute - 3 * 84 * 1440 });
+      createAnimal(st, { species: 'domestic-sheep', sex: 'female', enclosure: pen.id, bornMinute: st.clock.minute - 3 * 84 * 1440 });
+      st.animals.find((a) => a.enclosure === pen.id).stats.food = 3;
+      session.refreshAlerts();
+      const { t, missing } = strict(long);
+      const ctx = { t, long, layout: 'desktop', touch: false, data: null };
+      const badges = model.badgesModel(st, st.clock.minute, session.alerts);
+      expect(badges.map((b) => b.id).sort()).toEqual(st.placements.filter((p) => p.kind === 'enclosure' && st.animals.some((a) => a.enclosure === p.id)).map((p) => p.id).sort());
+      const b = badges.find((x) => x.id === pen.id);
+      expect(b).toMatchObject({ species: 'domestic-goat', count: 4 });
+      expect(b.warnings.some((w) => w.kind === 'hunger' && w.level === 'critical')).toBe(true);
+      expect(b.warnings.length).toBeLessThanOrEqual(3);
+      const html = careUi.overviewBadges(ctx, badges, pen.id);
+      expect(html).toContain(`data-anchor="enclosure:${pen.id}"`);
+      expect(html).toContain('data-act="badge"');
+      const list = model.badgeListModel(ctx, st, pen.id, st.clock.minute, session.alerts);
+      expect(list.animals).toHaveLength(4);
+      expect(list.mixed).toBe(true);
+      const pop = careUi.badgePopover(ctx, list);
+      expect((pop.match(/data-act="open-animal"/g) ?? []).length).toBe(4);
+      expect(pop).toContain('data-act="go-enclosure"');
+      expect(pop).toContain('data-act="open-enclosure"');
+      // One species: "3 × Domestic goat".
+      const sheepPen = badges.find((x) => x.id !== pen.id);
+      const one = model.badgeListModel(ctx, st, sheepPen.id, st.clock.minute, session.alerts);
+      expect(careUi.badgePopover(ctx, one)).toContain(long ? '×' : '1 × Domestic sheep');
+      expect([...missing]).toEqual([]);
+    }
+  });
+});
