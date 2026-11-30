@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Audio (v1): Pawprint Park review page</title>
+    <style>
+      :root {
+        --ink: #3b2f25;
+        --paper: #fff8ec;
+        --accent: #e08a3a;
+        --muted: #8a7a66;
+      }
+      html,
+      body {
+        margin: 0;
+        background: #f1dfc0;
+        color: var(--ink);
+        font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        -webkit-tap-highlight-color: transparent;
+      }
+      main {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 24px
+          max(12px, env(safe-area-inset-left));
+        display: grid;
+        grid-template-columns: 330px 1fr;
+        gap: 14px;
+        align-items: start;
+      }
+      @media (max-width: 760px) {
+        main {
+          grid-template-columns: 1fr;
+        }
+      }
+      .card {
+        background: color-mix(in srgb, var(--paper) 92%, transparent);
+        border-radius: 18px;
+        padding: 14px 16px;
+        box-shadow: 0 6px 24px rgb(80 50 20 / 0.18);
+      }
+      .side {
+        display: grid;
+        gap: 14px;
+        position: sticky;
+        top: 12px;
+      }
+      @media (max-width: 760px) {
+        .side {
+          position: static;
+        }
+      }
+      h1 {
+        font-size: 17px;
+        margin: 0 0 2px;
+      }
+      h2 {
+        font-size: 14px;
+        margin: 0 0 8px;
+      }
+      .sub {
+        color: var(--muted);
+        margin: 0 0 10px;
+        font-size: 12.5px;
+      }
+      .label {
+        font-size: 11.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--muted);
+        margin: 10px 0 4px;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      button {
+        font: inherit;
+        color: var(--ink);
+        background: #f3e6cf;
+        border: 0;
+        border-radius: 999px;
+        padding: 6px 11px;
+        min-height: 32px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #ecd9b8;
+      }
+      button[aria-pressed='true'] {
+        background: var(--accent);
+        color: white;
+      }
+      button:focus-visible {
+        outline: 3px solid #5a8ad8;
+        outline-offset: 1px;
+      }
+      kbd {
+        font: 11px ui-monospace, monospace;
+        background: #eadcc4;
+        border-radius: 4px;
+        padding: 0 4px;
+      }
+      .keys {
+        margin-top: 12px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      label.slider {
+        display: grid;
+        grid-template-columns: 64px 1fr 34px;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+      }
+      input[type='range'] {
+        width: 100%;
+        accent-color: var(--accent);
+      }
+      .status {
+        font: 11px ui-monospace, monospace;
+        color: var(--muted);
+        margin-top: 8px;
+      }
+      .biome {
+        margin-bottom: 14px;
+      }
+      .species {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+        gap: 8px;
+      }
+      .sp {
+        text-align: left;
+        border-radius: 14px;
+        padding: 8px 11px;
+        display: block;
+        width: 100%;
+      }
+      .sp b {
+        display: block;
+        font-size: 14px;
+      }
+      .sp .plan {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .sp[aria-pressed='true'] .plan,
+      .sp[aria-pressed='true'] .params {
+        color: rgb(255 255 255 / 0.85);
+      }
+      .sp .params {
+        display: block;
+        font: 10.5px/1.35 ui-monospace, monospace;
+        color: var(--muted);
+        margin-top: 3px;
+      }
+      canvas#pos {
+        width: 100%;
+        aspect-ratio: 1;
+        background: #e9f0d8;
+        border-radius: 14px;
+        touch-action: none;
+        display: block;
+        cursor: crosshair;
+      }
+      .note {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 6px 0 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="side">
+        <section class="card" aria-label="Music and volume">
+          <h1>Audio · v1</h1>
+          <p class="sub">Everything is synthesized in code. Click or press a key anywhere to switch the sound on.</p>
+          <div class="label">Volume</div>
+          <label class="slider">Master <input id="vol-master" type="range" min="0" max="1" step="0.01" value="1" /><span></span></label>
+          <label class="slider">Music <input id="vol-music" type="range" min="0" max="1" step="0.01" value="0.7" /><span></span></label>
+          <label class="slider">Sounds <input id="vol-sound" type="range" min="0" max="1" step="0.01" value="0.8" /><span></span></label>
+          <div class="row" style="margin-top: 6px"><button id="mute" aria-pressed="false">Mute</button></div>
+          <div class="label">Music</div>
+          <div class="row" id="music"></div>
+          <div class="label">Fanfare and UI sounds</div>
+          <div class="row" id="ui"></div>
+          <div class="status" id="status" aria-live="polite"></div>
+        </section>
+        <section class="card" aria-label="Positional demo">
+          <h2>Where the call comes from</h2>
+          <canvas id="pos" width="600" height="600" aria-label="Top view: the listener in the middle facing up; tap to place the animal"></canvas>
+          <p class="note" id="pos-note"></p>
+          <label class="slider" style="margin-top: 6px">Radius <input id="radius" type="range" min="3" max="80" step="1" value="15" /><span></span></label>
+          <div class="row" style="margin-top: 6px" id="pos-buttons"></div>
+        </section>
+      </div>
+      <section class="card" aria-label="Animal calls">
+        <h2>Animal calls</h2>
+        <p class="sub">One voice per body plan, tuned per species. Tap a species to hear it.</p>
+        <div class="row" style="margin-bottom: 10px" id="call-options"></div>
+        <div id="species"></div>
+        <div class="keys">
+          <kbd>Space</kbd> music on/off · <kbd>←</kbd><kbd>→</kbd> or <kbd>↑</kbd><kbd>↓</kbd> species · <kbd>1</kbd>–<kbd>8</kbd> biome ·
+          <kbd>Enter</kbd> play the call · <kbd>P</kbd> play it in the positional demo · <kbd>C</kbd> circle · <kbd>N</kbd> day/night ·
+          <kbd>F</kbd> fanfare · <kbd>B</kbd> baby · <kbd>M</kbd> mute.
+        </div>
+      </section>
+    </main>
+    <script type="module" src="./audio.js"></script>
+  </body>
+</html>

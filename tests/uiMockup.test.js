@@ -129,10 +129,11 @@ describe('UI mockup screens', () => {
     }
   });
 
-  test('species names come from the catalogue until the strings table has them', () => {
-    const { t } = createStrings('en');
-    expect(speciesName({ t, long: false }, 'plains-zebra')).toBe('Plains zebra');
-    expect(speciesName({ t, long: true }, 'plains-zebra')).toBe(stretchText('Plains zebra'));
+  test('species names come from the strings table, in the player’s language (the catalogue only as a fallback)', () => {
+    expect(speciesName({ t: createStrings('en').t, long: false }, 'plains-zebra')).toBe('Plains zebra');
+    expect(speciesName({ t: createStrings('en', undefined, { long: true }).t, long: true }, 'plains-zebra')).toBe(stretchText('Plains zebra'));
+    expect(speciesName({ t: createStrings('cs').t, long: false }, 'plains-zebra')).toBe('Zebra stepní');
+    expect(speciesName({ t: (k) => k, long: false }, 'plains-zebra')).toBe('Plains zebra');
   });
 });
 

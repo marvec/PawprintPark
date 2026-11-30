@@ -38,3 +38,54 @@ export function initPlatform() {
   html.dataset.platform = os();
   html.classList.toggle('touch', isTouch());
 }
+
+/** A data URL as a Blob. */
+function blobOf(dataUrl) {
+  const [head, body] = dataUrl.split(',');
+  const type = /data:([^;]+)/.exec(head)?.[1] ?? 'application/octet-stream';
+  const bytes = atob(body);
+  const out = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) out[i] = bytes.charCodeAt(i);
+  return new Blob([out], { type });
+}
+
+/** Downloads a data URL as a file (the web's way to save a photo). */
+export function downloadDataUrl(dataUrl, filename) {
+  const url = URL.createObjectURL(blobOf(dataUrl));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Shares a picture (PRD §14: photo mode). Inside the apps: the native share sheet (the `Filesystem` plugin writes the
+ * picture to the cache, the `Share` plugin shares it). On the web: the browser's share sheet when it can share files
+ * (phones), else a download.
+ * @param {{ dataUrl: string, filename: string, title?: string, text?: string }} o
+ * @returns {Promise<'shared' | 'downloaded' | 'cancelled'>}
+ */
+export async function sharePicture({ dataUrl, filename, title = '', text = '' }) {
+  try {
+    const fs = plugin('Filesystem');
+    const share = plugin('Share');
+    if (isNative() && fs && share) {
+      const { uri } = await fs.writeFile({ path: filename, data: dataUrl.split(',')[1], directory: 'CACHE' });
+      await share.share({ title, text, files: [uri] });
+      return 'shared';
+    }
+    const file = new File([blobOf(dataUrl)], filename, { type: blobOf(dataUrl).type });
+    if (globalThis.navigator?.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title, text });
+      return 'shared';
+    }
+  } catch (e) {
+    // The player closed the share sheet.
+    if (/** @type {Error} */ (e)?.name === 'AbortError') return 'cancelled';
+  }
+  downloadDataUrl(dataUrl, filename);
+  return 'downloaded';
+}

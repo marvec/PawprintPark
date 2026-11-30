@@ -42,7 +42,7 @@ bun scripts/world-mockup-shots.js [--only=a,b]   # world mockup screenshots, Hig
 bun scripts/ui-mockup-shots.js [--only=phone,desktop] [--screens=hud,shop]   # UI mockup screenshots → docs/mockups/ui/
 bun scripts/people-mockup-shots.js [--only=a,b] [--perf] [--perf=landmarks]   # people and buildings mockup, High and Low → docs/mockups/people/; --perf prints the crowd's cost per tier, --perf=landmarks each landmark's own cost per tier
 bun scripts/big-zoo.js [--tiers=low,medium,high] [--phone]   # a late-game zoo (__pawprint.fillZoo) at each tier from near, mid and overview: screenshots, perf.json and the checklist's table → docs/game/m10/
-bun scripts/game-shots.js [--set=m08] [--only=desktop,phone] [--shots=walk,build]   # game screenshots → docs/game/<set>/ (m04 world and build mode, m05 animals, care and joining, m06 the tutorial, shop, market, statistics, prices, goals, level-up, m08 a busy zoo: staff, visitors, facilities, landmarks, the shelf and the wall, the staff sheet, m08b work areas, the prices per stand type and ride, ticket income, m09 events: an escape and its catch, a lion and the tranquilliser, the inspector and their reports, snow, a heat wave, the zoo at Halloween and Christmas), and a save-reload check
+bun scripts/game-shots.js [--set=m08] [--only=desktop,phone] [--shots=walk,build]   # game screenshots → docs/game/<set>/ (m04 world and build mode, m05 animals, care and joining, m06 the tutorial, shop, market, statistics, prices, goals, level-up, m08 a busy zoo: staff, visitors, facilities, landmarks, the shelf and the wall, the staff sheet, m08b work areas, the prices per stand type and ride, ticket income, m09 events: an escape and its catch, a lion and the tranquilliser, the inspector and their reports, snow, a heat wave, the zoo at Halloween and Christmas, m11 the Zoopedia, photo mode, settings and the controls help in English and Czech, storage nearly full), and a save-reload check; the game is shown in English (`lang=en`)
 ```
 
 Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analytics.
@@ -51,13 +51,19 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
 
 - `/` (`src/index.html`, `src/main.js`, `src/game/`): the game. It continues the zoo played last; without one it asks
   for a name over a preview of the new zoo. URL params: `seed=<n>` (name a new zoo on that seed instead),
-  `quality=low|medium|high`, `touch=0|1` (default: touch devices and phone or tablet layouts), `long=1`
+  `quality=low|medium|high` (overrides the settings), `lang=en|cs` (sets the language; by default the device's: Czech
+  or Slovak read Czech), `touch=0|1` (default: touch devices and phone or tablet layouts), `long=1`
   (pseudo-Czech text), `holiday=halloween|christmas|none` (try a real-world holiday out; by default the device's date
-  picks it). A new zoo runs the neglected-sheep tutorial (its panel top left, a pointer at what to do,
+  picks it). Settings (pause menu → Settings) belong to the device, not the zoo (`pawprint.settings`): quality (Auto
+  picks it for the device), music and effects volume, mute, language, reduced motion, the controls help. Audio starts
+  on the first tap or key (browsers need a gesture). A new zoo runs the neglected-sheep tutorial (its panel top left, a pointer at what to do,
   Skip). Keys: WASD/arrows walk (pan in the overview and build mode), E/Space do the chore in reach (hold them to catch an
   animal on the loose; letting go stops),
   N alerts, T quick-travel, Q/R turn, +/−/wheel zoom, V overview, 0–3 speed, F skip the night, B shop, I statistics,
-  K staff (hire, the team, work zones, work areas, shifts), G goals (achievements, awards), Esc/P menu; the price
+  K staff (hire, the team, work zones, work areas, shifts), G goals (achievements, awards), Z Zoopedia, C photo mode
+  (WASD move, Q/E turn, R/F tilt, +/− zoom, Space or Enter shoots, G grid, T light, Esc or C leaves; the right mouse
+  button or Shift and drag turns and tilts), Esc/P menu; in every dialog the arrows move the focus between buttons by
+  where they are and Enter or Space presses; the price
   sliders (the entrance fee, each stand type and each ride, on the Prices dialog's three tabs) take the arrow keys and
   Enter; the work areas sheet opens over the overview, and tapping an enclosure there puts it into the area being
   edited or takes it out; the shop's Facilities and Decorations (with the
@@ -67,6 +73,12 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   click or tap an animal for its panel, anywhere else to walk; drag to pan, pinch to zoom, the joystick and the action
   button; in the overview tap an enclosure to pick it. Joining: Join in the build bar, then click (or tap, then Join)
   the neighbour, which shows green or red. Tapping an alert or a place in the "Go to" list quick-travels.
+- `/mockups/audio/` (`src/mockups/audio/`): **audio review page** (milestone 11, PRD §16). Every v1 species' call
+  (grouped by biome, with its body plan's voice and parameters; baby and random-individual options), the day and night
+  music with a crossfade, every UI sound and the level-up fanfare, master/music/effects volume and mute, and a
+  positional demo (tap or drag the animal around the listener, or let it circle). Keys: Space music, ←/→ species, 1–8
+  biome, Enter play, P positional, C circle, N day/night, F fanfare, B baby, M mute.
+
 - `/mockups/body-plans/` (`src/mockups/`): **art-direction mockup** of the 12 v1 body plans and 30 species (male,
   female, baby). URL params for screenshots: `?pose=walk&focus=cat&species=plains-zebra&quality=low&scale=uniform&flat=1&babies=0&ui=0`
   Close-ups: `species=<id>` (in-game angle), `view=side|front`, `only=<id>` (hide the others), `sex=male|female`
@@ -172,7 +184,9 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   - `usage()` reports storage use, with `nearlyFull` from 80% of 5 MB.
   - `exportSlot` and `importSlot` move a slot in and out as a file.
   - Storage errors come back as `{ ok: false }`, never thrown.
-  - Slot metadata: `name`, `savedAt`, `day` (of play, from 1), `level`, `bytes`, `hasThumbnail`.
+  - Slot metadata: `name`, `savedAt`, `day` (of play, from 1), `level`, `bytes`, `hasThumbnail`, `photos` (the
+    Zoopedia's photos kept with the slot under `pawprint.photo.<slot>.<id>`: `savePhoto`, `photo`, `removePhoto`; they
+    count toward `usage()`, go with an export and come back on import, and are deleted with the slot).
 - `src/core/keeper.js`: the keeper, in tiles. `walkGrid(map, plots, placements)` (dry, not too steep, unlocked;
   buildings block, enclosures are walled by their outer ring of tiles except the keeper gate and where joined parts
   meet, and pools block),
@@ -192,6 +206,16 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   (`resolutionAt`, capped by the tier); stand-ins for the rest on screen. Margins (`DRAW.margin`, `DRAW.keep`) stop
   flicker at every switch. `animalItems(state, minute, { positionOf, selected, warned })`, `audibleOf(choices)` (the
   animals that may make sounds). Staff use it too (`zoo-people.js`, the tier's `staffBudget`, no stand-ins).
+- `src/core/zoopedia.js` (PRD §14, milestone 11): `zoopediaOf(state)` (all 233 species: `owned` (ever; its page
+  opens), `available`, `locked` with its level, `soon`; the bronze, silver and gold marks: own, breed, photograph),
+  `zoopediaTotals`, `speciesFacts(id)` (status, range and fact keys, diet, lifespan, pregnancy), `filterEntries` (tab,
+  biome, search ignoring case and accents, in the player's language), `photoSubject(items, camera)` (the drawn animal
+  nearest the middle of the frame), `takePhoto` (the gold mark; the newest `PHOTOS.perSpecies` of a species and
+  `PHOTOS.total` in all are kept), `deletePhoto`, `photosOf`, `goldNeeded` (photo mode's hint). The state keeps
+  `progress.photographed` and `progress.photos` (`{ id, species, minute }`); the pictures live in the slot store.
+- `src/core/settings.js` (PRD §19): `createSettingsStore(storage, languages)` (`pawprint.settings`: `quality`
+  `auto|low|medium|high`, `music`, `sound` 0–100, `muted`, `language`, `reducedMotion`), `normalizeSettings`,
+  `languageFor` (the device's languages), `qualityOf`, `volumesOf`.
 - `src/core/session.js`: `createSession(state, { map })`: one loaded zoo with its map, path network and walk grid;
   `step(dt, { move, paused })` is the main loop (clock, `runHour` each in-game hour, keeper, chore ring with its XP) and
   returns the clock's boundaries (`days` drives the autosave) and `happened` (births, deaths, illness, finished
@@ -307,11 +331,13 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     (the icons over animals and enclosures).
   - `src/core/behaviour.js`: `activityOf` (sleep, eat, drink, walk, idle, play) and `asleepAt` (nocturnal species by
     day).
-- `src/core/strings.js` + `src/data/strings.js`: the strings table (all UI text). `createStrings(lang).t(key,
+- `src/core/strings.js` + `src/data/strings.js`: the strings table (all UI text) in English and Czech
+  (`strings-cs.js`, tykání; species names, ranges and facts in `species-strings.js` for both). A test checks every key
+  exists in both languages with the same placeholders and Czech plural forms (`one`, `few`, `other`). `createStrings(lang).t(key,
   params)` fills `{placeholders}` and plural forms (`count`), and falls back to English and then to the key.
   `createStrings(lang, table, { long: true })` stretches every string with `stretchText` (pseudo-Czech, to test
   layouts against longer text). `formatDate`, `formatTime`. UI keys are grouped by screen (`hud.*`, `alert.*`,
-  `shop.*`, `stats.*` …). Species names still come from `species.js` until milestone 11 moves them into the table.
+  `shop.*`, `stats.*` …). Species names are `species.<id>`, Zoopedia text `range.<id>` and `fact.<id>.1–3`.
 - `src/ui/`: the game's DOM UI, shared with the UI mockup. `ui.css` (the approved look; layouts on
   `#stage[data-layout]`), `icons.js`, `widgets.js` (`btn`, `sheet`, `coins`, `stars`, `placeName`, `esc`), `hud.js`
   (`renderHud` with `data-hud` hooks for in-place updates, `HOTKEYS`, `touchControls`), `screens.js` (the game's
@@ -321,7 +347,9 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   `model.js` (view models from the state: `hudModel`, `shopModel`, `plotsModel`, `slotRows`, `dayOfPlay`,
   `alertRows`, `animalModel`, `enclosureModel`, `travelRows`, `careShopModel`, `marketModel`, `listingModel`,
   `placesFor`, `moveModel`, `partModel`, `goalsModel`, `recordsModel`, `pricesModel`, `statsModel`,
-  `conservationModel`, `visitorsModel`, `piecesModel`, `staffModel`, `zonesModel`, `areasModel`, `speedPips`), `staff.js` (the staff
+  `conservationModel`, `visitorsModel`, `piecesModel`, `staffModel`, `zonesModel`, `areasModel`, `speedPips`), `zoopedia.js`
+  (milestone 11: `zoopediaSheet`, `speciesPage`, `photoLayer`, `settingsSheet`, `ZOOPEDIA_BIOMES`), `focus.js`
+  (`spatialStep`: the arrow keys move the focus by screen position in every dialog), `staff.js` (the staff
   sheet's Hire and Your team tabs, the work-zone sheet (an area, the whole zoo or picked enclosures), the work areas
   sheet (`areasSheet`: the list, the name, colour, people and enclosures of the one picked), the shop's Facilities and Decorations sections with the
   holiday decorations during a holiday and the landmarks), `economy.js` (the shop's Animals and Conservation sections, a market listing, moving, selling
@@ -440,9 +468,20 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     stars, rain and snow on the GPU; `set({ hour })` and `lookAtHour` blend the four looks so the light follows the
     clock; `lightDirection(hour)` moves the sun along one arc and dims the light at the sun–moon `HANDOVER`), `sign.js` (the gate's name board; browser only).
 - `src/scene/backdrop.js`: sky dome, warm sun + hemisphere light, seeded meadow with trees and rocks.
+- Audio (PRD §16, milestone 11; all synthesized, no files): `src/engine/audio.js` (`createAudio()`: lazy until the
+  first gesture, `attach`, `setVolumes`, `music('day' | 'night' | null)` with a crossfade, `ui(name)`, `fanfare()`,
+  `setListener` (the keeper, facing the camera's way), `call(species, { x, y, z, seed })` (positional, fading out by
+  `HEAR_DISTANCE`, at most `MAX_CALLS`), `play(species)` (the Zoopedia's "hear its call"), `background(hidden)`;
+  iOS's `interrupted` context resumes on the next gesture or on coming back; a no-op without Web Audio),
+  `src/data/music.js` (`DAY`, `NIGHT` in the tracker format, `compileSong`, `FANFARE`, `UI_SOUNDS`) and
+  `src/data/calls.js` (`VOICES`, one per body plan; `TUNING` per v1 species; `callOf(id, { seed })`, `callTiming`,
+  `nextCallAt`, `callIn`: when an animal calls, from a hash of its seed). The game plays calls only from animals drawn
+  in full (`view.audibleAnimals()`), within 70 m of the keeper.
 - `src/engine/renderer.js`: WebGL renderer with quality tiers, clamped dt, context-loss rebuild, background pause,
   and `step(frames)` for driving it by hand. `onRebuild(fn)` hands over the new WebGLRenderer after a context loss or
-  a quality change. `src/engine/platform.js`: runtime platform questions.
+  a quality change. `src/engine/platform.js`: runtime platform questions;
+  `sharePicture({ dataUrl, filename })` (the native share sheet in the apps through the `Filesystem` and `Share`
+  plugins, the browser's when it can share files, else a download) and `downloadDataUrl`.
 
 ## Debug helpers
 
@@ -477,6 +516,12 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   every v1 biome, 1,100 animals and 110 staff by default; the clock stops), `.drawn()` (full models by mesh, stand-ins,
   the overview, staff drawn of those on shift), `.perf()` (this frame's triangles and draw calls, the main and shadow
   passes and the shadow pass's share, per part of the scene).
+- Zoopedia, photo mode, audio and settings (milestone 11): `__pawprint.zoopedia(species, { tab, biome, query })` (opens
+  it, or a species' page; returns the totals), `.marks(species, { bronze, silver, gold })`, `.photo({ shoot, focus,
+  dist, tilt, turn, time })` (photo mode on an animal; `shoot` takes the photo and returns what it was of),
+  `.settings(patch)`, `.lang('cs')`, `.call(species)`, `.music('day' | 'night' | null)`, `.ui(name)`, `.fanfare()`,
+  `.audio()`, `.storage(fraction)` (a filler slot up to that share of the quota, for the near-full warning; `0`
+  removes it).
 - Events (milestone 9): `__pawprint.weather(id)` (today's weather until midnight: `sun`, `rain`, `snow`, `heat`;
   without an id, today's weather and temperature), `.escape(id)` (an animal out through its fence now),
   `.catch(id, { by, ring })` (`keeper`: the keeper beside it holding the action button, the ring `ring` full; `guard`

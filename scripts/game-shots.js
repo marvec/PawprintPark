@@ -10,7 +10,9 @@
 // areas (the areas sheet with an area outlined, the team and a zone sheet with areas), the Prices dialog's entrance,
 // stands and rides, and the statistics with ticket income, into docs/game/m08b/. `--set=m09`: events (an escape and
 // its catch, a lion out and the tranquilliser, the inspector and their reports, snow, a heat wave, the zoo at Halloween
-// and Christmas) into docs/game/m09/. Each set checks that a saved zoo reloads identically.
+// and Christmas) into docs/game/m09/. `--set=m11`: the Zoopedia (all, owned, a species with its photo, one locked, one
+// coming soon), photo mode (framing, the shot, dusk light), an animal's fact card, settings and the controls help, the
+// same in Czech, and storage nearly full, into docs/game/m11/. Each set checks that a saved zoo reloads identically.
 //
 //   PORT=5428 bun run dev &                      (the dev server for agents and tools)
 //   bun scripts/game-shots.js [base-url] [--set=m05] [--only=desktop,phone] [--shots=walk,build]
@@ -315,7 +317,48 @@ const M09 = [
   { name: 'christmas', run: atKinds(CHRISTMAS, 34), frames: 4 },
 ];
 
-const SHOTS = { m04: M04, m05: M05, m06: M06, m08: M08, m08b: M08B, m09: M09 }[set];
+
+/**
+ * Milestone 11: the Zoopedia, photo mode, settings and languages. The busy zoo of milestone 9: the Zoopedia (all and
+ * owned), photo mode on the lions (framing, then the shot with its gold mark), the lion's page with its photo, a
+ * species not unlocked yet and one not built yet, the fact card in an animal's details, settings and the controls
+ * help; then the same in Czech (settings, the Zoopedia, a species page, the HUD, photo mode); and the storage nearly
+ * full in the slot picker and the pause menu.
+ */
+const lionId = `__pawprint.state().animals.find((a) => a.name === 'Rex').id`;
+const M11 = [
+  { name: 'zoopedia', run: `(() => { const r = ${BUSY_9}; const g = __pawprint.game; g.session.setSpeed(0); __pawprint.tutorial(false);
+    // A few more species, so the Zoopedia has owned pages of several biomes.
+    const farm = window.__put({ kind: 'enclosure', size: 'M', biome: 'farmyard' }, 104, 214);
+    for (const [species, n] of [['domestic-pig', 2], ['chicken', 4], ['domestic-rabbit', 3]]) for (let i = 0; i < n; i++) __pawprint.addAnimal(species, { enclosure: farm, sex: i % 2 ? 'male' : 'female' });
+    const plains = window.__put({ kind: 'enclosure', size: 'L', biome: 'african-savanna' }, 160, 236);
+    for (const [species, n] of [['plains-zebra', 3], ['meerkat', 4]]) for (let i = 0; i < n; i++) __pawprint.addAnimal(species, { enclosure: plains, sex: i % 2 ? 'male' : 'female' });
+    __pawprint.marks('domestic-goat', { silver: true });
+    __pawprint.marks('chicken', { silver: true, gold: true });
+    return __pawprint.zoopedia(); })()`, frames: 2 },
+  { name: 'zoopedia-owned', run: `__pawprint.zoopedia(null, { tab: 'owned' })`, frames: 2 },
+  { name: 'photo', run: `(() => { const g = __pawprint.game; g.show('hud'); const id = ${lionId}; const p = g.view.anchorAt('enclosure:' + window.__den); g.cam.focus(p.x, p.z, 30); __step(40); return __pawprint.photo({ focus: id, dist: 11, tilt: 0.3, turn: 0.4 }); })()`, frames: 40 },
+  // Software rendering is slow: the toast is held for the screenshot.
+  { name: 'photo-taken', run: `(() => { const r = __pawprint.photo({ shoot: true }); const g = __pawprint.game; g.g.photo.toastUntil = performance.now() + 120000; g.g.photo.flashUntil = 0; g.render(); return r; })()`, frames: 2 },
+  { name: 'photo-dusk', run: `(() => { __pawprint.game.g.photo.toastUntil = 0; __pawprint.game.actions['photo-grid'](); return __pawprint.photo({ time: 2, dist: 16, tilt: 0.18, turn: -0.9 }); })()`, frames: 20 },
+  { name: 'species-owned', run: `(() => { const g = __pawprint.game; g.actions['photo-grid'](); g.show('hud'); __pawprint.zoopedia('lion'); const last = __pawprint.state().progress.photos.at(-1); g.actions['zp-photo'](last.id); return { photos: __pawprint.state().progress.photos.length, gold: __pawprint.state().progress.photographed }; })()`, frames: 2 },
+  { name: 'species-locked', run: `(() => { const st = __pawprint.state(); window.__level = st.level; st.level = 8; __pawprint.zoopedia('polar-bear'); return { level: st.level, locked: !!document.querySelector('.sp-hero.locked .silhouette') }; })()`, frames: 2 },
+  { name: 'species-soon', run: `(() => { __pawprint.state().level = window.__level; return __pawprint.zoopedia('snow-leopard'); })()`, frames: 2 },
+  { name: 'animal-about', run: `(() => { __pawprint.game.show('hud'); return __pawprint.panel(${lionId}, 'about'); })()`, frames: 2 },
+  { name: 'settings', run: `(() => { const g = __pawprint.game; g.show('pause'); g.actions.settings(); return __pawprint.settings(); })()`, frames: 2 },
+  { name: 'controls', run: `__pawprint.game.show('controls')`, frames: 2 },
+  { name: 'settings-cs', run: `(() => { const g = __pawprint.game; g.show('settings'); __pawprint.lang('cs'); return __pawprint.settings(); })()`, frames: 2 },
+  { name: 'zoopedia-cs', run: `(() => { __pawprint.game.show('hud'); return __pawprint.zoopedia(); })()`, frames: 2 },
+  { name: 'species-cs', run: `(() => { __pawprint.zoopedia('lion'); return __pawprint.game.g.zp.species; })()`, frames: 2 },
+  { name: 'hud-cs', run: `(() => { const g = __pawprint.game; g.show('hud'); g.cam.followKeeper(34); return document.documentElement.lang; })()`, frames: 4 },
+  { name: 'photo-cs', run: `(() => __pawprint.photo({ focus: ${lionId}, dist: 12, tilt: 0.35 }))()`, frames: 20 },
+  { name: 'controls-cs', run: `(() => { const g = __pawprint.game; g.show('hud'); g.show('pause'); g.actions.settings(); g.show('controls'); })()`, frames: 2 },
+  { name: 'slots-full', run: `(() => { const g = __pawprint.game; __pawprint.lang('en'); g.show('hud'); __pawprint.save(); const u = __pawprint.storage(0.86); g.show('slots'); return u; })()`, frames: 2 },
+  { name: 'pause-full', run: `__pawprint.game.show('pause')`, frames: 2 },
+  { name: 'saved-full', run: `(() => { const g = __pawprint.game; g.show('hud'); g.save({ quiet: false }); return g.g.toast; })()`, frames: 2 },
+];
+
+const SHOTS = { m04: M04, m05: M05, m06: M06, m08: M08, m08b: M08B, m09: M09, m11: M11 }[set];
 
 
 mkdirSync(out, { recursive: true });
@@ -328,7 +371,7 @@ for (const [device, d] of Object.entries(DEVICES)) {
     const page = await connect();
     await page.send('Emulation.setDeviceMetricsOverride', { width: d.w, height: d.h, deviceScaleFactor: d.dpr, mobile: device === 'phone' });
     if (device === 'phone') await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-    await page.send('Page.navigate', { url: `${base}/?seed=7` });
+    await page.send('Page.navigate', { url: `${base}/?seed=7&lang=en` });
     await page.until(`!!globalThis.__pawprint?.game?.session`, 30000);
     for (const shot of SHOTS) {
       if (shotsOnly && !shotsOnly.includes(shot.name)) continue;

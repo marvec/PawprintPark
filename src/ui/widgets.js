@@ -16,9 +16,9 @@ const SPECIES_BY_ID = Object.fromEntries(SPECIES.map((s) => [s.id, s]));
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 /** Numbers in the UI language's style (Czech groups thousands with a space). */
-export const num = (ctx, n) => new Intl.NumberFormat(ctx.long ? 'cs' : 'en').format(n);
+export const num = (ctx, n) => new Intl.NumberFormat(ctx.lang ?? (ctx.long ? 'cs' : 'en')).format(n);
 
-/** A species' name: from the strings table once it has one (milestone 11), from the catalogue until then. */
+/** A species' name in the player's language (the strings table's `species.<id>`; the catalogue's as a fallback). */
 export function speciesName(ctx, id) {
   const key = `species.${id}`;
   const v = ctx.t(key);

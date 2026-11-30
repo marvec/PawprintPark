@@ -215,6 +215,7 @@ export function animalModel(ctx, session, id) {
     name: animalName(ctx, a),
     named: !!a.name,
     species: a.species,
+    seed: a.seed,
     sex: a.sex,
     ageYears: Math.floor(ageYears(a, minute)),
     stage: lifeStage(a, minute),

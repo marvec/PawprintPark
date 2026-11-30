@@ -1,11 +1,19 @@
 // Entry point: the playable world (milestone 4). Boots the game controller (src/game/game.js) on the canvas and
 // the HUD layer, and drives it from the render loop, which stops in the background so time stands still there.
 //
-// URL parameters: quality=low|medium|high, touch=0|1 (touch controls; default: touch devices and narrow screens),
-// long=1 (pseudo-Czech text), seed=<n> (start naming a new zoo on that seed instead of continuing the last one).
+// URL parameters: quality=low|medium|high (overrides the settings), touch=0|1 (touch controls; default: touch devices
+// and narrow screens), long=1 (pseudo-Czech text), lang=en|cs (overrides the settings' language), seed=<n> (start
+// naming a new zoo on that seed instead of continuing the last one).
+//
+// Settings (PRD §19) belong to the device (core/settings.js): the quality tier (picked for the device unless the
+// player chose one), music and sound volume, mute, language and reduced motion. The audio (PRD §16) starts on the
+// first tap or key press (engine/audio.js).
 
 import * as THREE from 'three';
+import { createSettingsStore, qualityOf } from './core/settings.js';
 import { defaultQuality, QUALITY_NAMES } from './data/quality.js';
+import { LANGUAGES } from './data/strings.js';
+import { createAudio } from './engine/audio.js';
 import { initPlatform, isTouch, onAppState, reducedMotion } from './engine/platform.js';
 import { createRenderer } from './engine/renderer.js';
 import { createGame } from './game/game.js';
@@ -20,7 +28,22 @@ for (const [rel, href] of [['icon', './icon.svg'], ['manifest', './manifest.webm
 
 initPlatform();
 const params = new URLSearchParams(location.search);
-const quality = QUALITY_NAMES.includes(/** @type {any} */ (params.get('quality'))) ? params.get('quality') : defaultQuality(isTouch());
+/** localStorage, or nothing when the browser blocks site data (the settings then last until the page closes). */
+const storage = (() => {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    const m = new Map();
+    return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
+  }
+})();
+const settings = createSettingsStore(storage, navigator.languages ?? [navigator.language]);
+if (LANGUAGES.includes(/** @type {any} */ (params.get('lang')))) settings.set({ language: params.get('lang') });
+document.documentElement.lang = settings.get().language;
+const autoQuality = defaultQuality(isTouch());
+const quality = QUALITY_NAMES.includes(/** @type {any} */ (params.get('quality'))) ? params.get('quality') : qualityOf(settings.get(), autoQuality);
+const audio = createAudio();
+audio.attach(globalThis);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, 1, 0.3, 5000);
@@ -39,6 +62,10 @@ const game = createGame({
   holiday: params.has('holiday') ? (['halloween', 'christmas'].includes(params.get('holiday')) ? params.get('holiday') : null) : undefined,
   reduced: reducedMotion(),
   isTouchDevice: isTouch(),
+  settings,
+  autoQuality,
+  setQuality: (q) => view.setQuality(q),
+  audio,
 });
 
 const view = createRenderer(canvas, {
@@ -56,6 +83,7 @@ view.onRebuild?.((r) => game.attach(r));
 // Autosave when the app goes to the background or the page closes (PRD §18).
 onAppState((active) => {
   if (!active) game.save();
+  audio.background(!active);
 });
 addEventListener('pagehide', () => game.save());
 addEventListener('resize', () => game.render());

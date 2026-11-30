@@ -420,7 +420,11 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas, h
     },
     /** Emotion icons shown now. */
     get iconCount() {
-      return icons.mesh.count;
+      return icons.mesh.visible ? icons.mesh.count : 0;
+    },
+    /** Shows or hides the emotion icons (photo mode hides them with the HUD). */
+    setIcons(on) {
+      icons.mesh.visible = on;
     },
     /**
      * Puts every staff figure at the end of its route at once, working (for screenshots and tests: walking there

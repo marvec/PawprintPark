@@ -82,7 +82,7 @@ const insideFrame = (f, x, z) => {
 };
 
 /** The conservation wall's painted face (a canvas, so only in a browser). */
-const browserWall = (projects) => (typeof document === 'undefined' ? null : paintConservationWall(projects, createStrings('en').t));
+const browserWall = (projects, lang = 'en') => (typeof document === 'undefined' ? null : paintConservationWall(projects, createStrings(lang).t));
 /** The emotion icons' atlas (a canvas, so only in a browser). */
 const browserAtlas = () => (typeof document === 'undefined' ? null : paintEmotionAtlas());
 
@@ -133,7 +133,10 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
   scene.add(cart.group);
   // Facilities, decorations, landmarks and the entrance's pieces; the visitors, staff and litter.
   let atlas = paintAtlas();
-  let pieces = createZooPieces({ map, materials, detail: tier.detail, wall });
+  /** The UI language: the conservation wall's plaques are painted in it. */
+  let lang = 'en';
+  const paintWall = (projects) => wall(projects, lang);
+  let pieces = createZooPieces({ map, materials, detail: tier.detail, wall: paintWall, wallKey: () => lang });
   scene.add(pieces.group);
   /** Today's real-world holiday (PRD §13.5): the visitors' outfits. */
   let holiday = null;
@@ -497,7 +500,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
   }
 
   /** What the shelf and the wall show (awards won, projects funded): when it changes, they're rebuilt. */
-  const progressKey = () => `${state.progress?.awards?.length ?? 0}:${Object.values(state.progress?.projects ?? {}).filter((v) => v > 0).length}`;
+  const progressKey = () => `${state.progress?.awards?.length ?? 0}:${Object.values(state.progress?.projects ?? {}).filter((v) => v > 0).length}:${lang}`;
 
   function syncPieces() {
     pieces.sync(state);
@@ -707,7 +710,8 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     } else animateKeeper(keeper.rig, f.walking ? 'walk' : 'idle', f.walking ? walkT : t);
     // The light follows the clock.
     // The light follows the clock, and the sky, the rain or snow and the ground the day's weather (PRD §13.4).
-    const hour = hourOf(state.clock.minute);
+    // Photo mode can show another time of day without moving the clock (`f.hour`).
+    const hour = f.hour ?? hourOf(state.clock.minute);
     const weather = weatherAt(state);
     if (Math.abs(hour - lastHour) > 0.01 || weather !== lastWeather) {
       lastWeather = weather;
@@ -724,6 +728,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     // Drawing a big zoo (PRD §17.1): full models up to the tier's budget, stand-ins further out, none in the overview
     // and none outside the view (skinned meshes skip three's culling; the selection checks the frustum).
     stepAnimals(t, Math.min(f.dt, 0.1), camera, rig, f.selectedAnimal ?? null);
+    people.setIcons(!f.photo);
     people.update(state, session.grid, reduced ? t * 0.5 : t, Math.min(f.dt, 0.1), {
       inspector: session.inspector(),
       camera: { eye: camera.position, focus: { x: rig.target.x, z: rig.target.z }, dist: rig.dist, planes: frustum.planes.map((pl) => [pl.normal.x, pl.normal.y, pl.normal.z, pl.constant]) },
@@ -829,7 +834,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
   /** The pieces and people for the current tier and materials (after a quality change). */
   function createLayers() {
     atlas = paintAtlas();
-    pieces = createZooPieces({ map, materials, detail: tier.detail, wall });
+    pieces = createZooPieces({ map, materials, detail: tier.detail, wall: paintWall, wallKey: () => lang });
     scene.add(pieces.group);
     people = createZooPeople({ map, materials, detail: tier.detail, cap: tier.visitorCap, shadows: tier.shadows, atlas, holiday, staffBudget: tier.staffBudget });
     scene.add(people.group);
@@ -872,6 +877,31 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     }),
     /** The animals that may make sounds: only those drawn in full, nearest the focus first (the audio's hook, M11). */
     audibleAnimals: () => audibleOf(choices),
+    /**
+     * Animals drawn now (full models and stand-ins seen at least half faded in), where they stand: for photo mode's
+     * subject and the animals' calls. `{ id, species, x, y, z, r, full }` in metres.
+     */
+    visibleAnimals() {
+      const out = [];
+      for (const a of animals.values()) {
+        const c = choices.get(a.id);
+        if (!c || c.mode === 'none') continue;
+        if (c.mode === 'full' ? !a.model || a.fade < 0.5 : a.sfade < 0.5) continue;
+        const p = positionOf(a);
+        out.push({ id: a.id, species: a.species, x: p.x, y: p.y, z: p.z, r: 0.5 + 0.35 * NEEDS[a.species].size, full: c.mode === 'full' });
+      }
+      return out;
+    },
+    /** The UI language (PRD §19): the conservation wall's plaques are painted again in it. */
+    setLanguage(l) {
+      lang = l;
+    },
+    /** Reduced motion (settings, or the device's): calmer animals and people, no swaying trees. */
+    setReduced(r) {
+      if (r === reduced) return;
+      reduced = r;
+      this.setQuality(quality);
+    },
     animalAt,
     keeper: () => keeper,
     /** The pieces layer: facilities, decorations, landmarks, the shelf and the wall (`pieceOf(id)`, `count`). */

@@ -13,6 +13,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | 5b | World: a joined enclosure | approved | Approved 2026-11-17. Page `/mockups/world/?focus=joined`; `docs/mockups/world/joined-{high,low}.jpg`. Not a new look: the approved fences and ground, with the fence between two joined parts taken down (PRD §5, the M2 review's "enclosures grow by joining"). In the game: `docs/game/m05/joined-*.jpg`. |
 | 7 | People and buildings | approved | Approved 2026-11-28. Page `/mockups/people/`; views, URL params, screenshots and the crowd's cost per tier in [mockups/people/](mockups/people/README.md). Choices to review are under "Decisions to review" (M7). Review 2026-11-21: landmarks don't need many triangles; that and the M7 Problems go to milestone 7b. |
 | 7b | People and buildings follow-up: lean landmarks, footprints, lamps | approved | Approved 2026-11-28, with the review fixes in c709908 (the elephant fountain's arc and plinth, the stone elephant's trunk, the lion's legs, the reindeer, the raised flower beds, the playground). Same page, `/mockups/people/`; triangle budgets, the cost before and after, and the retaken screenshots in [mockups/people/](mockups/people/README.md). Choices to review are under "Decisions to review" (M7b). |
+| 11 | Audio: animal calls, day and night music, UI sounds, the fanfare | to review | Page `/mockups/audio/`; what to listen to in [mockups/audio/](mockups/audio/README.md). Already in the game (milestone 11 builds the audio itself; the page is for listening). Choices to review are under "Decisions to review" (M11). |
 
 ---
 
@@ -70,7 +71,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | Chores: fill feeder, fill water, pick up poop, clean, give medicine, pet/brush/treat, repair fence | 5 | `care.test.js › chores and the keeper › the feeder and the water point are filled from beside them…`; `› enclosures… › animals leave poop piles…`, `› fences wear down…`, `› personality and interaction › petting gives a boost…`, `› illness and the vet › mild: the keeper gives medicine…` |
 | [x] | Build mode from the overview: pick a shop item, ghost preview shows valid spots | 4 | `build.test.js › placing › …`; `docs/game/m04/shop-desktop.jpg`, `build-desktop.jpg`, `build-invalid-desktop.jpg`, `placed-desktop.jpg`; `__pawprint.build(size, biome)` |
 | [x] | Items can be rotated, moved and sold back; the keeper doesn't need to walk there | 4 | `build.test.js › moving, turning and selling › …`; `docs/game/m04/select-desktop.jpg`, `select-phone.jpg` |
-| [x] | Everything works by keyboard, mouse and touch | 4 | Keys, mouse and touch for every M4 action in `src/game/game.js` and the controls sheet (`gameUi.test.js`); camera buttons for touch (`docs/game/m04/*-phone.jpg`). Full audit in M11 |
+| [x] | Everything works by keyboard, mouse and touch | 4, 11 | Keys, mouse and touch for every M4 action in `src/game/game.js` and the controls sheet (`gameUi.test.js`); camera buttons for touch (`docs/game/m04/*-phone.jpg`). The M11 audit: see §19 |
 
 ## §5 Enclosures and habitats
 
@@ -101,7 +102,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | Details panel: name (editable), species, sex, age and life stage | 5 | `gameUi.test.js › care screens › …`; `docs/game/m05/details-desktop.jpg` |
 | [x] | Details panel: personality, illness history, breeding status, parents (family tree) | 5 | `docs/game/m05/sick-desktop.jpg`, `baby-panel-desktop.jpg`; `__pawprint.panel(id, 'care')` |
 | [x] | Details panel: compatibility (good with, neutral, never with) | 5 | `care.test.js › fights and death › species that must never share fight…` (`compatibility`); the About tab |
-| [ ] | Details panel: fact card and link to the Zoopedia | 11 | |
+| [x] | Details panel: fact card and link to the Zoopedia | 11 | The About tab: one of the species' three Zoopedia facts (picked by the animal) and "Open in the Zoopedia" (`care.js` `animalScreen`); `docs/game/m11/animal-about-desktop.jpg` |
 | [x] | Details panel actions: rename, toggle breeding, move, sell, transfer | 6 | `economy.test.js › moving animals… › an animal moves to another enclosure…`; `economy.test.js › the market, selling and transfers › selling pays…`; `docs/game/m06/tut-treat-desktop.jpg` (Move, Sell, Partner zoo), `sell-desktop.jpg` |
 | [x] | N portions per day of the species' diet type; feeder shows portions vs need (3/4) | 5 | `care.test.js › the four stats… › animals eat their portions from the feeder; the feeder shows portions against today's need (3/4)` |
 | [x] | Overfeeding for several days raises illness risk | 5 | `care.test.js › the four stats… › eating well above the need for several days brings overfeeding` |
@@ -180,7 +181,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 |---|---|---|---|
 | [x] | Keeper chores earn small XP; staff work doesn't; births, new species, goals, awards and inspections earn more | 6 | `economy.test.js › XP and levels › the keeper’s chores earn small XP; births, new species and goals earn more`; `economy.test.js › goals… › yearly awards…`. Staff (M8) use `doChore` without `gainXp`; inspections (M9): `events.test.js › the welfare inspector (PRD §13.3) › a good grade gives stars, reputation and XP…` |
 | [x] | Levels unlock species tiers, equipment, facilities, biomes and staff upgrades | 6 | `economy.test.js › XP and levels › levels unlock species tiers, biomes and equipment…`; facility levels are in `economy.js` (`FACILITIES_OPEN` from M8); staff upgrades come with staff (M8) |
-| [x] | Level-up celebration: confetti, fanfare, unlock card; a new biome gets a ribbon-cutting | 6 | `docs/game/m06/levelup-desktop.jpg`, `ribbon-desktop.jpg`; `__pawprint.levelUp(level)`. The fanfare comes with the audio (M11) |
+| [x] | Level-up celebration: confetti, fanfare, unlock card; a new biome gets a ribbon-cutting | 6, 11 | `docs/game/m06/levelup-desktop.jpg`, `ribbon-desktop.jpg`; `__pawprint.levelUp(level)`. The fanfare plays with the card since M11 (`music.js` `FANFARE`) |
 | [x] | A level cap once everything is unlocked; endless play after | 6 | `economy.test.js › XP and levels › a level cap at 50; XP still counts after it (endless play)` |
 | [x] | Always 3 active goals giving stars and XP, replaced to fit the zoo | 6 | `economy.test.js › goals… › always 3 active goals that fit the zoo…`, `› the same zoo gets the same goals`; `docs/game/m06/goals-desktop.jpg` |
 | [x] | A permanent achievements list | 6 | `economy.test.js › goals… › achievements are earned once and stay on the list`; `docs/game/m06/achievements-desktop.jpg` |
@@ -202,10 +203,10 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 
 | ✓ | Requirement | M | Proof |
 |---|---|---|---|
-| [ ] | All 233 species listed; owned ones show facts, range, diet, lifespan, status and sound | 11 | |
-| [ ] | Species not owned show the silhouette and where they unlock | 11 | |
-| [ ] | Bronze, silver and gold marks: own, breed, photograph | 11 | |
-| [ ] | Photo mode: free camera, HUD hidden; photos saved to the Zoopedia; download or share | 11 | |
+| [x] | All 233 species listed; owned ones show facts, range, diet, lifespan, status and sound | 11 | `zoopedia.test.js › the Zoopedia (PRD §14) › lists all 233 species…`, `› an owned species’ page has its status, range, diet, lifespan, pregnancy and three facts, in English and Czech`; the page's "Hear its call" plays the species' call (`audio.play`); `docs/game/m11/zoopedia-desktop.jpg`, `zoopedia-owned-desktop.jpg`, `species-owned-desktop.jpg` (and phone); `__pawprint.zoopedia(species)` |
+| [x] | Species not owned show the silhouette and where they unlock | 11 | `zoopedia.test.js › … › lists all 233 species: owned ones open, the rest with where they unlock or coming soon`; `docs/game/m11/species-locked-desktop.jpg` (level and biome), `species-soon-desktop.jpg` (coming in a later update), the grid's silhouettes in `zoopedia-desktop.jpg` |
+| [x] | Bronze, silver and gold marks: own, breed, photograph | 11 | `zoopedia.test.js › … › bronze for owning (it stays after the last one leaves), silver for breeding, gold for a photo`; `docs/game/m11/species-owned-desktop.jpg`; `__pawprint.marks(species, o)` |
+| [x] | Photo mode: free camera, HUD hidden; photos saved to the Zoopedia; download or share | 11 | `zoopedia.test.js › photo mode (PRD §14) › …` (the subject nearest the middle of the frame, the gold mark, the photos kept and saved, photos kept with the slot); the free camera (`camera.js` `setFree`, `turnBy`, `tiltBy`: any heading, eye level to straight down, 3–100 m); Download and Share (`platform.js` `sharePicture`: the apps' share sheet, the browser's, or a download); `docs/game/m11/photo-desktop.jpg`, `photo-taken-desktop.jpg`, `photo-dusk-desktop.jpg` (and phone); `__pawprint.photo({ shoot })` |
 
 ## §15 Onboarding and UI
 
@@ -221,10 +222,10 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 
 | ✓ | Requirement | M | Proof |
 |---|---|---|---|
-| [ ] | All audio synthesized, no files | 11 | |
-| [ ] | Positional animal calls relative to the keeper, a synth voice per body plan tuned per species | 11 | |
-| [ ] | Calm ambient music that changes between day and night | 11 | |
-| [ ] | UI sounds and a level-up fanfare | 11 | |
+| [x] | All audio synthesized, no files | 11 | `src/engine/audio.js`, `src/data/music.js`, `src/data/calls.js`: oscillators, a noise buffer, filters and envelopes; no audio files in the repo; `audio.test.js` |
+| [x] | Positional animal calls relative to the keeper, a synth voice per body plan tuned per species | 11 | `audio.test.js` (every v1 species has a call, every plan its own voice, species of a plan differ, size lowers the pitch, call timing from a hash); the game sets the listener at the keeper facing the camera's way and plays calls through a panner that fades out by 70 m (`game.js` `sound`); the review page `/mockups/audio/` (every call, the positional demo; `docs/mockups/audio/`) |
+| [x] | Calm ambient music that changes between day and night | 11 | `audio.test.js` (`compileSong`; the night song sparser and softer); `DAY` (76 bpm) and `NIGHT` (62 bpm) in `music.js`, crossfading at dusk and dawn (`game.js` `sound`); `/mockups/audio/` |
+| [x] | UI sounds and a level-up fanfare | 11 | `audio.test.js` (the fanfare and every UI sound exist and are short); the game plays click, toggle, open, close, buy, error, chore, place, shutter and alert, and the fanfare with the level-up card; `/mockups/audio/` |
 
 ## §17 Art direction and drawing a big zoo
 
@@ -239,7 +240,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | Priority: selected, warnings, babies, then nearest | 10 | `drawing.test.js › the budget and the priority › priority: the selected animal, then active warnings, then babies, then the nearest`; `› from the world state › animal items carry the warnings, babies and the selected animal…` |
 | [x] | Instanced stand-ins further away; overview badges with icon, count and warnings | 10 | `src/scene/animals/standins.js`; `gameView.test.js › drawing a big zoo… › full models up to the tier’s budget, the rest stand-ins…`; `gameUi.test.js › drawing a big zoo (milestone 10) › the overview shows a badge per enclosure…`; `docs/game/m10/mid-*.jpg` (stand-ins), `overview-*.jpg` (badges) |
 | [x] | Models fade in and out; no flicker at the edge of the detail range | 10 | `gameView.test.js › drawing a big zoo… › zoomed out to the overview no animal is drawn; zooming back in fades them in again…`; `drawing.test.js › … › an animal pacing across the edge of the full range doesn’t flicker…`; the dithered fade (`material.js` `setAnimalFade`, the stand-ins' `aFade`) |
-| [ ] | Sounds only from drawn animals | 11 | The hook is in (M10): `view.audibleAnimals()`, `audibleOf` (`drawing.test.js › from the world state › … sounds come only from full models`); the sounds come in M11 |
+| [x] | Sounds only from drawn animals | 11 | `view.audibleAnimals()`, `audibleOf` (`drawing.test.js › from the world state › … sounds come only from full models`); the game plays a call only for an animal drawn in full and within 70 m of the keeper (`game.js` `sound`) |
 | [x] | Choosing what to draw is a pure, tested function | 10 | `src/core/drawing.js` (`chooseDrawn`, `animalItems`, `resolutionAt`, `inFrustum`); `tests/drawing.test.js` (11 tests: selection, priority, budgets, frustum, overview, hysteresis, determinism, sounds) |
 
 ## §18 Saves
@@ -254,7 +255,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | Slots can be deleted, exported and imported as a file (core) | 1 | `slots.test.js › slot store › deleting a slot removes its save and thumbnail`; `› exports a slot as a file and imports it into a new slot`; `› refuses imports that are not saves` |
 | [x] | Autosave every in-game day and when the app goes to the background | 4 | `session.test.js › the clock in the loop › a day boundary is reported once (for the autosave)…`; `bun scripts/game-shots.js` checks `autosaveAtMidnight` and `autosaveInBackground`; reload identical |
 | [x] | The slot picker shows name, date, thumbnail and storage use | 4 | `gameUi.test.js › game screens › render…`; `docs/game/m04/slots-desktop.jpg`, `slots-phone.jpg` |
-| [ ] | Export, import and delete in the picker UI; the near-full warning on screen | 11 | |
+| [x] | Export, import and delete in the picker UI; the near-full warning on screen | 11 | Export, import and delete in the slot picker (since M4), now with the Zoopedia's photos (`zoopedia.test.js › photo mode › photos are kept with their slot, count toward storage, go with an export and are deleted with the slot`); the near-full warning in the picker, the pause menu and a toast after a save (`gameUi.test.js › game screens › render…` with `nearlyFull`); `docs/game/m11/slots-full-desktop.jpg`, `pause-full-desktop.jpg`, `saved-full-desktop.jpg`; `__pawprint.storage(0.86)` |
 | [ ] | Saves are mirrored to native storage in the apps | — | Out of scope for v1 milestones (Capacitor apps) |
 
 ## §19 Languages, settings and accessibility
@@ -262,10 +263,10 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | ✓ | Requirement | M | Proof |
 |---|---|---|---|
 | [x] | All UI text lives in a strings table, with placeholders and plurals | 1 | `strings.test.js › strings table › fills placeholders`; `› picks plural forms by count, per language rules`; `› falls back to English, then to the key` |
-| [ ] | English and Czech at launch, every key in both | 11 | |
-| [ ] | Settings: quality (auto-picked, changeable), music and sound volume and mute, language, controls help | 11 | |
+| [x] | English and Czech at launch, every key in both | 11 | `strings.test.js › English and Czech (PRD §19) › every key exists in both languages…`, `› each translation has the same placeholders, and Czech plurals have one, few and other forms`, `› Czech reads Czech…`; `gameUi.test.js › game screens › render in Czech with every key in the Czech table`; species names and Zoopedia facts in both (`species-strings.js`); `docs/game/m11/*-cs-desktop.jpg` |
+| [x] | Settings: quality (auto-picked, changeable), music and sound volume and mute, language, controls help | 11 | `zoopedia.test.js › settings (PRD §19) › …`; `src/core/settings.js` (kept per device), the settings sheet (`zoopedia.js` `settingsSheet`) and the controls help (`gameUi.test.js › … › the controls help lists every hotkey…`); `docs/game/m11/settings-desktop.jpg`, `settings-cs-desktop.jpg`, `controls-desktop.jpg`; `__pawprint.settings(patch)` |
 | [x] | Warning icons are colour-blind safe (shapes as well as colours) | 3 | `uiMockup.test.js › warning kinds each have their own shape, and critical differs from warning by fill`; `docs/mockups/ui/cvd-*-warnings-desktop.jpg` |
-| [ ] | Every action works by keyboard, mouse and touch (audit) | 11 | |
+| [x] | Every action works by keyboard, mouse and touch (audit) | 11 | `gameUi.test.js › game screens › accessibility: every control is a real button or field with a name…`, `› accessibility, across every UI builder: actions sit only on buttons and fields…`; in every dialog the arrows move the focus by screen position (`focus.js` `spatialStep`, `zoopedia.test.js › keyboard focus by screen position`); new hotkeys Z and C, photo mode by keys, mouse (right-drag turns and tilts) and touch (buttons and sliders); the audit's findings under "Decisions to review" (M11) |
 
 ---
 
@@ -870,6 +871,83 @@ The milestone 10 decisions below were approved on 2026-11-30.
 - **The late-game zoo** (M10): `__pawprint.fillZoo()` buys every plot and builds XL then L enclosures of every v1
   biome wherever they fit, 1,100 animals (one species per enclosure, a few babies) and 110 staff from the weekly
   lists of the weeks ahead, everyone fed. `bun scripts/big-zoo.js` measures it (the perf report under §17).
+
+### Milestone 11: Zoopedia, photo mode, audio, settings and languages
+
+- **The Zoopedia** (M11, PRD §14, the approved M3 screens): all 233 species in catalogue order, with tabs (All, In
+  your zoo), a chip per v1 biome and a search that matches the name in the player's language or the scientific name,
+  ignoring case and accents. A species is *owned* once it has ever been in the zoo: its page stays open after the last
+  one leaves ("0 in your zoo"). An unlocked species never owned shows its portrait, "Unlocked: look for it in the
+  market" and a To the market button; a locked one its silhouette, the level and the biome; one not built yet its body
+  plan's silhouette and "Coming in a later update". Added to the approved screens: the totals of each mark in the
+  header, and the previous and next species at the foot of a page (in the list it was opened from).
+- **The marks** (M11): bronze for owning the species (the tutorial's sheep gives the first), silver for breeding it
+  (a birth in the zoo), gold for a photo of it in photo mode. Marks stay once earned, also when the photo is deleted.
+- **Species texts written from memory** (M11, PRD §21): every v1 species' range and its three facts, in English and
+  Czech, and the Czech names of all 233 species (`src/data/species-strings.js`) were written from memory and need a
+  fact-check. The ones to check first:
+  - facts: the lion's roar heard 8 km away and resting up to 20 hours a day (sources say 16–20), the gentoo
+    penguin's 36 km/h, the reindeer's clicking knees keeping the herd together (written as "may"), why macaws eat
+    clay (written as "may"), an ostrich egg weighing about two dozen hen's eggs, the elephant's pregnancy being the
+    longest of any mammal, the leopard tortoise being one of Africa's biggest, pigs playing video games (one study,
+    2021), the meerkat's eye patches as sunglasses, the donkey tamed over 5,000 years ago;
+  - Czech names: spotted garden eel, cownose ray, lined seahorse, Hercules beetle, blue morpho, keel-billed toucan,
+    mountain goat (least sure); superb starling, sulphur-crested cockatoo, Senegal bushbaby, North Island brown kiwi,
+    Goliath birdeater, quokka, arctic hare, rock hyrax, Sunda pangolin, Bengal slow loris, takin; and choices to
+    confirm: Tur domácí (or Skot domácí) for the cow, Kur domácí for the chicken, Irbis horský (or Levhart sněžný),
+    Šimpanz bonobo, Bongo, Sitatunga, Buvol africký;
+  - IUCN statuses: the 30 v1 species' statuses in species.md were checked from memory again and left as they are;
+    the reticulated giraffe (EN) was assessed as a subspecies and may need rechecking.
+  Two English texts from the M3 mockup changed: the lion lives in "big family groups, called prides" (male cheetahs
+  live in groups too), and the zebra's migration no longer gives a distance (sources differ).
+- **Photo mode** (M11, the approved M3 screen): C or the new camera button beside the turn buttons (the approved HUD
+  had only the hotkey) opens it over the view where it was; Esc, C or Exit leaves. The camera is free: it pans with
+  WASD, the arrows or a drag, turns to any heading (Q/E, the turn buttons, a right-button or Shift drag), tilts
+  from eye level to straight down (R/F, a tilt slider under the zoom slider, added to the approved toolbar) and zooms
+  from 3 to 100 m (wheel, pinch, +/−, the slider), never as far as the overview so the animals stay drawn. The light
+  button cycles the clock's own light, dawn, day, dusk and night without moving the clock; the clock keeps running
+  (animals move) and the visitors' emotion icons hide with the HUD.
+- **A photo** (M11): its subject is the drawn animal nearest the middle of the frame (its centre within the middle
+  80%, at most 70 m away). A photo without one isn't kept in the Zoopedia, but can still be downloaded or shared
+  (the toast says so). One photo per press, at most one every 0.6 s. The Zoopedia keeps a 480×300 JPEG of each
+  photo with the zoo's slot (about 18,000 characters, 36 KB of storage; the newest 3 of a species and 24 in all), which goes with an export.
+  Download and Share right after the shot use the full-size picture (up to 1,920×1,200); from the Zoopedia they use
+  the kept one. Share opens the apps' share sheet, or the browser's where it can share files (phones), else
+  downloads.
+- **Audio** (M11, PRD §16; the page to listen to is `/mockups/audio/`): one voice per body plan, tuned per species
+  (pitch, length, syllables, brightness, noise, vibrato; bigger animals lower; each animal ±6% pitch from its seed):
+  hoof bleat (sheep baa, goat meh-eh, pig grunt-oink, donkey hee-haw, zebra kwa-ha, giraffe a soft snort), cat roar,
+  dog yip, bear growl (panda honk), small squeak, pachy trumpet, pinniped bark, bird-walk cluck, bird-perch squawk,
+  penguin bray, lizard hiss, turtle puff, and cheap voices for the plans not built yet. An animal calls every 30 s
+  to 5 min by species (nocturnal ones more at night), at moments from a hash of its seed; only animals drawn in full
+  within 70 m of the keeper are heard, at most 6 calls at once, panned and fading by distance from the keeper with
+  the listener facing the way the camera looks. The day song (76 bpm, marimba, plucks, pad, soft drums) and the
+  night song (62 bpm, kalimba, pad, distant bells, crickets) crossfade over 3 s when night starts and ends, and also
+  play behind the menus. UI sounds: click, toggle (tabs, switches), open and close (sheets), buy (whenever a click
+  spends coins or stars), error (a refusal toast), chore (a chore done, a gold mark), place, shutter, and a chime for
+  a new critical alert (not during the tutorial); the fanfare plays with the level-up card and ducks the music.
+  Volumes are squared for a natural slider; a compressor limits the output.
+- **Settings** (M11, PRD §19, the approved M3 screen): they belong to the device, not to a zoo (`pawprint.settings`).
+  Graphics gained an Auto choice beside Low, Medium and High (the approved screen had the three and the device's
+  pick as a hint): Auto follows the device, a tier sticks. The language starts as the device's (Czech or Slovak read
+  Czech, anything else English); `lang=` in the URL sets it. Changing the tier or reduced motion rebuilds the world.
+  "Replay the tutorial" opens a new zoo's name dialog: the tutorial runs in a new zoo. The version is the package's.
+- **Czech** (M11): the player is addressed informally (tykání), with a glossary kept across the table (výběh,
+  ošetřovatel for the keeper, chovatel for the caretaker, pověst, Zoopedie, fotorežim…). Months in dates are
+  genitive ("1. března roku 1"), short months three letters ("1. bře"); percentages "60 %". Czech verbs show gender
+  and a name doesn't say which, so sentences with an animal's name avoid gendered past tenses ("Zvíře Rex…"). Strings
+  read as: `animal.escaped` a relative time, `death.body` "Zvíře {name} ({species}, {age}) zemřelo {cause}",
+  `animal.relatives` one name, `tutorial.reward` "Odměna za dokončení", `inspection.pass` "Ucházející zpráva", the
+  marks "Měj ho v zoo", "Odchovej mládě", "Vyfoť ho".
+- **The accessibility audit** (M11, PRD §19): every screen was checked for keys, mouse and touch. Found and fixed: the
+  arrow keys did nothing in dialogs (they now move the focus by screen position; Tab works as before; Enter or Space
+  presses, and Enter on a focused button presses that button rather than the dialog's default), Settings was greyed
+  out in the pause menu (it now stops the clock like the menu), the controls help listed only part of the keys (now every
+  hotkey and the keys of build mode, photo mode and dialogs, and the touch controls), and the Zoopedia and photo mode
+  had no keys (Z and C). A test checks that only buttons and fields carry actions and that every control has a name.
+  The warning icons stay the approved colour-blind-safe shapes, shown in Settings.
+- **Storage nearly full** (M11, PRD §18): from 80% of the quota the slot picker and the pause menu show the warning,
+  and after a save a toast says it once a session. The Zoopedia's photos count toward it.
 
 ## Problems
 

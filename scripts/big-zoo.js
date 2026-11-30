@@ -39,7 +39,7 @@ for (const run of runs) {
     const page = await connect();
     await page.send('Emulation.setDeviceMetricsOverride', { width: run.w, height: run.h, deviceScaleFactor: run.dpr, mobile: run.device === 'phone' });
     if (run.device === 'phone') await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-    await page.send('Page.navigate', { url: `${base}/?seed=7&quality=${run.tier}` });
+    await page.send('Page.navigate', { url: `${base}/?seed=7&lang=en&quality=${run.tier}` });
     await page.until(`!!globalThis.__pawprint?.game?.session`, 60000);
     const filled = await page.eval(`(() => { __pawprint.newZoo(7, 'Pawprint Park'); const g = __pawprint.game; g.g.tipAfter = 1e12; g.g.levelQueue.length = 0; const r = __pawprint.fillZoo(); __pawprint.time('11:00'); __pawprint.crowd({ inPark: 150 }); g.show('hud'); return r; })()`);
     console.log(`${run.tier} ${run.device}: filled ${JSON.stringify(filled)}${page.errors.length ? `  (page errors: ${page.errors.join(' | ')})` : ''}`);

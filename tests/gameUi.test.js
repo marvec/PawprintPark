@@ -19,18 +19,47 @@ import {
   shopScreen, slotsScreen,
 } from '../src/ui/screens.js';
 import { starsDialog } from '../src/ui/economy.js';
+import { HOTKEYS } from '../src/ui/hud.js';
+import { photoLayer, settingsSheet, speciesPage, zoopediaSheet } from '../src/ui/zoopedia.js';
+import { filterEntries, speciesFacts, takePhoto, zoopediaOf, zoopediaTotals } from '../src/core/zoopedia.js';
+import { defaultSettings } from '../src/core/settings.js';
 
 const map = generateMap(7);
 
-/** A `t` that fails on keys missing from the English table. */
-function strict(long = false) {
-  const base = createStrings('en', undefined, { long });
+/** A `t` that fails on keys missing from the table (English, or Czech with `lang`). */
+function strict(long = false, lang = 'en') {
+  const base = createStrings(lang, undefined, { long });
   const missing = new Set();
   const t = (key, params) => {
-    if (!(key in STRINGS.en) && !key.startsWith('species.')) missing.add(key);
+    if (!(key in STRINGS[lang])) missing.add(key);
     return base.t(key, params);
   };
   return { t, missing };
+}
+
+/** The Zoopedia, a species page of each kind, photo mode and settings, for a zoo with a few photos. */
+function m11Screens(ctx) {
+  const state = createWorld({ seed: 7 });
+  takePhoto(state, 'domestic-sheep');
+  takePhoto(state, 'domestic-goat');
+  const all = zoopediaOf(state);
+  const entry = (id) => all.find((e) => e.id === id);
+  const page = (id, photos = []) => speciesPage(ctx, { entry: entry(id), facts: speciesFacts(id), photos, photo: photos[0]?.id ?? null, prev: 'domestic-goat', next: null });
+  return [
+    zoopediaSheet(ctx, { entries: all, totals: zoopediaTotals(all), tab: 'all', biome: 'all', query: '' }),
+    zoopediaSheet(ctx, { entries: filterEntries(all, { tab: 'owned' }), totals: zoopediaTotals(all), tab: 'owned', biome: 'farmyard', query: 'sh' }),
+    zoopediaSheet(ctx, { entries: [], totals: zoopediaTotals(all), tab: 'owned', biome: 'all', query: '' }),
+    page('domestic-sheep', [{ id: 1, src: 'data:image/jpeg;base64,AA', minute: 0 }]),
+    page('domestic-sheep'),
+    page('domestic-goat'),
+    page('lion'),
+    page('snow-leopard'),
+    photoLayer(ctx, { grid: true, zoom: 40, tilt: 30, time: 'clock', goal: 'domestic-sheep', last: null, count: 0, taken: null, flash: false }),
+    photoLayer(ctx, { grid: false, zoom: 40, tilt: 30, time: 'dusk', goal: null, last: { species: 'domestic-sheep', src: null }, count: 2, taken: { species: 'domestic-sheep', gold: true, src: 'data:image/jpeg;base64,AA' }, flash: true }),
+    photoLayer(ctx, { grid: true, zoom: 40, tilt: 30, time: 'night', goal: null, last: { species: null, src: null }, count: 2, taken: { species: null, gold: false, src: null }, flash: false }),
+    settingsSheet(ctx, defaultSettings(), { auto: 'medium', version: '0.1.0' }),
+    settingsSheet(ctx, { ...defaultSettings(), quality: 'high', muted: true, language: 'cs', reducedMotion: true }, { auto: 'low', version: '0.1.0' }),
+  ];
 }
 
 /** Every game screen, rendered for a new zoo. */
@@ -61,9 +90,13 @@ function renderAll(t, { long = false, touch = false } = {}) {
     slotsScreen(ctx, { slots: slotRows([{ id: 1, name: 'Zoo <1>', day: 3, level: 1, savedAt: 0, bytes: 9000, hasThumbnail: false }], { now: 600000, current: 1, thumb: () => null }), usage: { bytes: 4.5e6, quota: 5 * 1024 * 1024, nearlyFull: true }, confirm: null, error: 'slots.importFormat', canClose: true }),
     slotsScreen(ctx, { slots: [], usage: { bytes: 0, quota: 1, nearlyFull: false }, canClose: false }),
     pauseScreen(ctx, { name: state.name, autosavedAgo: 30 }),
+    pauseScreen(ctx, { name: state.name, autosavedAgo: null, nearlyFull: true }),
     controlsScreen(ctx),
+    controlsScreen(ctx, { back: 'settings' }),
     cameraButtons(ctx, { overview: true }),
+    cameraButtons(ctx, { overview: false }),
     overviewHint(ctx),
+    ...m11Screens(ctx),
   ];
 }
 
@@ -77,6 +110,51 @@ describe('game screens', () => {
       expect(html).not.toContain('undefined');
       expect(html).not.toContain('NaN');
     }
+  });
+
+  test('render in Czech with every key in the Czech table (PRD §19)', () => {
+    const s = strict(false, 'cs');
+    const html = renderAll(s.t, { touch: true }).join('\n');
+    expect([...s.missing]).toEqual([]);
+    expect(html).not.toMatch(/\{[a-z]+\}/i);
+    expect(html).toContain('Zoopedie');
+    expect(html).toContain('Ovce domácí');
+  });
+
+  test('accessibility: every control is a real button or field with a name, so keys, mouse and touch reach it (PRD §19)', () => {
+    const html = renderAll(strict().t, { touch: true }).join('\n');
+    // Only buttons, fields and labels carry actions: no clickable divs or spans that keys can't reach.
+    const acting = [...html.matchAll(/<(\w+)[^>]*\sdata-(?:act|go)=/g)].map((m) => m[1]);
+    expect([...new Set(acting)].filter((tag) => !['button', 'input'].includes(tag))).toEqual([]);
+    // Every button has words or an aria-label; every field a label.
+    for (const m of html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)) {
+      const text = m[2].replace(/<[^>]+>/g, '').trim();
+      expect(text.length > 0 || /aria-label="[^"]+"/.test(m[1]), m[0].slice(0, 120)).toBe(true);
+    }
+    for (const m of html.matchAll(/<input\b([^>]*)>/g)) {
+      const before = html.slice(Math.max(0, m.index - 400), m.index);
+      const labelled = /aria-label="[^"]+"|id="/.test(m[1]) || before.lastIndexOf('<label') > before.lastIndexOf('</label>');
+      expect(labelled, m[0]).toBe(true);
+    }
+  });
+
+  test('accessibility, across every UI builder: actions sit only on buttons and fields, never on plain elements', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs');
+    const bad = [];
+    for (const f of readdirSync('src/ui').filter((x) => x.endsWith('.js'))) {
+      const src = readFileSync(`src/ui/${f}`, 'utf8');
+      for (const m of src.matchAll(/<(\w+)\b[^<>]*\sdata-(?:act|go)=/g)) if (!['button', 'input'].includes(m[1])) bad.push(`${f}: <${m[1]}`);
+      // Images that show a species carry its name elsewhere (alt="" keeps screen readers from reading the file).
+      for (const m of src.matchAll(/<img\b(?![^>]*\balt=)[^>]*>/g)) bad.push(`${f}: ${m[0].slice(0, 60)}`);
+    }
+    expect(bad).toEqual([]);
+  });
+
+  test('the controls help lists every hotkey on the HUD, and the keys of build mode, photo mode and dialogs', () => {
+    const html = controlsScreen({ t: createStrings('en').t, long: false, layout: 'desktop', touch: false, data: null });
+    const kbds = [...html.matchAll(/<kbd>([^<]+)<\/kbd>/g)].map((m) => m[1]).join(' · ');
+    for (const k of Object.keys(HOTKEYS)) expect(kbds.toLowerCase().split(/ · /).map((x) => x.trim()), k).toContain(k === 'escape' ? 'esc' : k);
+    for (const title of ['Build mode', 'Photo mode', 'Menus and dialogs']) expect(html).toContain(title);
   });
 
   test('names from players are escaped', () => {

@@ -43,7 +43,7 @@ import {
 import { speciesName } from '../ui/widgets.js';
 import { createPortraits } from './portraits.js';
 import { num, placeName } from '../ui/widgets.js';
-import { BUILD_DIST, createCameraRig, NEAR_DIST, OVERVIEW_VIEW } from './camera.js';
+import { BUILD_DIST, createCameraRig, NEAR_DIST, OVERVIEW_VIEW, PHOTO as PHOTO_CAM } from './camera.js';
 import { createSaves, download, pickFile } from './saves.js';
 import {
   goalsSheet, inspectionDialog, levelUpDialog, marketDialog, moveDialog, partDialog, PRICES_TABS, pricesDialog, ribbonDialog, starsDialog, statsScreen, tipCard,
@@ -56,6 +56,13 @@ import { pendingTip, tutorialActive, tutorialStep, tutorialTarget } from '../cor
 import { isBuilt, speciesLevel } from '../core/progression.js';
 import { SPECIES } from '../data/species.js';
 import { createWorldView } from './view.js';
+import { createSettingsStore, qualityOf, volumesOf } from '../core/settings.js';
+import { deletePhoto, filterEntries, goldNeeded, photoSubject, PHOTOS, photosOf, speciesFacts, takePhoto, zoopediaOf, zoopediaTotals } from '../core/zoopedia.js';
+import { photoLayer, settingsSheet, speciesPage, zoopediaSheet } from '../ui/zoopedia.js';
+import { downloadDataUrl, sharePicture } from '../engine/platform.js';
+import { spatialStep } from '../ui/focus.js';
+import pkg from '../../package.json';
+import { callIn } from '../data/calls.js';
 import { holidayOfDate } from '../core/holidays.js';
 
 const NAME_MAX = 28;
@@ -65,8 +72,13 @@ const ANIMAL_NAME_MAX = 20;
  * Screens that stop the clock everywhere; the shop, "Get stars", a listing, statistics and prices stop it on phones,
  * where they fill the screen.
  */
-const PAUSING = ['pause', 'slots', 'name', 'controls', 'animal-name', 'death', 'remembered', 'levelup', 'ribbon', 'inspection'];
+const PAUSING = ['pause', 'settings', 'slots', 'name', 'controls', 'animal-name', 'death', 'remembered', 'levelup', 'ribbon', 'inspection'];
 const FULL_ON_PHONE = ['shop', 'stars', 'market', 'part', 'stats', 'prices'];
+
+/** No sound (tests, tools): the audio engine's API doing nothing. */
+const SILENT = { setVolumes() {}, music() {}, ui() {}, fanfare() {}, call() {}, play() {}, setListener() {}, background() {}, attach: () => () => {}, dispose() {}, unlocked: false };
+/** Photo mode's light (PRD §14): the clock's own, then dawn, day, dusk and night (hours). */
+const PHOTO_TIMES = [{ id: 'dawn', hour: 6.2 }, { id: 'day', hour: 13 }, { id: 'dusk', hour: 19.2 }, { id: 'night', hour: 23 }];
 
 /** A fresh seed for a new zoo (input, not logic: the seed is then stored and everything follows from it). */
 export const randomSeed = () => globalThis.crypto.getRandomValues(new Uint32Array(1))[0];
@@ -74,11 +86,19 @@ export const randomSeed = () => globalThis.crypto.getRandomValues(new Uint32Arra
 /**
  * @param {{ stage: HTMLElement, ui: HTMLElement, canvas: HTMLCanvasElement, scene: THREE.Scene,
  *   camera: THREE.PerspectiveCamera, quality: string, touch: 'auto' | 'on' | 'off', long?: boolean,
- *   reduced?: boolean, isTouchDevice: boolean }} env
+ *   reduced?: boolean, isTouchDevice: boolean, settings?: ReturnType<typeof import('../core/settings.js').createSettingsStore>,
+ *   autoQuality?: string, setQuality?: (q: string) => void, audio?: ReturnType<typeof import('../engine/audio.js').createAudio> }} env
+ *   `settings`: the device's settings (PRD §19); `autoQuality` the tier picked for the device; `setQuality` switches the
+ *   renderer's tier; `audio` the synthesized sound (PRD §16). Without them (tests, tools) the game runs silent in English.
  */
 export function createGame(env) {
   const { stage, ui, canvas, scene, camera } = env;
-  const strings = createStrings('en', undefined, { long: !!env.long });
+  const settings = env.settings ?? createSettingsStore({ getItem: () => null, setItem: () => {} });
+  let strings = createStrings(settings.get().language, undefined, { long: !!env.long });
+  /** The audio engine, or a silent stand-in. */
+  const audio = env.audio ?? SILENT;
+  audio.setVolumes(volumesOf(settings.get()));
+  const reducedNow = () => !!env.reduced || settings.get().reducedMotion;
   const saves = createSaves(localStorage);
 
   /** @type {ReturnType<typeof createSession>} */
@@ -174,6 +194,18 @@ export function createGame(env) {
     skipClick: false,
     /** The tip shown. */
     tip: null,
+    /** The Zoopedia (PRD §14): its tab, biome chip and search, the species page open and the photo shown large. */
+    zp: { tab: 'all', biome: 'all', query: '', species: null, photo: null, back: 'zoopedia' },
+    /**
+     * Photo mode (PRD §14): the thirds grid, the light shown (an index into PHOTO_TIMES; null follows the clock), the
+     * last photo taken (its picture for Download and Share) and when its toast goes.
+     */
+    photo: { grid: true, time: null, last: null, toastUntil: 0, flashUntil: 0, back: 'hud' },
+    /** Where Settings and the controls help go back to. */
+    settingsBack: 'pause',
+    controlsBack: 'pause',
+    /** The near-full storage warning was shown this session. */
+    storageWarned: false,
     /** What the HUD shows last render, to know when to render again. */
     promptKey: '',
     choreKey: '',
@@ -182,7 +214,7 @@ export function createGame(env) {
   };
   const portraits = createPortraits();
 
-  const ctx = () => ({ t: strings.t, long: !!env.long, layout: g.layout, touch: g.touch, data: null });
+  const ctx = () => ({ t: strings.t, lang: strings.lang, long: !!env.long, layout: g.layout, touch: g.touch, data: null });
 
   // ---- Sessions: new zoo, load, save ----------------------------------------------------------------------------
 
@@ -190,7 +222,8 @@ export function createGame(env) {
     g.previewing = false;
     if (view) view.dispose();
     session = createSession(state);
-    view = createWorldView(scene, session, { quality: env.quality, reduced: env.reduced });
+    view = createWorldView(scene, session, { quality: env.quality, reduced: reducedNow() });
+    view.setLanguage(strings.lang);
     cam = createCameraRig(camera, session.map);
     slotId = id;
     lastSaveMinute = id === null ? null : state.clock.minute;
@@ -265,6 +298,11 @@ export function createGame(env) {
       slotId = r.id;
       lastSaveMinute = session.state.clock.minute;
       if (!quiet) flash(strings.t('toast.saved'), 'save');
+      // Storage nearly full (PRD §18): a warning on screen once a session, as well as in the slot picker.
+      if (saves.store.usage().nearlyFull && !g.storageWarned) {
+        g.storageWarned = true;
+        flash(strings.t('slots.nearlyFull'), 'storage', 6000);
+      }
     } else flash(strings.t('slots.saveFailed'), 'info');
     return r;
   }
@@ -274,6 +312,10 @@ export function createGame(env) {
   function show(screen) {
     if (screen === 'hud' && g.screen === 'name' && g.firstZoo) return;
     if (g.screen === 'areas' && screen !== 'areas') leaveAreas();
+    if (screen !== g.screen) audio.ui(screen === 'hud' ? 'close' : g.screen === 'hud' ? 'open' : 'click');
+    if (g.screen === 'photo' && screen !== 'photo') leavePhoto();
+    if (screen === 'controls' && g.screen !== 'controls') g.controlsBack = g.screen === 'settings' ? 'settings' : 'pause';
+    if (screen === 'photo' && g.screen !== 'photo') enterPhoto();
     g.screen = screen;
     if (screen === 'slots') {
       g.slotConfirm = null;
@@ -301,7 +343,12 @@ export function createGame(env) {
     if (g.screen === 'animal-name') return g.naming?.variant === 'baby' ? saveAnimalName() : show(g.animal != null ? 'animal' : 'hud');
     if (g.screen === 'death') return actions['death-ok']();
     if (g.screen === 'remembered') return show('pause');
-    if (g.screen === 'controls' || g.screen === 'slots') return show('pause');
+    if (g.screen === 'controls') return show(g.controlsBack);
+    if (g.screen === 'slots') return show('pause');
+    if (g.screen === 'settings') return show(g.settingsBack === 'hud' ? 'hud' : 'pause');
+    if (g.screen === 'species') return show(g.zp.back);
+    if (g.screen === 'zoopedia') return show('hud');
+    if (g.screen === 'photo') return show(g.photo.back === 'species' ? 'species' : 'hud');
     if (g.screen === 'name') return g.firstZoo ? null : show('slots');
     show('hud');
   }
@@ -493,6 +540,7 @@ export function createGame(env) {
       if (!r.ok) return refreshGhost(true);
       const p = r.placement;
       flash(strings.t('toast.built', { place: placeName(ctx(), describe(p)) }), 'check');
+      audio.ui('place');
       // Another of the same, if it's affordable; otherwise back to playing.
       setMode('play');
     } else if (g.mode === 'move') {
@@ -1063,6 +1111,108 @@ export function createGame(env) {
       else flash(strings.t(`care.reason.${r.reason}`), 'info');
       render();
     },
+    // ---- Zoopedia (PRD §14) ----
+    species: (id) => {
+      if (g.screen !== 'species') g.zp.back = g.screen === 'zoopedia' ? 'zoopedia' : g.screen === 'photo' ? 'photo' : g.screen === 'animal' ? 'animal' : 'zoopedia';
+      g.zp.species = id;
+      g.zp.photo = null;
+      show('species');
+      ui.querySelector('.layer .sheet-body')?.scrollTo(0, 0);
+    },
+    'zp-tab': (tab) => {
+      g.zp.tab = tab === 'owned' ? 'owned' : 'all';
+      audio.ui('toggle');
+      render();
+    },
+    'zp-biome': (b) => {
+      g.zp.biome = b;
+      audio.ui('toggle');
+      render();
+    },
+    'zp-photo': (id) => {
+      g.zp.photo = g.zp.photo === Number(id) ? null : Number(id);
+      render();
+    },
+    'zp-market': () => {
+      g.shopSection = 'animals';
+      show('shop');
+    },
+    listen: (id) => audio.play(id),
+    // ---- Photo mode (PRD §14) ----
+    photo: () => {
+      if (g.mode !== 'play') setMode('play');
+      g.photo.back = g.screen === 'species' ? 'species' : 'hud';
+      show('photo');
+    },
+    'photo-exit': () => close(),
+    'photo-turn': (d) => cam.turnBy((Number(d) * Math.PI) / 4),
+    'photo-time': () => {
+      const i = g.photo.time;
+      g.photo.time = i === null ? 0 : i + 1 < PHOTO_TIMES.length ? i + 1 : null;
+      audio.ui('toggle');
+      render();
+    },
+    'photo-grid': () => {
+      g.photo.grid = !g.photo.grid;
+      audio.ui('toggle');
+      render();
+    },
+    'photo-take': () => takeShot(),
+    'photo-gallery': () => {
+      const last = g.photo.last;
+      const species = (last?.kept ? last.species : null) ?? session.state.progress.photos?.at(-1)?.species;
+      if (species) actions.species(species);
+    },
+    'photo-download': (arg) => {
+      const pic = photoPicture(arg);
+      if (pic) downloadDataUrl(pic.src, pic.name);
+    },
+    'photo-share': async (arg) => {
+      const pic = photoPicture(arg);
+      if (!pic) return;
+      const how = await sharePicture({ dataUrl: pic.src, filename: pic.name, title: session.state.name });
+      if (how === 'downloaded') flash(strings.t('photo.downloaded'), 'download');
+    },
+    'photo-delete': (id) => {
+      const n = Number(id);
+      if (deletePhoto(session.state, n) && slotId !== null) saves.store.removePhoto(slotId, n);
+      g.zp.photo = null;
+      save();
+      render();
+    },
+    // ---- Settings (PRD §19) ----
+    settings: () => {
+      g.settingsBack = g.screen === 'hud' ? 'hud' : 'pause';
+      show('settings');
+    },
+    'set-quality': (q) => {
+      const s = settings.set({ quality: q });
+      const tier = qualityOf(s, env.autoQuality ?? env.quality);
+      if (tier !== env.quality) {
+        env.quality = tier;
+        env.setQuality?.(tier);
+        view?.setQuality(tier);
+      }
+      render();
+    },
+    'set-mute': () => {
+      audio.setVolumes(volumesOf(settings.set({ muted: !settings.get().muted })));
+      render();
+    },
+    'set-language': (lang) => {
+      settings.set({ language: lang });
+      setLanguage(lang);
+    },
+    'set-motion': () => {
+      const s = settings.set({ reducedMotion: !settings.get().reducedMotion });
+      view?.setReduced(!!env.reduced || s.reducedMotion);
+      render();
+    },
+    /** The tutorial runs in a new zoo: naming one starts it. */
+    'replay-tutorial': () => {
+      save();
+      actions.new();
+    },
     import: async () => {
       const text = await pickFile();
       if (text === null) return;
@@ -1074,6 +1224,98 @@ export function createGame(env) {
   };
 
   const placeText = (id) => placeName(ctx(), placeOf(session.state, id));
+
+  // ---- Language, photo mode ---------------------------------------------------------------------------------------
+
+  /** Switches the UI language (PRD §19): every text, species name and Zoopedia fact comes from the strings table. */
+  function setLanguage(lang) {
+    strings = createStrings(lang, undefined, { long: !!env.long });
+    if (typeof document !== 'undefined') document.documentElement.lang = lang;
+    view?.setLanguage(lang);
+    render();
+  }
+
+  function enterPhoto() {
+    g.mode = 'play';
+    g.photo.time = null;
+    g.photo.last = null;
+    g.photo.toastUntil = 0;
+    cam.setFree(true);
+  }
+
+  function leavePhoto() {
+    for (const k of Object.keys(PHOTO_HELD)) held.delete(k);
+    cam.setFree(false);
+    g.photo.toastUntil = 0;
+  }
+
+  /** The view as it is now, scaled to fit `w`×`h` (cropped to fill), as a JPEG data URL; null without a renderer. */
+  function capture(w, h, quality = 0.86) {
+    if (!renderer) return null;
+    try {
+      renderer.render(scene, camera);
+      const src = renderer.domElement;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const k = Math.max(w / src.width, h / src.height);
+      c.getContext('2d').drawImage(src, (w - src.width * k) / 2, (h - src.height * k) / 2, src.width * k, src.height * k);
+      return c.toDataURL('image/jpeg', quality);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Takes a photo (PRD §14): its subject is the animal nearest the middle of the frame; the photo goes into the
+   * Zoopedia (a small picture kept with the zoo's slot), and its species earns the gold mark. The full-size picture
+   * stays for Download and Share until the next one.
+   */
+  function takeShot() {
+    // A moment between shots (each one encodes two pictures and saves the zoo).
+    if (performance.now() < (g.photo.nextShot ?? 0)) return;
+    g.photo.nextShot = performance.now() + 600;
+    const st = session.state;
+    const dir = camera.getWorldDirection(new THREE.Vector3());
+    const subject = photoSubject(view.visibleAnimals(), { eye: camera.position, dir, fov: THREE.MathUtils.degToRad(camera.fov), aspect: camera.aspect });
+    const full = capture(Math.min(1920, Math.round(canvas.clientWidth * 1.5)) || 1280, Math.min(1200, Math.round(canvas.clientHeight * 1.5)) || 800, 0.9);
+    const small = capture(PHOTOS.width, PHOTOS.height, 0.8);
+    // Only photos of an animal go into the Zoopedia; any photo can still be downloaded or shared.
+    const r = subject ? takePhoto(st, subject.species) : null;
+    if (r && slotId === null) save();
+    if (r && slotId !== null) {
+      for (const id of r.dropped) saves.store.removePhoto(slotId, id);
+      if (small && !saves.store.savePhoto(slotId, r.photo.id, small).ok) flash(strings.t('slots.saveFailed'), 'info');
+    }
+    g.photo.last = { id: r?.photo.id ?? Date.now() % 100000, species: subject?.species ?? null, gold: !!r?.gold, kept: !!r, src: full ?? small, small };
+    g.photo.toastUntil = performance.now() + 6000;
+    g.photo.flashUntil = performance.now() + 400;
+    audio.ui('shutter');
+    if (r?.gold) audio.ui('chore');
+    if (r) save();
+    render();
+  }
+
+  /** A photo's picture and file name: `last` (the one just taken, full size) or a Zoopedia photo's id. */
+  function photoPicture(arg) {
+    const st = session.state;
+    const stamp = (minute) => {
+      const d = Math.floor(minute / 1440) + 1;
+      return `day${d}`;
+    };
+    const slug = (species) => (species ? speciesName(ctx(), species).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-') : 'zoo');
+    if (arg === 'last') {
+      const l = g.photo.last;
+      return l?.src ? { src: l.src, name: `pawprint-park-${slug(l.species)}-${l.id}.jpg` } : null;
+    }
+    const id = Number(arg);
+    const p = (st.progress.photos ?? []).find((x) => x.id === id);
+    const src = p && slotId !== null ? saves.store.photo(slotId, id) : null;
+    return src ? { src, name: `pawprint-park-${slug(p.species)}-${stamp(p.minute)}-${id}.jpg` } : null;
+  }
+
+  /** The Zoopedia's entries as the player filtered them (tab, biome, search in the player's language). */
+  const zpEntries = () => filterEntries(zoopediaOf(session.state), { tab: g.zp.tab, biome: g.zp.biome, query: g.zp.query, name: (id) => speciesName(ctx(), id) });
 
   function openAnimal(id) {
     if (!session.state.animals.some((a) => a.id === id)) return;
@@ -1152,6 +1394,7 @@ export function createGame(env) {
           const short = e.result.short?.length ? ` · ${strings.t('chore.short', { food: strings.t(`food.${e.result.short[0]}`) })}` : '';
           const xp = e.result.xp ? ` · ${strings.t('toast.xp', { xp: e.result.xp })}` : '';
           flash(strings.t(`chore.done.${c.kind}`, { name: name(c.animal) }) + short + xp, CHORES[c.kind].icon);
+          audio.ui('chore');
         } else flash(choreReason(c, e.result.reason), 'info');
       } else if (e.type === 'hearts') pop(`animal:${e.animal}`);
       else if (e.type === 'mated') {
@@ -1248,7 +1491,10 @@ export function createGame(env) {
       // Several level-ups at once show as one card: the last level, all the stars and every unlock.
       const list = g.levelQueue.splice(0);
       g.levelUp = { level: list.at(-1).level, stars: list.reduce((n, e) => n + e.stars, 0), unlocks: list.flatMap((e) => e.unlocks) };
-      return show('levelup');
+      show('levelup');
+      // The level-up fanfare (PRD §16) with the card's confetti.
+      audio.fanfare();
+      return;
     }
     // One-off tips, when a feature unlocks (not over the tutorial's first steps, nor while the keeper is busy).
     if (!session.chore && !session.travel && !g.previewing && performance.now() > (g.tipAfter ?? 0)) {
@@ -1263,8 +1509,13 @@ export function createGame(env) {
   ui.addEventListener('click', (e) => {
     const el = /** @type {HTMLElement} */ (e.target).closest('[data-act], [data-go]');
     if (!el || el.hasAttribute('disabled')) return;
-    if (el.dataset.act) actions[el.dataset.act]?.(el.dataset.arg);
-    else {
+    if (el.dataset.act && !el.dataset.go) audio.ui(el.matches('[role=tab], [role=radio], [aria-pressed], input[type=checkbox]') ? 'toggle' : 'click');
+    if (el.dataset.act) {
+      // Anything bought (coins or stars spent) rings the till.
+      const before = session ? session.state.coins + session.state.stars : 0;
+      actions[el.dataset.act]?.(el.dataset.arg);
+      if (session && session.state.coins + session.state.stars < before) audio.ui('buy');
+    } else {
       let to = el.dataset.go;
       if (to === 'stars') {
         g.back = g.screen;
@@ -1299,6 +1550,27 @@ export function createGame(env) {
       g.name = /** @type {HTMLInputElement} */ (e.target).value;
       updateCount();
     }
+    const key = el.dataset?.input;
+    if (key === 'zp-search') {
+      // The grid follows the search as it's typed; the field keeps its focus and caret.
+      g.zp.query = el.value;
+      const caret = el.selectionStart;
+      render();
+      const again = /** @type {HTMLInputElement | null} */ (ui.querySelector('[data-input="zp-search"]'));
+      again?.focus();
+      again?.setSelectionRange(caret, caret);
+    } else if (key === 'photo-zoom') {
+      const k = Number(el.value) / 100;
+      cam.setDist(Math.exp(Math.log(PHOTO_CAM.maxDist) + (Math.log(PHOTO_CAM.minDist) - Math.log(PHOTO_CAM.maxDist)) * k));
+    } else if (key === 'photo-tilt') cam.setTilt(PHOTO_CAM.minPitch + (PHOTO_CAM.maxPitch - PHOTO_CAM.minPitch) * (Number(el.value) / 100));
+    else if (key === 'set-music' || key === 'set-sound') {
+      const v = Number(el.value);
+      const now = settings.set(key === 'set-music' ? { music: v } : { sound: v });
+      audio.setVolumes(volumesOf(now));
+      const out = ui.querySelector(`[data-out="${key}"]`);
+      if (out) out.textContent = strings.t('ui.percent', { value: v });
+      if (key === 'set-sound') audio.ui('click');
+    }
   });
   function updateCount() {
     const el = ui.querySelector('[data-count]');
@@ -1307,9 +1579,10 @@ export function createGame(env) {
 
   // ---- Rendering the DOM ------------------------------------------------------------------------------------------
 
-  function flash(text, ic) {
+  function flash(text, ic, ms = 2600) {
     g.toast = { text, icon: ic };
-    g.toastUntil = performance.now() + 2600;
+    g.toastUntil = performance.now() + ms;
+    if (ic === 'info') audio.ui('error');
     render();
   }
 
@@ -1324,7 +1597,7 @@ export function createGame(env) {
   }
 
   const hudData = () => ({ zoo: hudModel(session.state), alerts: session.alerts, goals: { active: goalsModel(session.state).active } });
-  const DISABLED = ['zoopedia'];
+  const DISABLED = [];
 
   /** The tutorial's pointer: over the sheep's pen, her feeder, the sheep, or a dock button. */
   function tutorialPointer() {
@@ -1487,13 +1760,42 @@ export function createGame(env) {
     else if (g.screen === 'remembered') {
       layer = rememberedScreen(c, [...st.remembered].reverse().map((r) => ({ name: animalName(c, r), species: r.species, cause: r.cause, daysAgo: Math.floor((st.clock.minute - r.died) / 1440) })));
     }
-    else if (g.screen === 'pause') layer = pauseScreen(c, { name: st.name, autosavedAgo: lastSaveMinute === null ? null : Math.round(st.clock.minute - lastSaveMinute) });
+    else if (g.screen === 'pause') layer = pauseScreen(c, { name: st.name, autosavedAgo: lastSaveMinute === null ? null : Math.round(st.clock.minute - lastSaveMinute), nearlyFull: saves.store.usage().nearlyFull });
+    else if (g.screen === 'settings') layer = settingsSheet(c, settings.get(), { auto: env.autoQuality ?? env.quality, version: pkg.version });
+    else if (g.screen === 'zoopedia') {
+      const all = zoopediaOf(st);
+      layer = zoopediaSheet(c, { entries: zpEntries(), totals: zoopediaTotals(all), tab: g.zp.tab, biome: g.zp.biome, query: g.zp.query });
+    } else if (g.screen === 'species') {
+      const entry = zoopediaOf(st).find((e) => e.id === g.zp.species);
+      if (entry) {
+        const list = g.zp.back === 'zoopedia' ? zpEntries().map((e) => e.id) : [];
+        const i = list.indexOf(entry.id);
+        const photos = photosOf(st, entry.id).map((p) => ({ id: p.id, minute: p.minute, src: slotId !== null ? saves.store.photo(slotId, p.id) : null }));
+        layer = speciesPage(c, { entry, back: g.zp.back, facts: speciesFacts(entry.id), photos, photo: g.zp.photo, prev: i > 0 ? list[i - 1] : null, next: i >= 0 && i < list.length - 1 ? list[i + 1] : null });
+      }
+    } else if (g.screen === 'photo') {
+      const now = performance.now();
+      const pr = st.progress;
+      const lastRec = pr.photos?.at(-1);
+      const l = g.photo.last;
+      layer = photoLayer(c, {
+        grid: g.photo.grid,
+        zoom: Math.round(100 - ((Math.log(cam.rig.goal.dist) - Math.log(PHOTO_CAM.minDist)) / (Math.log(PHOTO_CAM.maxDist) - Math.log(PHOTO_CAM.minDist))) * 100),
+        tilt: Math.round(((cam.rig.pitch - PHOTO_CAM.minPitch) / (PHOTO_CAM.maxPitch - PHOTO_CAM.minPitch)) * 100),
+        time: g.photo.time === null ? 'clock' : PHOTO_TIMES[g.photo.time].id,
+        goal: goldNeeded(st),
+        last: l ? { species: l.species, src: l.small ?? l.src } : lastRec ? { species: lastRec.species, src: slotId !== null ? saves.store.photo(slotId, lastRec.id) : null } : null,
+        count: pr.photos?.length ?? 0,
+        taken: l && now < g.photo.toastUntil ? { species: l.species, gold: l.gold, src: l.small ?? l.src } : null,
+        flash: now < g.photo.flashUntil,
+      });
+    }
     else if (g.screen === 'slots') {
       const rows = slotRows(saves.store.list(), { now: Date.now(), current: slotId, thumb: (id) => saves.store.thumbnail(id) });
       layer = slotsScreen(c, { slots: rows, usage: saves.store.usage(), confirm: g.slotConfirm, error: g.slotError, canClose: slotId !== null });
     } else if (g.screen === 'controls') {
       hud = renderHud(c, { parts: 'top', ...hudOpts });
-      layer = controlsScreen(c);
+      layer = controlsScreen(c, { back: g.controlsBack });
     } else if (g.screen === 'name') layer = nameScreen(c, { value: g.name, max: NAME_MAX, first: g.firstZoo });
     if (g.toast && performance.now() < g.toastUntil) layer += toast(c, g.toast.text, g.toast.icon);
     const hudCls = hud ? (building ? 'top' : g.screen === 'hud' || g.screen === 'tip' ? 'full' : 'top') : 'none';
@@ -1592,7 +1894,11 @@ export function createGame(env) {
   const joy = { id: null, x: 0, y: 0, cx: 0, cy: 0, r: 50 };
   const MOVE_KEYS = { w: [0, 1], arrowup: [0, 1], s: [0, -1], arrowdown: [0, -1], a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0] };
 
-  const typing = (e) => /** @type {HTMLElement} */ (e.target).matches?.('input[type=text]');
+  const typing = (e) => /** @type {HTMLElement} */ (e.target).matches?.('input[type=text], input[type=search]');
+  /** Photo mode's held keys: turn (Q/E), tilt (R/F), zoom (+/−). */
+  const PHOTO_HELD = { q: 'turn', e: 'turn', r: 'tilt', f: 'tilt', '+': 'zoom', '=': 'zoom', '-': 'zoom', _: 'zoom' };
+  /** Screens where the keeper walks by keys (the side panels); in every other dialog the arrows move the focus. */
+  const WALK_SCREENS = ['hud', 'alerts', 'animal', 'enclosure', 'travel', 'photo'];
 
   addEventListener('keydown', (e) => {
     if (!session || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1601,8 +1907,37 @@ export function createGame(env) {
       if (k === 'enter' && g.screen === 'areas') {
         /** @type {HTMLElement} */ (e.target).blur();
         render();
+      } else if (k === 'enter' && g.screen === 'zoopedia') {
+        /** @type {HTMLElement} */ (e.target).blur();
+        /** @type {HTMLElement | null} */ (ui.querySelector('.sp-card'))?.focus();
       } else if (k === 'enter') actions[g.screen === 'animal-name' ? 'animal-name-save' : 'new-zoo']();
       else if (k === 'escape') close();
+      else if (k === 'arrowdown' && g.screen === 'zoopedia') {
+        e.preventDefault();
+        /** @type {HTMLElement | null} */ (ui.querySelector('.biome-chip, .sp-card'))?.focus();
+      }
+      return;
+    }
+    // Photo mode (PRD §14): a free camera by keys; Space or Enter takes the photo, G the grid, T the light.
+    if (g.screen === 'photo') {
+      if (k in PHOTO_HELD || k in MOVE_KEYS) held.add(k);
+      if (k === ' ' || k === 'enter') {
+        if (/** @type {HTMLElement} */ (e.target).closest?.('button')) return;
+        // One photo per press: holding the key doesn't fire a burst.
+        if (!e.repeat) takeShot();
+      } else if (k === 'escape' || k === 'c') close();
+      else if (k === 'g') actions['photo-grid']();
+      else if (k === 't') actions['photo-time']();
+      else if (k === 'z') actions['photo-gallery']();
+      else if (!(k in PHOTO_HELD) && !(k in MOVE_KEYS)) return;
+      e.preventDefault();
+      return;
+    }
+    // Keyboard access to every dialog (PRD §19): the arrows move the focus by screen position, Enter or Space press.
+    if (k.startsWith('arrow') && !WALK_SCREENS.includes(g.screen)) {
+      if (/** @type {HTMLElement} */ (e.target).matches?.('input[type=range]')) return;
+      moveFocus(k.slice(5));
+      e.preventDefault();
       return;
     }
     // The price slider takes the arrow keys itself; Enter sets the fee.
@@ -1620,6 +1955,8 @@ export function createGame(env) {
       else if (g.mode !== 'play') actions[g.mode === 'place' ? 'cancel' : 'done']();
       else show('pause');
     } else if (k === 'p') show(g.screen === 'pause' ? 'hud' : 'pause');
+    // Enter or Space on a focused button presses that button, never the dialog's default (Cancel stays Cancel).
+    else if ((k === 'enter' || k === ' ') && dialog && /** @type {HTMLElement} */ (e.target).closest?.('.layer button, .layer input')) return;
     else if (k === 'enter') {
       if (g.screen === 'sell') actions['sell-confirm']();
       else if (g.screen === 'plot') actions['plot-confirm']();
@@ -1650,6 +1987,8 @@ export function createGame(env) {
     else if (k === 'g' && (g.screen === 'hud' || g.screen === 'goals') && g.mode === 'play') show(g.screen === 'goals' ? 'hud' : 'goals');
     else if (k === 'i' && (g.screen === 'hud' || g.screen === 'stats') && g.mode === 'play') show(g.screen === 'stats' ? 'hud' : 'stats');
     else if (k === 'k' && (g.screen === 'hud' || g.screen === 'staff' || g.screen === 'stats') && g.mode === 'play') show(g.screen === 'staff' ? 'hud' : 'staff');
+    else if (k === 'z' && ['hud', 'zoopedia', 'species'].includes(g.screen) && g.mode === 'play') show(g.screen === 'hud' ? 'zoopedia' : 'hud');
+    else if (k === 'c' && g.screen === 'hud' && g.mode === 'play') actions.photo();
     else if ((k === ' ' || (k === 'e' && g.mode === 'play')) && ['hud', 'animal', 'enclosure', 'alerts', 'travel'].includes(g.screen) && g.mode === 'play') {
       if (g.screen !== 'hud') show('hud');
       doAction();
@@ -1675,9 +2014,27 @@ export function createGame(env) {
     else return;
     e.preventDefault();
   });
+  /** Moves the keyboard focus to the nearest control in a direction, within the open screen. */
+  function moveFocus(dir) {
+    const list = /** @type {HTMLElement[]} */ ([...ui.querySelectorAll('.layer button:not([disabled]), .layer input:not([type=hidden]), .layer select, .layer a[href], .layer [tabindex="0"]')]).filter((el) => el.offsetParent !== null);
+    if (!list.length) return;
+    const rects = list.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, w: r.width, h: r.height };
+    });
+    const from = list.indexOf(/** @type {HTMLElement} */ (document.activeElement));
+    const next = spatialStep(rects, from, /** @type {'up' | 'down' | 'left' | 'right'} */ (dir));
+    if (next >= 0) {
+      list[next].focus();
+      list[next].scrollIntoView?.({ block: 'nearest' });
+    }
+  }
+  /** Keys whose character changes with Shift (pressed as one, let go as the other). */
+  const PAIRED = { '+': '=', '=': '+', '-': '_', _: '-' };
   addEventListener('keyup', (e) => {
     const k = e.key.toLowerCase();
     held.delete(k);
+    if (k in PAIRED) held.delete(PAIRED[k]);
     if (k === 'e' || k === ' ') releaseAction();
   });
   // The touch action button: a chore that must be held starts when it's pressed and stops when it's let go.
@@ -1786,7 +2143,12 @@ export function createGame(env) {
     prev.x = e.clientX;
     prev.y = e.clientY;
     moved += Math.abs(dx) + Math.abs(dy);
-    if (pointers.size === 1 && moved > 8) {
+    if (pointers.size === 1 && moved > 8 && g.screen === 'photo' && (e.buttons & 2 || e.shiftKey)) {
+      // Photo mode: the right mouse button (or Shift and drag) turns and tilts the free camera.
+      cam.turnBy(dx * 0.006);
+      cam.tiltBy(dy * 0.004);
+      syncPhotoSliders();
+    } else if (pointers.size === 1 && moved > 8) {
       cam.panBy(dx, dy, canvas.clientHeight);
       if (e.pointerType !== 'mouse') g.ghostFrom = 'centre';
     } else if (pointers.size === 2) {
@@ -1807,7 +2169,9 @@ export function createGame(env) {
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     cam.zoomBy(Math.exp(e.deltaY * 0.0015));
+    if (g.screen === 'photo') syncPhotoSliders();
   }, { passive: false });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   function onTap(x, y, type) {
     if (['alerts', 'animal', 'enclosure', 'travel'].includes(g.screen)) g.screen = 'hud';
@@ -1863,6 +2227,53 @@ export function createGame(env) {
 
   const paused = () => PAUSING.includes(g.screen) || (FULL_ON_PHONE.includes(g.screen) && (g.layout === 'phone' || g.layout === 'phone-land'));
 
+  /** Photo mode's zoom and tilt sliders follow the keys and the wheel. */
+  function syncPhotoSliders() {
+    const z = /** @type {HTMLInputElement | null} */ (ui.querySelector('[data-input="photo-zoom"]'));
+    const tl = /** @type {HTMLInputElement | null} */ (ui.querySelector('[data-input="photo-tilt"]'));
+    if (z) z.value = String(Math.round(100 - ((Math.log(cam.rig.goal.dist) - Math.log(PHOTO_CAM.minDist)) / (Math.log(PHOTO_CAM.maxDist) - Math.log(PHOTO_CAM.minDist))) * 100));
+    if (tl) tl.value = String(Math.round(((cam.rig.pitch - PHOTO_CAM.minPitch) / (PHOTO_CAM.maxPitch - PHOTO_CAM.minPitch)) * 100));
+  }
+
+  /** How often the animals' calls are checked (seconds), and how far from the keeper a call is still worth playing (metres). */
+  const CALL_CHECK = 0.25;
+  const CALL_REACH = 70;
+  /** Whether an animal calls in the last `span` seconds (calls.js: from a hash of its seed, so each animal has its own rhythm). */
+  const callsNow = (a, t, span, night) => callIn(a.species, a.seed ?? a.id, t - span, t, { night }) !== null;
+  let callClock = 0;
+  const forward = new THREE.Vector3();
+  let lastCritical = Infinity;
+  /**
+   * The audio of a frame (PRD §16): the listener at the keeper, facing the way the camera looks; the day's or the
+   * night's music; and the calls of the animals drawn in full (PRD §17.1: sounds only from drawn animals).
+   */
+  function sound(dt) {
+    const k = keeperPos();
+    camera.getWorldDirection(forward);
+    const fl = Math.hypot(forward.x, forward.z) || 1;
+    audio.setListener({ x: k.x, y: k.y + 1.6, z: k.z, fx: forward.x / fl, fz: forward.z / fl });
+    const st = session.state;
+    audio.music(isNight(st.clock.minute) ? 'night' : 'day');
+    // A new critical alert chimes once.
+    const critical = session.alerts.filter((a) => a.level === 'critical').length;
+    if (critical > lastCritical && !tutorialActive(st)) audio.ui('alert');
+    lastCritical = critical;
+    callClock += dt;
+    if (callClock < CALL_CHECK) return;
+    const span = callClock;
+    callClock = 0;
+    if (cam.overview || paused()) return;
+    const audible = new Set(view.audibleAnimals());
+    if (!audible.size) return;
+    const night = isNight(st.clock.minute);
+    for (const a of view.visibleAnimals()) {
+      if (!audible.has(a.id) || Math.hypot(a.x - k.x, a.z - k.z) > CALL_REACH) continue;
+      const animal = st.animals.find((x) => x.id === a.id);
+      if (!animal || !callsNow(animal, g.t, span, night)) continue;
+      audio.call(a.species, { x: a.x, y: a.y + a.r, z: a.z, seed: animal.seed ?? animal.id });
+    }
+  }
+
   function frame(dt, t) {
     if (!session) return;
     g.t = t;
@@ -1871,6 +2282,8 @@ export function createGame(env) {
     let ix = 0;
     let iy = 0;
     for (const k of held) {
+      // Photo mode also holds its turn, tilt and zoom keys here.
+      if (!(k in MOVE_KEYS)) continue;
       ix += MOVE_KEYS[k][0];
       iy += MOVE_KEYS[k][1];
     }
@@ -1890,12 +2303,30 @@ export function createGame(env) {
     if (len > 0.05 && walkMode) {
       move = { x: ax.fx * iy + ax.rx * ix, z: ax.fz * iy + ax.rz * ix };
       cam.followKeeper();
-    } else if (len > 0.05 && g.screen === 'hud') {
-      cam.panBy(-ix * 900 * dt, iy * 900 * dt, canvas.clientHeight);
+    } else if (len > 0.05 && (g.screen === 'hud' || g.screen === 'photo')) {
+      cam.panBy(-ix * (g.screen === 'photo' ? 500 : 900) * dt, iy * (g.screen === 'photo' ? 500 : 900) * dt, canvas.clientHeight);
       if (g.mode === 'place' || g.mode === 'move') g.ghostFrom = 'centre';
     }
+    if (g.screen === 'photo') {
+      // Photo mode's free camera: Q/E turn, R/F tilt, +/− zoom while held.
+      const has = (k) => held.has(k);
+      const turn = (has('e') ? 1 : 0) - (has('q') ? 1 : 0);
+      const tilt = (has('f') ? 1 : 0) - (has('r') ? 1 : 0);
+      const zoom = (has('-') || has('_') ? 1 : 0) - (has('+') || has('=') ? 1 : 0);
+      if (turn) cam.turnBy(turn * 1.4 * dt);
+      if (tilt) cam.tiltBy(tilt * 0.8 * dt);
+      if (zoom) cam.zoomBy(Math.exp(zoom * 1.2 * dt));
+      if ((turn || tilt || zoom) && g.t - (g.photo.synced ?? 0) > 0.2) {
+        g.photo.synced = g.t;
+        syncPhotoSliders();
+      }
+      if (g.photo.toastUntil && performance.now() > g.photo.toastUntil) {
+        g.photo.toastUntil = 0;
+        render();
+      }
+    }
     const out = session.step(dt, { move, paused: paused() });
-    if (out.walking && g.mode === 'play' && !cam.overview) cam.rig.follow = true;
+    if (out.walking && g.mode === 'play' && !cam.overview && g.screen !== 'photo') cam.rig.follow = true;
     if (out.happened.length) onEvents(out.happened);
     announceWeather();
     nextNotice();
@@ -1903,7 +2334,17 @@ export function createGame(env) {
     cam.update(dt, keeperPos());
     if ((g.mode === 'place' || g.mode === 'move') && g.ghostFrom === 'centre') ghostTo(cam.rig.goal.target.x, cam.rig.goal.target.z);
     // The animal whose details are open is drawn first (PRD §17.1's priority).
-    view.update(camera, cam.rig, t, { walking: out.walking, dt, grid: g.mode === 'place' || g.mode === 'move', plotLines: g.mode === 'plots', selectedAnimal: ['animal', 'animal-name', 'move-animal', 'part'].includes(g.screen) ? g.animal : null });
+    view.update(camera, cam.rig, t, {
+      walking: out.walking,
+      dt,
+      grid: g.mode === 'place' || g.mode === 'move',
+      plotLines: g.mode === 'plots',
+      selectedAnimal: ['animal', 'animal-name', 'move-animal', 'part'].includes(g.screen) ? g.animal : null,
+      hour: g.screen === 'photo' && g.photo.time !== null ? PHOTO_TIMES[g.photo.time].hour : undefined,
+      // Photo mode hides the HUD, and with it the visitors' emotion icons.
+      photo: g.screen === 'photo',
+    });
+    sound(dt);
     updateHud();
     placeAnchors();
     // The joystick's stick follows the finger.
@@ -1937,6 +2378,16 @@ export function createGame(env) {
     events: (list) => onEvents(list),
     /** The buttons' actions, for dev helpers that press them. */
     actions,
+    /** Settings, language and audio (PRD §16, §19). */
+    settings,
+    setLanguage,
+    get strings() {
+      return strings;
+    },
+    audio,
+    /** Photo mode's shot (dev helpers and screenshots). */
+    takeShot,
+    capture,
     /** Puts the camera where it is heading straight away (screenshots, loading). */
     snapCamera: () => cam.snap(keeperPos()),
     attach(r) {

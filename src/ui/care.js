@@ -165,7 +165,11 @@ export function animalScreen(ctx, a, tab = 'overview') {
   } else {
     const c = a.compatibility;
     const group = (kind) => `<div class="compat ${kind}"><b>${ctx.t(`compat.${kind}`)}</b>${c[kind].map((id) => `<span class="chip-sp">${portrait(id, 28)}${speciesName(ctx, id)}</span>`).join('') || ctx.t('animal.none')}</div>`;
-    body = `<h4>${ctx.t('animal.compatibility')}</h4>${group('good')}${group('neutral')}${group('never')}`;
+    // The fact card (one of the species' Zoopedia facts, picked by the animal) and the way to its Zoopedia page.
+    const fact = `fact.${a.species}.${((a.seed ?? a.id) % 3) + 1}`;
+    body = `<div class="fact">${icon('sparkle')}<p>${ctx.t(fact)}</p></div>
+    ${btn(ctx.t('animal.zoopedia'), { icon: 'book', act: 'species', arg: a.species, cls: 'link' })}
+    <h4>${ctx.t('animal.compatibility')}</h4>${group('good')}${group('neutral')}${group('never')}`;
   }
   const actions = `<div class="actions">
     ${btn(ctx.t('animal.move'), { icon: 'move', act: 'move-animal', arg: a.id })}

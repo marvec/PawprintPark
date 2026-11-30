@@ -20,9 +20,10 @@ export function createPortraits() {
 
   /** @param {THREE.WebGLRenderer} renderer */
   function portrait(renderer, id, size, silhouette = false) {
-    const key = `${id}|${size}|${silhouette}`;
-    if (cache.has(key)) return cache.get(key);
     const built = LOOKS[id] ? id : silhouette ? PLAN_STAND_IN[SPECIES_BY_ID[id]?.plan] : null;
+    // Species not built yet share their body plan's silhouette (the Zoopedia shows 203 of them).
+    const key = `${built ?? id}|${size}|${silhouette}`;
+    if (cache.has(key)) return cache.get(key);
     if (!renderer || !built) return PAW;
     if (!kit) {
       const scene = new THREE.Scene();

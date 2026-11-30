@@ -15,9 +15,11 @@ const EXPORT_FORMAT = 'pawprint-park-save';
 
 /**
  * @typedef {{ getItem(k: string): string | null, setItem(k: string, v: string): void, removeItem(k: string): void }} Storage
- * @typedef {{ id: number, name: string, savedAt: number, day: number, level: number, bytes: number, hasThumbnail: boolean }} SlotMeta
+ * @typedef {{ id: number, name: string, savedAt: number, day: number, level: number, bytes: number, hasThumbnail: boolean,
+ *   photos?: Record<string, number> }} SlotMeta
  *   `savedAt` is a wall-clock timestamp (ms) from the caller; `day` the day of play (the game passes days since the zoo
- *   opened, from 1); `level` the zoo's level; `bytes` what the slot takes in storage.
+ *   opened, from 1); `level` the zoo's level; `bytes` what the save and its thumbnail take in storage; `photos` the
+ *   Zoopedia's photos kept with the slot (photo id → bytes; the pictures sit under their own keys).
  */
 
 /** localStorage keeps UTF-16, so a character costs two bytes. */
@@ -31,6 +33,7 @@ export function createSlotStore(storage, { prefix = 'pawprint.', quota = STORAGE
   const indexKey = `${prefix}slots`;
   const saveKey = (id) => `${prefix}slot.${id}`;
   const thumbKey = (id) => `${prefix}thumb.${id}`;
+  const photoKey = (id, photo) => `${prefix}photo.${id}.${photo}`;
 
   const read = (key) => {
     try {
@@ -90,8 +93,9 @@ export function createSlotStore(storage, { prefix = 'pawprint.', quota = STORAGE
       } else {
         drop(thumbKey(slotId));
       }
+      const photos = index.slots.find((s) => s.id === slotId)?.photos ?? {};
       /** @type {SlotMeta} */
-      const meta = { id: slotId, name, savedAt, day, level, bytes, hasThumbnail: !!thumbnail };
+      const meta = { id: slotId, name, savedAt, day, level, bytes, hasThumbnail: !!thumbnail, photos };
       index.slots = index.slots.filter((s) => s.id !== slotId).concat(meta);
       index.next = Math.max(index.next, slotId + 1);
       if (!writeIndex(index)) return { ok: false, error: 'storage' };
@@ -114,6 +118,7 @@ export function createSlotStore(storage, { prefix = 'pawprint.', quota = STORAGE
       if (!index.slots.some((s) => s.id === id)) return false;
       drop(saveKey(id));
       drop(thumbKey(id));
+      for (const photo of Object.keys(index.slots.find((s) => s.id === id).photos ?? {})) drop(photoKey(id, photo));
       index.slots = index.slots.filter((s) => s.id !== id);
       writeIndex(index);
       return true;
@@ -122,7 +127,7 @@ export function createSlotStore(storage, { prefix = 'pawprint.', quota = STORAGE
     /** How much of the storage the slots take, and whether the picker should warn. */
     usage() {
       const index = readIndex();
-      const bytes = index.slots.reduce((sum, s) => sum + s.bytes, 0) + cost(indexKey, JSON.stringify(index));
+      const bytes = index.slots.reduce((sum, s) => sum + s.bytes + Object.values(s.photos ?? {}).reduce((a, b) => a + b, 0), 0) + cost(indexKey, JSON.stringify(index));
       const fraction = bytes / quota;
       return { bytes, quota, fraction, nearlyFull: fraction >= NEARLY_FULL };
     },
@@ -132,7 +137,46 @@ export function createSlotStore(storage, { prefix = 'pawprint.', quota = STORAGE
       const meta = readIndex().slots.find((s) => s.id === id);
       const save = read(saveKey(id));
       if (!meta || save === null) return null;
-      return JSON.stringify({ format: EXPORT_FORMAT, version: 1, name: meta.name, day: meta.day, level: meta.level ?? 1, thumbnail: read(thumbKey(id)), save });
+      const photos = {};
+      for (const photo of Object.keys(meta.photos ?? {})) {
+        const pic = read(photoKey(id, photo));
+        if (pic !== null) photos[photo] = pic;
+      }
+      return JSON.stringify({ format: EXPORT_FORMAT, version: 1, name: meta.name, day: meta.day, level: meta.level ?? 1, thumbnail: read(thumbKey(id)), save, photos });
+    },
+
+    /**
+     * Keeps a Zoopedia photo (a data URL) with a slot.
+     * @returns {{ ok: true } | { ok: false, error: 'storage' | 'slot' }}
+     */
+    savePhoto(id, photo, picture) {
+      const index = readIndex();
+      const meta = index.slots.find((s) => s.id === id);
+      if (!meta) return { ok: false, error: 'slot' };
+      if (!write(photoKey(id, photo), picture)) return { ok: false, error: 'storage' };
+      meta.photos = { ...meta.photos, [photo]: cost(photoKey(id, photo), picture) };
+      if (!writeIndex(index)) {
+        drop(photoKey(id, photo));
+        return { ok: false, error: 'storage' };
+      }
+      return { ok: true };
+    },
+
+    /** A slot's photo (a data URL), or null. */
+    photo(id, photo) {
+      return read(photoKey(id, photo));
+    },
+
+    /** Deletes a slot's photo. */
+    removePhoto(id, photo) {
+      const index = readIndex();
+      const meta = index.slots.find((s) => s.id === id);
+      drop(photoKey(id, photo));
+      if (!meta?.photos || !(photo in meta.photos)) return false;
+      const { [photo]: _, ...rest } = meta.photos;
+      meta.photos = rest;
+      writeIndex(index);
+      return true;
     },
 
     /**
@@ -153,13 +197,18 @@ export function createSlotStore(storage, { prefix = 'pawprint.', quota = STORAGE
       } catch (e) {
         return { ok: false, error: 'save', message: /** @type {Error} */ (e).message };
       }
-      return store.save(data.save, {
+      const r = store.save(data.save, {
         name: typeof data.name === 'string' ? data.name : state.name,
         savedAt,
         day: typeof data.day === 'number' ? data.day : 0,
         level: typeof data.level === 'number' ? data.level : 1,
         thumbnail: typeof data.thumbnail === 'string' ? data.thumbnail : null,
       });
+      // The photos come along when there's room; a zoo without them still plays.
+      if (r.ok && data.photos && typeof data.photos === 'object') {
+        for (const [photo, picture] of Object.entries(data.photos)) if (/^\d+$/.test(photo) && typeof picture === 'string' && picture.startsWith('data:image/')) store.savePhoto(r.id, photo, picture);
+      }
+      return r;
     },
   };
   return store;

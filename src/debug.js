@@ -29,6 +29,7 @@ import { fits } from './core/keeper.js';
 import { holidayOfDate } from './core/holidays.js';
 import { outdoorTemperature, weatherAt } from './core/weather.js';
 import { enclosureAt, isHouse } from './core/enclosure.js';
+import { takePhoto, zoopediaOf, zoopediaTotals } from './core/zoopedia.js';
 
 const DEV_MARKER = 'pawprint-dev-helpers';
 
@@ -726,6 +727,93 @@ export function attach({ game, renderer, scene, camera }) {
       game.render();
       return r;
     },
+    // ---- Milestone 11: the Zoopedia, photo mode, audio, settings and languages ----
+    /**
+     * The Zoopedia (PRD §14): opens it (`species` opens that species' page; `{ tab, biome, query }` filter the list)
+     * and returns its totals.
+     */
+    zoopedia(species = null, { tab = 'all', biome = 'all', query = '' } = {}) {
+      const g = game.g;
+      Object.assign(g.zp, { tab, biome, query });
+      game.show('zoopedia');
+      if (species) game.actions.species(species);
+      return zoopediaTotals(zoopediaOf(game.session.state));
+    },
+    /** Gives a species its marks by hand: `{ bronze, silver, gold }` (bronze also notes it as owned). */
+    marks(species, { bronze = true, silver = false, gold = false } = {}) {
+      const pr = game.session.state.progress;
+      if (bronze && !pr.owned.includes(species)) pr.owned.push(species);
+      if (silver && !pr.bred.includes(species)) pr.bred.push(species);
+      if (gold) takePhoto(game.session.state, species);
+      game.render();
+      return zoopediaOf(game.session.state).find((e) => e.id === species);
+    },
+    /**
+     * Photo mode (PRD §14): opens it; `{ shoot: true }` takes a photo at once (returns what it was of). `focus` an
+     * animal id puts the free camera on it; `dist`, `tilt` (radians above the ground) and `turn` (radians) frame it;
+     * `time` picks the light (0 dawn, 1 day, 2 dusk, 3 night, null the clock's).
+     */
+    photo({ shoot = false, focus = null, dist = null, tilt = null, turn = 0, time = undefined } = {}) {
+      if (game.g.screen !== 'photo') game.actions.photo();
+      const cam = game.cam;
+      if (focus != null) {
+        const a = game.session.state.animals.find((x) => x.id === focus);
+        // Where it stands when it's drawn; else the middle of its enclosure (it gets drawn once the camera is there).
+        const pos = a && (game.view.anchorAt(`animal:${focus}`) ?? game.view.anchorAt(`enclosure:${a.enclosure}`));
+        if (pos) cam.focus(pos.x, pos.z, dist ?? cam.rig.goal.dist);
+      } else if (dist != null) cam.setDist(dist);
+      if (tilt != null) cam.setTilt(tilt);
+      if (turn) cam.turnBy(turn);
+      if (time !== undefined) game.g.photo.time = time;
+      cam.snap();
+      game.render();
+      if (!shoot) return game.g.screen;
+      game.takeShot();
+      const l = game.g.photo.last;
+      return l && { id: l.id, species: l.species, gold: l.gold };
+    },
+    /** Settings (PRD §19), changed as the settings screen does: `{ quality, music, sound, muted, language, reducedMotion }`. */
+    settings(patch = null) {
+      const a = game.actions;
+      const now = () => game.settings.get();
+      if (patch?.quality) a['set-quality'](patch.quality);
+      if (patch?.language) a['set-language'](patch.language);
+      if (patch && 'muted' in patch && patch.muted !== now().muted) a['set-mute']();
+      if (patch && 'reducedMotion' in patch && patch.reducedMotion !== now().reducedMotion) a['set-motion']();
+      if (patch && ('music' in patch || 'sound' in patch)) {
+        const s = game.settings.set({ music: patch.music ?? now().music, sound: patch.sound ?? now().sound });
+        game.audio.setVolumes({ music: s.music / 100, sound: s.sound / 100, muted: s.muted });
+      }
+      return now();
+    },
+    /** The UI language now; `lang('cs')` switches it (and keeps it in the settings). */
+    lang(lang) {
+      if (lang) game.actions['set-language'](lang);
+      return game.strings.lang;
+    },
+    /** Audio (PRD §16): a species' call (not positional), the music ('day', 'night' or null), a UI sound, the fanfare. */
+    call: (species) => game.audio.play(species),
+    music: (name) => game.audio.music(name),
+    ui: (name) => game.audio.ui(name),
+    fanfare: () => game.audio.fanfare(),
+    /** Whether the audio is unlocked, and how many animals may call now (those drawn in full). */
+    audio: () => ({ unlocked: game.audio.unlocked, audible: game.view.audibleAnimals().length }),
+    /**
+     * Fills the storage up to `fraction` of the quota with a filler slot, as if other zoos took the room, so the
+     * near-full warning shows (PRD §18); `storage(0)` removes the filler.
+     */
+    storage(fraction = 0.85) {
+      const store = createSlotStore(localStorage);
+      for (const s of store.list()) if (s.name === '(filler)') store.remove(s.id);
+      if (fraction > 0) {
+        const u = store.usage();
+        const need = Math.max(0, fraction * u.quota - u.bytes);
+        store.save('x'.repeat(Math.floor(need / 2)), { name: '(filler)', savedAt: Date.now() - 40 * 86400000, day: 1 });
+      }
+      game.g.storageWarned = false;
+      game.render();
+      return store.usage();
+    },
     /**
      * GPU memory and draw calls, to check that rebuilding the world doesn't leak. three.js uploads a geometry the
      * first time it is drawn, so an object that comes into view later (a terrain chunk as the camera settles, an
@@ -752,7 +840,7 @@ export function attach({ game, renderer, scene, camera }) {
       return { ...r.info.memory, calls: r.info.render.calls, triangles: r.info.render.triangles };
     },
   });
-  console.info('Pawprint Park game helpers: __pawprint.{ newZoo(seed, name), time(when), build(size, biome), place(), land(), view(what), walk(x, z), stars(n), coins(n), save(), snapshot(), loaded(), loseContext(), memory({ all }), state(), game, animals(), addAnimal(species, o), stats(id, v), ill(id, illness, severity), care(id, v), store(food, medicine), chore(start), alerts(), travel(to), enter(id), panel(id, tab), enclosurePanel(id), breed(id, days), hours(n), tutorial(on), die(id, cause), join(a, b), split(id), parts(id), joinMode(a, b), xp(n, { level }), levelUp(level), reputation(n), economy(), steps(), skipTutorial(), market(), buy(i, enclosure), open(screen, arg), goals(awards), tip(id), hire(role, o), staff(), workload(), payday(missed), crowd(v), incident(id, kind), piece(id), award(id, grade), fund(id), area(name, enclosures, o), areas(), price(which, step, kind), fillZoo({ animals, staff }), drawn(), perf(), weather(id), escape(id), catch(id, { by, ring }), tranquillise(id), inspector({ now, grades }), holiday(id) }');
+  console.info('Pawprint Park game helpers: __pawprint.{ newZoo(seed, name), time(when), build(size, biome), place(), land(), view(what), walk(x, z), stars(n), coins(n), save(), snapshot(), loaded(), loseContext(), memory({ all }), state(), game, animals(), addAnimal(species, o), stats(id, v), ill(id, illness, severity), care(id, v), store(food, medicine), chore(start), alerts(), travel(to), enter(id), panel(id, tab), enclosurePanel(id), breed(id, days), hours(n), tutorial(on), die(id, cause), join(a, b), split(id), parts(id), joinMode(a, b), xp(n, { level }), levelUp(level), reputation(n), economy(), steps(), skipTutorial(), market(), buy(i, enclosure), open(screen, arg), goals(awards), tip(id), hire(role, o), staff(), workload(), payday(missed), crowd(v), incident(id, kind), piece(id), award(id, grade), fund(id), area(name, enclosures, o), areas(), price(which, step, kind), fillZoo({ animals, staff }), drawn(), perf(), weather(id), escape(id), catch(id, { by, ring }), tranquillise(id), inspector({ now, grades }), holiday(id), zoopedia(species, o), marks(species, o), photo(o), settings(patch), lang(lang), call(species), music(name), ui(name), fanfare(), audio(), storage(fraction) }');
 }
 
 console.info('Pawprint Park dev helpers: __pawprint.{ mockup(), worldMockup(query), uiMockup(query), world(seed), map(seed), slots(), saveNew(seed) }, __step(frames)');

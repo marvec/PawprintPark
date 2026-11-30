@@ -129,6 +129,10 @@ export const newProgress = () => ({
   year: newYear(),
   /** The welfare inspector's visits, newest last (the last few). */
   inspections: [],
+  /** Species photographed in photo mode (their gold mark, PRD §14), and the photos kept: { id, species, minute }. */
+  photographed: [],
+  photos: [],
+  nextPhoto: 1,
 });
 
 /** This year's measures: for the awards, and the escapes and visitor incidents the inspector counts (PRD §13.3). */

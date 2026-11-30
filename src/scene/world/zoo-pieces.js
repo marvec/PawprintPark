@@ -42,7 +42,7 @@ export function pieceFrame(map, p) {
  *   detail: number, wall?: (projects: string[]) => THREE.Texture | null }} opts `wall` paints the conservation wall's
  *   face (a canvas; tests pass nothing)
  */
-export function createZooPieces({ map, materials, detail, wall = () => null }) {
+export function createZooPieces({ map, materials, detail, wall = () => null, wallKey = () => '' }) {
   const group = new THREE.Group();
   group.name = 'pieces';
   const pieceMaterials = createPieceMaterials(materials);
@@ -75,7 +75,7 @@ export function createZooPieces({ map, materials, detail, wall = () => null }) {
   function keyOf(state, p) {
     const base = `${p.kind}:${p.x}:${p.z}:${p.rot}:${statues}`;
     if (p.kind === 'trophy-shelf') return `${base}:${shelfAwards(state).map((a) => `${a.award}${a.grade}`).join(',')}`;
-    if (p.kind === 'conservation-wall') return `${base}:${wallProjects(state).join(',')}`;
+    if (p.kind === 'conservation-wall') return `${base}:${wallProjects(state).join(',')}:${wallKey()}`;
     return base;
   }
 

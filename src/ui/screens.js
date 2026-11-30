@@ -199,12 +199,12 @@ export function slotsScreen(ctx, m) {
 }
 
 /** The pause menu (Esc). The clock stands still while it's open. */
-export function pauseScreen(ctx, { name, autosavedAgo }) {
+export function pauseScreen(ctx, { name, autosavedAgo, nearlyFull = false }) {
   const items = [
     ['resume', 'play', { go: 'hud', cls: 'primary', key: 'escape' }],
     ['save', 'save', { act: 'save' }],
     ['slots', 'storage', { go: 'slots' }],
-    ['settings', 'gear', { disabled: true, title: ctx.t('hud.comingSoon') }],
+    ['settings', 'gear', { act: 'settings' }],
     ['controls', 'keyboard', { go: 'controls' }],
     ['remembered', 'leaf', { act: 'remembered' }],
   ];
@@ -212,28 +212,73 @@ export function pauseScreen(ctx, { name, autosavedAgo }) {
     <span class="paused-tag">${icon('pause', { size: 16 })}${ctx.t('pause.paused')}</span>
     <h2>${esc(name)}</h2>
     ${autosavedAgo === null ? '' : `<p class="sub">${ctx.t('pause.autosaved', { when: ago(ctx, autosavedAgo) })}</p>`}
+    ${nearlyFull ? `<div class="callout warn" role="alert">${icon('storage', { size: 20 })}<span>${ctx.t('slots.nearlyFull')}</span></div>` : ''}
     <div class="pause-list">${items.map(([id, ic, o]) => btn(ctx.t(`pause.${id}`), { icon: ic, ...o, cls: `wide ${o.cls ?? ''}` })).join('')}</div>
   </section>`;
 }
 
-/** The controls: every action by keyboard, mouse and touch. */
-export function controlsScreen(ctx) {
-  const keys = [
-    ['WASD · ↑←↓→', 'controls.move'],
-    ['Q · R', 'controls.rotate'],
-    ['+ · − · V', 'controls.zoom'],
-    ['0 · 1 · 2 · 3', 'hud.speed'],
-    ['F', 'hud.skipNight'],
-    ['B', 'hud.shop'],
-    ['Esc · P', 'hud.menu'],
+/** The controls help (PRD §19): every action by keyboard, mouse and touch, in play, build mode, photo mode and dialogs. */
+export function controlsScreen(ctx, { back = 'pause' } = {}) {
+  const groups = [
+    [
+      'controls.play',
+      [
+        ['WASD · ↑←↓→', 'controls.move'],
+        ['E · Space', 'controls.actionKey'],
+        ['Q · R', 'controls.rotate'],
+        ['+ · − · V · M', 'controls.zoom'],
+        ['0 · 1 · 2 · 3', 'hud.speed'],
+        ['F', 'hud.skipNight'],
+        ['N', 'hud.alerts'],
+        ['T', 'controls.travel'],
+        ['B', 'hud.shop'],
+        ['I', 'hud.stats'],
+        ['K', 'hud.staff'],
+        ['G', 'goals.title'],
+        ['Z', 'hud.zoopedia'],
+        ['C', 'hud.photo'],
+        ['Esc · P', 'hud.menu'],
+      ],
+    ],
+    [
+      'controls.build',
+      [
+        ['Enter', 'controls.place'],
+        ['R', 'controls.buildRotate'],
+        ['M · X · I', 'controls.buildEdit'],
+        ['J · U', 'controls.buildJoin'],
+        ['Esc', 'controls.buildDone'],
+      ],
+    ],
+    [
+      'controls.photo',
+      [
+        ['WASD · ↑←↓→', 'controls.photoPan'],
+        ['Q · E', 'controls.photoTurn'],
+        ['R · F', 'controls.photoTilt'],
+        ['+ · −', 'controls.zoom'],
+        ['Space · Enter', 'photo.take'],
+        ['G · T', 'controls.photoTools'],
+        ['Esc · C', 'photo.exit'],
+      ],
+    ],
+    [
+      'controls.dialogs',
+      [
+        ['↑←↓→ · Tab', 'controls.focus'],
+        ['Enter · Space', 'controls.press'],
+        ['Esc', 'controls.close'],
+      ],
+    ],
   ];
-  const mouse = ['controls.clickWalk', 'controls.dragPan', 'controls.pinch', 'controls.pick'];
+  const table = ([title, keys]) => `<h4>${ctx.t(title)}</h4><table class="keys">${keys.map(([k, l]) => `<tr><td><kbd>${k}</kbd></td><td>${ctx.t(l)}</td></tr>`).join('')}</table>`;
+  const mouse = ['controls.clickWalk', 'controls.dragPan', 'controls.pinch', 'controls.pick', 'controls.photoMouse', 'controls.touch'];
   return sheet(ctx, {
     title: ctx.t('controls.title'),
-    cls: 'side small',
+    cls: 'side small controls-help',
     icon: icon('keyboard'),
-    back: 'pause',
-    body: `<p class="hint">${ctx.t('controls.hint')}</p><table class="keys">${keys.map(([k, l]) => `<tr><td><kbd>${k}</kbd></td><td>${ctx.t(l)}</td></tr>`).join('')}</table>
+    back,
+    body: `<p class="hint">${ctx.t('controls.hint')}</p>${groups.map(table).join('')}
       <h4>${icon('hand', { size: 16 })}${ctx.t('controls.pointer')}</h4><ul class="plain">${mouse.map((k) => `<li>${ctx.t(k)}</li>`).join('')}</ul>`,
   });
 }
@@ -244,6 +289,7 @@ export function cameraButtons(ctx, { overview }) {
     ${btn(ctx.t('camera.left'), { icon: 'rotate', iconOnly: true, cls: 'round cam-left', act: 'turn', arg: -1 })}
     ${btn(ctx.t(overview ? 'camera.keeper' : 'camera.overview'), { icon: overview ? 'walk' : 'map', iconOnly: true, cls: 'round', act: 'overview', pressed: overview })}
     ${btn(ctx.t('camera.right'), { icon: 'rotate', iconOnly: true, cls: 'round cam-right', act: 'turn', arg: 1 })}
+    ${overview ? '' : btn(ctx.t('camera.photo'), { icon: 'camera', iconOnly: true, cls: 'round', act: 'photo', key: 'c' })}
   </div>`;
 }
 
