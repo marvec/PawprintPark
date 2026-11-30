@@ -834,6 +834,8 @@ The milestone 9 decisions below were approved on 2026-11-29.
 
 ### Milestone 10: drawing a big zoo
 
+The milestone 10 decisions below were approved on 2026-11-30.
+
 - **What is drawn** (M10, PRD §17.1): `chooseDrawn` (core/drawing.js) each frame, from the animals' positions, the
   camera (its eye, its focus, its distance and the six frustum planes) and the tier. Full, animated models up to the
   tier's budget (40, 80, 150) within 95 m of the camera's eye; stand-ins for the rest on screen within 420 m; nothing
