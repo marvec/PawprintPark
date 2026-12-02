@@ -38,6 +38,31 @@ export function placeMatrix(t = {}, out = new THREE.Matrix4()) {
  * Collects flat-shaded, vertex-coloured parts and merges them into one geometry. Parts can be placed inside a
  * frame (a parent matrix), so a whole prop can be built at the origin and then dropped into the world.
  */
+/**
+ * A light geometry that borrows a shared geometry's attributes (and index) and adds its own instance attributes.
+ * `disposeWrapper` frees only its own: three deletes the GPU buffer of every attribute a disposed geometry holds, so
+ * the borrowed ones are taken off first (the shared geometry and everything drawing it keep theirs).
+ * @param {THREE.BufferGeometry} shared
+ * @param {Record<string, THREE.BufferAttribute>} own
+ */
+export function wrapGeometry(shared, own) {
+  const g = new THREE.BufferGeometry();
+  for (const [name, attr] of Object.entries(shared.attributes)) g.setAttribute(name, attr);
+  if (shared.index) g.setIndex(shared.index);
+  g.boundingSphere = shared.boundingSphere;
+  for (const [name, attr] of Object.entries(own)) g.setAttribute(name, attr);
+  g.userData.own = Object.keys(own);
+  return g;
+}
+
+/** Frees a `wrapGeometry` wrapper's own attributes, leaving the borrowed ones alone. */
+export function disposeWrapper(g) {
+  const own = new Set(g.userData.own ?? []);
+  for (const name of Object.keys(g.attributes)) if (!own.has(name)) g.deleteAttribute(name);
+  g.setIndex(null);
+  g.dispose();
+}
+
 export function createKit() {
   /** @type {THREE.BufferGeometry[]} */
   const parts = [];

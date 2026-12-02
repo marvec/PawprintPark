@@ -257,6 +257,17 @@ describe('the world scene', () => {
     const again = buildWorldScene({ map: zoo.map, plots: zoo.world.plots, placements: zoo.placements, network: zoo.network, name: 'Test Zoo', materials, detail: 0.6 });
     expect(vertices(again.group)).toBe(vertices(world.group));
   });
+
+  test('disposing the lamps frees the instanced meshes too (their instance matrices are buffers of their own)', () => {
+    const again = buildWorldScene({ map: zoo.map, plots: zoo.world.plots, placements: zoo.placements, network: zoo.network, name: 'Test Zoo', materials, detail: 0.6 });
+    const instanced = [];
+    again.lamps.group.traverse((o) => o.isInstancedMesh && instanced.push(o));
+    expect(instanced.length).toBe(2);
+    const freed = new Set();
+    for (const o of instanced) o.addEventListener('dispose', () => freed.add(o));
+    again.lamps.dispose();
+    expect(freed.size).toBe(2);
+  });
 });
 
 describe('atmosphere', () => {

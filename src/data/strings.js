@@ -1332,6 +1332,7 @@ const EN = {
   'diet.filter': 'Plankton',
   'photo.allGold': 'Every species here has its gold mark',
   'photo.keys': 'WASD move · Q/E turn · R/F tilt · Space shoot',
+  'photo.lost': 'The picture isn\'t ready yet. Try again in a moment',
   'photo.savedZoo': 'Photo taken. With an animal in the middle, it goes into the Zoopedia',
   'photo.rotateLeft': 'Turn left',
   'photo.tools': 'Camera',

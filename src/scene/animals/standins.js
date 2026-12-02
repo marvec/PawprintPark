@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { statueGeometry, statuesReady } from '../world/statues.js';
 import { createAnimalMaterial } from './material.js';
+import { disposeWrapper, wrapGeometry } from '../world/kit.js';
 import { seedOffset } from './index.js';
 
 export { statuesReady };
@@ -39,20 +40,14 @@ export function createStandins({ triangles, shadows = false }) {
     const capacity = Math.max(8, 2 ** Math.ceil(Math.log2(Math.max(need, 1))));
     if (l) {
       group.remove(l.mesh);
+      disposeWrapper(l.mesh.geometry);
       l.mesh.dispose();
     }
-    const mesh = new THREE.InstancedMesh(statueGeometry(species, triangles), material, capacity);
-    mesh.name = `standin:${species}`;
     const fade = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
     const seed = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
     // The geometry is shared (statues cache it), so the per-instance attributes go on a light wrapper.
-    const g = new THREE.BufferGeometry();
-    for (const [name, attr] of Object.entries(mesh.geometry.attributes)) g.setAttribute(name, attr);
-    g.setIndex(mesh.geometry.index);
-    g.boundingSphere = mesh.geometry.boundingSphere;
-    g.setAttribute('aFade', fade);
-    g.setAttribute('aSeed', seed);
-    mesh.geometry = g;
+    const mesh = new THREE.InstancedMesh(wrapGeometry(statueGeometry(species, triangles), { aFade: fade, aSeed: seed }), material, capacity);
+    mesh.name = `standin:${species}`;
     mesh.count = 0;
     mesh.castShadow = shadows;
     mesh.receiveShadow = true;
@@ -109,7 +104,7 @@ export function createStandins({ triangles, shadows = false }) {
     },
     dispose() {
       for (const l of layers.values()) {
-        l.mesh.geometry.dispose();
+        disposeWrapper(l.mesh.geometry);
         l.mesh.dispose();
       }
       layers.clear();

@@ -1325,6 +1325,7 @@ export const CS = {
   'diet.filter': 'Plankton',
   'photo.allGold': 'Všechny druhy tady mají zlatou známku',
   'photo.keys': 'WASD pohyb · Q/E otočit · R/F naklonit · mezerník fotit',
+  'photo.lost': 'Obraz ještě není připravený. Zkus to za chvilku znovu',
   'photo.savedZoo': 'Vyfoceno. Se zvířetem uprostřed záběru se fotka uloží do Zoopedie',
   'photo.rotateLeft': 'Otočit doleva',
   'photo.tools': 'Kamera',

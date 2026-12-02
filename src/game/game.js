@@ -42,6 +42,7 @@ import {
 } from '../ui/screens.js';
 import { speciesName } from '../ui/widgets.js';
 import { createPortraits } from './portraits.js';
+import { isLost } from '../engine/renderer.js';
 import { num, placeName } from '../ui/widgets.js';
 import { BUILD_DIST, createCameraRig, NEAR_DIST, OVERVIEW_VIEW, PHOTO as PHOTO_CAM } from './camera.js';
 import { createSaves, download, pickFile } from './saves.js';
@@ -303,7 +304,7 @@ export function createGame(env) {
 
   /** A small picture of the view for the slot picker. */
   function thumbnail() {
-    if (!renderer) return null;
+    if (!renderer || isLost(renderer)) return null;
     try {
       renderer.render(scene, camera);
       const src = renderer.domElement;
@@ -1293,7 +1294,7 @@ export function createGame(env) {
 
   /** The view as it is now, scaled to fit `w`×`h` (cropped to fill), as a JPEG data URL; null without a renderer. */
   function capture(w, h, quality = 0.86) {
-    if (!renderer) return null;
+    if (!renderer || isLost(renderer)) return null;
     try {
       renderer.render(scene, camera);
       const src = renderer.domElement;
@@ -1317,6 +1318,8 @@ export function createGame(env) {
     // A moment between shots (each one encodes two pictures and saves the zoo).
     if (performance.now() < (g.photo.nextShot ?? 0)) return;
     g.photo.nextShot = performance.now() + 600;
+    // With the WebGL context lost the picture would be black: no photo and no gold mark.
+    if (!renderer || isLost(renderer)) return flash(strings.t('photo.lost'), 'info');
     const st = session.state;
     const dir = camera.getWorldDirection(new THREE.Vector3());
     const subject = photoSubject(view.visibleAnimals(), { eye: camera.position, dir, fov: THREE.MathUtils.degToRad(camera.fov), aspect: camera.aspect });
