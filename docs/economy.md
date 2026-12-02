@@ -66,6 +66,12 @@ fairEntranceFee = 4 + 0.15 × √Appeal        (≈ 5 Z at the start, ≈ 7 Z mi
 
 Fees are whole coins (the fair fee rounded, each step's fee rounded again, at least 1 Z).
 
+**Neglect lowers the fair fee** (PRD §11.2, milestone 12; `feeNeglect`): filthy enclosures (the average cleanliness of
+those with animals under 35) up to −15% at 0; litter −0.2% a piece per 100 visitors, up to −10%; sick animals 0.3 × their
+share, up to −15%; unhappy animals (average under 60) up to −10% at 0; nowhere to buy food, or drinks, −5% each once
+the zoo has 100 visitors a day. The Prices dialog lists the reasons. **Traits** change appeal (§2.1): playful and
+curious +10%, social +5%, shy −10%, lazy −5% of the animal's own appeal.
+
 The 5-step slider (PRD §11.2):
 
 | Step | Price | Visitors | Visitor happiness |
@@ -139,7 +145,14 @@ landmarks (+1 each, at most +5) and decorations (+0.2 each, at most +3). It is 2
 - **Litter:** 0.08 pieces per visitor; bins catch 85% where they serve the crowd (150 visitors a bin); a tenth blows
   away each night; janitors pick up 10 pieces a work point. Litter costs happiness (0.3 a piece per 100 visitors, at
   most 30) and lowers the zoo's cleanliness.
+- **Bins** (milestone 12) hold 30 pieces each; full bins catch nothing more. Janitors empty them once half full (0.5
+  work points a bin); without janitors the keeper's litter chore at a bin empties its share.
 - **Toilets** lose 12 points of cleanliness per 100 visits per toilet; a janitor (or the keeper) cleans them.
+- **Vandalism** (milestone 12): each open hour each enclosure has 0.2% × visitors in the zoo / 100 of a chance, at most
+  2%, 85% less where a guard covers it; it takes 8 off the fence or 20 off the equipment's condition.
+- **Equipment** (milestone 12) wears 0.8 + 0.15 × the animals' size a day where there is equipment beyond the feeder and
+  water point; below 50 it gives less enrichment, at 0 none. Janitors mend it below 50 (2 work points), after the
+  fences; the keeper's `fix` chore mends it below 70.
 - **Incidents** (PRD §10.3): each open hour, each enclosure with animals has 0.4% × visitors in the zoo / 100 of a
   chance, at most 4%, and 85% less where a guard covers it. A zoo of 300 visitors a day (about 90 in the zoo at a
   time) and 10 enclosures has one about every three days without guards. Each one costs the inspector's safety grade
@@ -224,7 +237,8 @@ levels 3, 7, 12 and 20. Stored food spoils slowly: 1.5% of each stock a day (a s
 | Vet | 800–2000 | 25–55 animals (about 40) |
 
 Speed (0.8–1.25) multiplies the capacity and moves the wage ±10%. The hiring list has 3 candidates per role and
-refreshes weekly; quality 1 is the commonest (25%, 30%, 25%, 14%, 6% for 1–5). Roles unlock at levels 3 (caretaker),
+refreshes weekly; quality 1 is the commonest (25%, 30%, 25%, 14%, 6% for 1–5). Better staff come with levels (PRD
+§12.1, milestone 12): the best quality is 3 at first, 4 from level 10 and 5 from level 18. Roles unlock at levels 3 (caretaker),
 4 (janitor), 6 (guard) and 9 (vet). Wages are paid on the 1st of each month, in hiring order while the coins last;
 an unpaid person works at 60% and quits at the next missed payday. Night shifts (18:00–6:00) need staff quarters,
 6 beds each.
@@ -438,7 +452,8 @@ XP still counts).
   an upgrade, a conservation project, a month's profit), never two of a kind. Owning, breeding and opening are picked
   most often. Each pays 3–5 stars and 100 + 20 × level XP. A goal still open after 21 in-game days (3 months, about 42
   minutes) makes way for a fresh one; in the simulation goals otherwise stalled on things the player couldn't reach.
-- **Achievements** (PRD §12.3): 20 permanent feats, from saving the neglected sheep to owning all 30 species, 500
+- **Achievements** (PRD §12.3): 24 permanent feats (four added in milestone 12: the first landmark, five landmarks,
+  a Zoopedia page at gold and ten at gold), from saving the neglected sheep to owning all 30 species, 500
   visitors in a day, a level 3 habitat, 10 conservation projects or no preventable deaths for 5 years.
 - **Awards** (PRD §12.4): at the end of each year, four awards judge the year's averages: Best Animal Welfare
   (happiness 70/80/90), Most Visitors (50/150/400 a day), Conservation Star (1/3/6 projects) and Cleanest Zoo
@@ -529,30 +544,38 @@ undone, then whoever the workload hints ask for, the best value candidate), buil
 attractions along the paths for yesterday's visitors once it has three enclosures, buys landmarks (cheapest first,
 with three months of costs put by) and spends the rest on habitat upgrades and conservation.
 
-**v1, the real core** (`bun run sim --v1`, seed 6, profile good; milestone 9, with weather, escapes and the
-inspector):
+**v1, the real core** (`bun run sim --v1`, seed 6, profile good; milestone 12, with weather, escapes, the
+inspector, equipment wear, bins, vandalism and the fair fee's neglect):
 
 | Time | Level | Enclosures | Species | Animals | Staff | Facilities | Coins | Stars | Rep | Target |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 10 min | 5 | 3 | 4 | 5 | 0 | 1 | 594 | 13 | 35 | L2, sheep healthy, goat bought ✓ |
-| 30 min | 6 | 4 | 5 | 7 | 0 | 1 | 510 | 24 | 51 | L4 ✓, 3–4 enclosures ✓, 6–8 animals ✓, first hire ~ (45 min), first stand ~ (1 h) |
-| 1 h | 8 | 4 | 5 | 8 | 1 | 1 | 1.4k | 40 | 66 | L7 ✓ (35 min), first baby ~ (1.3 h), first tier 3 ✗ (4.9 h) |
-| 5 h | 12 | 6 | 6 | 20 | 2 | 11 | 24k | 53 | 82 | L15 ✗ (7.9 h), ~8 enclosures ✗ (6), 5–6 staff ✗ (2) |
-| 10 h | 16 | 7 | 7 | 18 | 4 | 15 | 18k | 62 | 94 | L20 ✗ (15.9 h), lions ✓ (tier 4), 3–4 biomes ✓ |
-| 30 h | 27 | 17 | 17 | 52 | 8 | 25 | 157k | 199 | 88 | L32 ~ (41.5 h), tier 5; elephants and polar bears later |
-| 80 h | 48 | 30 | 30 | 93 | 16 | 33 | 43k | 122 | 93 | L50 ~ (82.8 h), every v1 species ✓ |
-| 100 h | 50 | 30 | 30 | 93 | 16 | 33 | 45k | 125 | 100 | L50 ✓, every species owned ✓ |
+| 10 min | 4 | 3 | 2 | 4 | 0 | 2 | 678 | 11 | 35 | L2 ✓, sheep healthy ✓, goat bought ✓ |
+| 30 min | 6 | 4 | 3 | 6 | 1 | 2 | 617 | 28 | 51 | L4 ✓, 3–4 enclosures ✓, 6–8 animals ✓, first hire ✓ (21 min) |
+| 1 h | 7 | 5 | 4 | 9 | 1 | 2 | 1.1k | 39 | 66 | L7 ✓ (42 min), first baby ~ (1.3 h), first tier 3 ✗ (4.9 h) |
+| 5 h | 12 | 7 | 6 | 19 | 2 | 11 | 29k | 82 | 93 | L15 ✗ (8.3 h), ~8 enclosures ~ (7), 5–6 staff ✗ (2) |
+| 10 h | 15 | 8 | 7 | 23 | 4 | 15 | 29k | 98 | 89 | L20 ✗ (16.3 h), lions ✓ (tier 4), 3–4 biomes ✓ |
+| 30 h | 27 | 20 | 19 | 68 | 11 | 25 | 189k | 123 | 91 | L32 ~ (41.4 h), tier 5; elephants and polar bears later |
+| 80 h | 50 | 30 | 30 | 93 | 16 | 33 | 56k | 123 | 92 | L50 ✓ (73.7 h), every v1 species ✓ |
+| 100 h | 50 | 30 | 30 | 106 | 16 | 33 | 62k | 127 | 94 | L50 ✓, every species owned ✓ |
 
-- Income per month: 1.9k at 1 h, 6.6k at 5 h, 14k at 10 h, 32k at 30 h, 62k at 80 h. Visitors a day: 61, 85, 158,
-  297, 470; visitor happiness 100 once the stands are in.
-- No preventable deaths in 100 hours. 2,015 spare stars were exchanged by 100 hours (milestone 8b: 2,581).
-- The first landmark (the clock tower) at 25.1 hours, 7 by 80 hours; 165 conservation projects by 100 hours.
-- **Events:** over the 100 hours (36 in-game years) 1,557 days were sunny, 842 rainy, 309 a heat wave and 292 snowy.
-  The inspector came 36 times: grade A for the first years while the zoo was small and spotless, then B (scores
-  70–84) once it was big, mostly for cleanliness; never a fine. **No animal escaped:** the keeper repairs fences
-  below 40% and the janitors below 50%, so none broke for long enough.
-- `--profile=careless` reaches level 25 by 30 hours (25 enclosures) and `--profile=greedy` level 28 (18); neither had
-  an escape, and the careless zoo's first inspection was a C (64).
+**What milestone 12 changed** against milestone 9's run: the first hire comes at 21 minutes (45), as the staff's work
+now includes the equipment and the bins; level 50 at 73.7 hours (82.8); level 15 at 8.3 hours (7.9) and level 20 at
+16.3 (15.9). Equipment wear, bins and vandalism are kept up by the keeper and the janitors; the fair fee's neglect
+never bites a zoo kept this well. March and November have a little less rain (1,619 sunny days, 780 rainy). The
+careless, greedy and cautious profiles and seed 7 (run before the changes) and the changes' own runs had no deaths,
+stalls or bankruptcies. No number was tuned for pacing.
+
+- Income per month: 2.1k at 1 h, 8.2k at 5 h, 15k at 10 h, 34k at 30 h, 64k at 80 h. Visitors a day: 57, 86, 159,
+  337, 477; visitor happiness 100 once the stands are in.
+- No preventable deaths in 100 hours. 2,711 spare stars were exchanged by 100 hours.
+- The first landmark (the clock tower) at 26.3 hours, 7 by 80 hours; 189 conservation projects by 100 hours.
+- **Events:** over the 100 hours (36 in-game years) 1,619 days were sunny, 780 rainy, 309 a heat wave and 292 snowy.
+  The inspector came 36 times: grade A while the zoo was small and spotless, then mostly B (scores 73–84) once it was
+  big; never a fine. **No animal escaped:** the keeper repairs fences below 40% and the janitors below 50%, so none
+  broke for long enough.
+- Milestone 12's other runs (before the new features, 30 hours each): `--profile=careless` level 25 (25 enclosures),
+  `--profile=greedy` level 27, `--profile=cautious` level 28, seed 7 level 50 by 80 hours, `--sinks=0` level 15 at 10
+  hours; none had a death, a stall or ran out of money.
 
 **What milestone 8b changed** against milestone 8's run: attraction tickets are a new income (about a fifth of it late
 on), so level 50 comes at 74 hours (82), level 32 at 42 (46) and level 20 at 15.6 (16.3); the early game is
@@ -569,14 +592,17 @@ and reputation. Nothing was tuned.
 are repaired before they break; the escape numbers (6% an hour) are untested by the simulation. Whether real players
 leave fences broken long enough is for testers.
 
-**The gaps left** (logged in `docs/v1-checklist.md` → Problems):
+**The gaps left at v1** (milestone 12; logged in `docs/v1-checklist.md` → Problems, tuned after v1 with testers):
 
-1. **The early levels come late:** L15 at 8.7 hours (target 5), L20 at 15.6 (target 10), L7 at 1.5 hours (target
-   1). Staff take over the chores that gave the keeper most of the early XP, and goals are few at first.
-2. **The first tier 3 species at 3.5 hours** (target 1 hour): coins are still short in the first hours, before the
-   stands pay.
+1. **The early levels come late:** L15 at 8.3 hours (target 5), L20 at 16.3 (target 10). L7 (42 minutes) is on time.
+   Staff take over the chores that gave the keeper most of the early XP, and goals are few at first.
+2. **The first tier 3 species at 4.9 hours** (target 1 hour): coins are still short in the first hours, before the
+   stands pay, and the weather keeps visitors away on about half the days.
 3. **Few staff early** (2 at 5 hours, target 5–6): one caretaker covers a small zoo's work, so the hints don't ask
-   for more; by 30 hours there are 10.
+   for more; by 30 hours there are 11.
+4. **Escapes never happen to the scripted players**, even the careless one: fences are repaired before they break, so
+   the escape numbers are untested by the simulation.
+5. **Late money piles up** (189k coins at 30 hours) until landmarks and conservation projects take it.
 
 The old simplified model's results (full catalogue, a perfect player), for comparison:
 

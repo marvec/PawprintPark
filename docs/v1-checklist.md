@@ -15,6 +15,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | 7 | People and buildings | approved | Approved 2026-11-28. Page `/mockups/people/`; views, URL params, screenshots and the crowd's cost per tier in [mockups/people/](mockups/people/README.md). Choices to review are under "Decisions to review" (M7). Review 2026-11-21: landmarks don't need many triangles; that and the M7 Problems go to milestone 7b. |
 | 7b | People and buildings follow-up: lean landmarks, footprints, lamps | approved | Approved 2026-11-28, with the review fixes in c709908 (the elephant fountain's arc and plinth, the stone elephant's trunk, the lion's legs, the reindeer, the raised flower beds, the playground). Same page, `/mockups/people/`; triangle budgets, the cost before and after, and the retaken screenshots in [mockups/people/](mockups/people/README.md). Choices to review are under "Decisions to review" (M7b). |
 | 11 | Audio: animal calls, day and night music, UI sounds, the fanfare | to review | Page `/mockups/audio/`; what to listen to in [mockups/audio/](mockups/audio/README.md). Already in the game (milestone 11 builds the audio itself; the page is for listening). Choices to review are under "Decisions to review" (M11). |
+| 12 | Post-processing on High: a light bloom and a soft vignette | awaiting review | Page `/mockups/world/?post=1&quality=high` (P toggles; try `time=night`); `docs/mockups/world/post-*.jpg`. Approved: it goes into the game on High. Dropped: "post-processing" leaves PRD §17. |
 
 ---
 
@@ -236,7 +237,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | Warm pastel palette, low warm sun, gentle haze | 2 | `docs/mockups/world/*.jpg` (day, dawn, dusk, night, rain, snow, heat); `worldScene.test.js › atmosphere › …` |
 | [x] | Toy-like animals, guests, staff and props; faceted scenery | 2, 7 | M2: keeper, cart, props and scenery in `docs/mockups/world/` (`keeper-*.jpg`, `equipment-*.jpg`). M7: visitors, staff, facilities and landmarks in `docs/mockups/people/` (`visitors-*.jpg`, `staff-*.jpg`, `food-*.jpg`, `landmarks-*.jpg`); `peopleMockup.test.js` |
 | [x] | Coat patterns drawn per pixel by the animal shader, crisp at any mesh density | 2 | `animals.test.js › buildAnimal › the material reads the seed from the skeleton and paints per pixel`, `› coat paint: zebra stripes, giraffe patches, lion cub spots; markings on both sides of their edges`; the body-plan mockup `/mockups/body-plans/` |
-| [x] | Quality tiers: pixel ratio, shadows, best animal mesh, visitor count; foliage sway and post-processing on High only | 10 | `src/data/quality.js` (`maxDpr`, `shadows`/`shadowMapSize`, `bestMesh`, `visitorCap`, `sway`); `drawing.test.js › detail by distance… › high close up…; the tier caps the best`; `gameView.test.js › drawing a big zoo… › full models up to the tier’s budget…` (Medium never high, Low only low); the swaying crowns (`kit.js` `SWAY_UNIFORMS`, High only). Post-processing: see Problems |
+| [ ] | Quality tiers: pixel ratio, shadows, best animal mesh, visitor count; foliage sway and post-processing on High only | 10 | `src/data/quality.js` (`maxDpr`, `shadows`/`shadowMapSize`, `bestMesh`, `visitorCap`, `sway`); `drawing.test.js › detail by distance… › high close up…; the tier caps the best`; `gameView.test.js › drawing a big zoo… › full models up to the tier’s budget…` (Medium never high, Low only low); the swaying crowns (`kit.js` `SWAY_UNIFORMS`, High only). Post-processing: proposed on the world mockup in M12, awaiting review (Problems) |
 | [x] | Full-detail animals up to a budget per tier (~40/80/150); staff with a smaller budget | 10 | `drawing.test.js › the budget and the priority › full models up to the tier’s budget…`, `› staff follow the same rule with a smaller budget…`; `gameView.test.js › drawing a big zoo (milestone 10, PRD §17.1) › full models up to the tier’s budget…`, `› the view of staff… › staff on shift walk…`; The perf report of a late-game zoo (1,100 animals, 110 staff; `bun scripts/big-zoo.js --phone`, `docs/game/m10/README.md`, `perf.json`): High near 945k triangles, 135 draws, shadow pass 40% of triangles; mid 1.26M, 226, 44%; overview 2.15M, 459, 54%. Medium near 638k, 133, 36%; mid 963k, 224, 43%; overview 1.84M, 458, 54%. Low near 298k, 90; mid 437k, 141; overview 753k, 240 (no shadows). Animals: 80k triangles for 14 models close up on High, none in the overview; `__pawprint.fillZoo()`, `.drawn()`, `.perf()` |
 | [x] | Detail by distance with a margin; the tier caps the best resolution | 10 | `drawing.test.js › detail by distance and the margins (PRD §17.1) › high close up, then medium, then low…`, `› a resolution holds until its switch is crossed by the margin…`, `› an animal pacing across the edge of the full range doesn’t flicker…`, `› two animals at nearly the same distance… don’t swap`; `docs/game/m10/near-high.jpg` (high 3, medium 11) |
 | [x] | Shadows always from the low mesh; small shadow map | 10 | `gameView.test.js › drawing a big zoo… › … the shadow comes from the low mesh` (the shadow mesh on `SHADOW_LAYER`, the drawn mesh casts none); `quality.js` (1,024 on Medium and High); the shadow pass's share in the perf report (`docs/game/m10/README.md`) |
@@ -952,6 +953,87 @@ The milestone 10 decisions below were approved on 2026-11-30.
 - **Storage nearly full** (M11, PRD §18): from 80% of the quota the slot picker and the pause menu show the warning,
   and after a save a toast says it once a session. The Zoopedia's photos count toward it.
 
+### Milestone 12: the wrap-up
+
+**The fresh-context review** of the v1 diff since 65649fc (five reviewers, one dimension each, every finding traced
+or reproduced) and the checklist audit against the PRD. Each confirmed finding is fixed, with a test where the logic
+is testable (`tests/v1Gaps.test.js`, `tests/gpuDispose.test.js` and new tests in the existing files):
+
+- *Correctness:* joining the tutorial's pen crashed the game (the tutorial now follows the pen's head); buying a 50 Z
+  animal and transferring it at once turned coins into stars (only animals born in the zoo can be transferred); joining
+  then splitting copied a habitat level for free (each part keeps `ownUpgrade`); firing someone before payday skipped
+  their wage (`fire` pays the days worked); the week's market reshuffled on a level-up or the tutorial's end (the week
+  keeps the level and tutorial it was drawn for); moving the tutorial's sheep out made the tutorial unfinishable;
+  joined-in enclosures dropped out of work areas and zones (now replaced by the head); animals on the loose still
+  fought, were treated by staff vets and blocked an illness call; snow odds fell through to rain in mild months; a
+  failed thumbnail write left the old one uncounted.
+- *Pure core and determinism:* no violations; goals took their time from the frame instead of the hour (the session
+  and the simulation disagreed); the holiday toast's key used the calendar year (Christmas over New Year toasted
+  twice); an animal's history grew without limit (now the newest 20).
+- *Saves:* every system round-trips and play continues identically after a reload (checked over 730 in-game days);
+  loading or starting another zoo, or exporting the current one, didn't save it first; notices of one zoo carried into
+  the next; a last zoo that failed to load dropped the player into naming a new one; photos and the save could get
+  out of step when a save failed.
+- *Dispose and context loss:* a quality change made a second WebGLRenderer on the same context, so nothing was freed
+  after it (one renderer now); portraits, thumbnails and photos taken while the context was lost were blank (and a
+  blank photo gave the gold mark); disposing a crowd or stand-in layer freed the shared figure buffers; instanced
+  lamps and mood icons weren't disposed; the environment light was wrong after a restore.
+- *Input parity:* a mouse-only desktop player couldn't do most chores (the chore prompt is now a button, held for a
+  catch); P dropped naming dialogs and notices and on the first launch could leave a zoo that never saved; a held
+  catch wasn't let go on blur, after a long touch, or only for its own pointer; the action button did nothing over a
+  side panel; quick-travel's list had no button (the dock's Go to); Enter on a focused button in build mode ran the
+  mode's default; the focus was lost on every redraw; Tab left modal dialogs; text fields popped the soft keyboard on
+  touch; dragging a price slider stopped after one step; the Zoopedia search broke IME typing; a pinch didn't move
+  photo mode's zoom slider.
+- *Audit (PRD gaps built):* janitors' equipment repairs and bins and guards' vandalism (PRD §9); the visitors driver
+  reacts to the crowd (§6.2); traits change visitor appeal and where an animal hangs out (§6.8); neglect lowers the
+  fair fee (§11.2); landmarks and Zoopedia pages at gold count toward achievements (§11.9, §12.3); better staff
+  candidates with levels (§12.1); about 40 walking visitors on phones (§10.1); the zoo's name in its awards (§3);
+  checklist lines for the 30 v1 species and the per-pixel coat; proofs that no longer matched their test titles fixed;
+  the PRD's "not built yet" notes updated.
+
+**The first hour** played through the dev helpers and the keeper's real chores (`bun scripts/game-shots.js
+--set=m12`, `docs/game/m12/`): every tutorial step, days of play until the first expansion and the first hire, rain,
+an escape caught by hand, the inspector, and a mid-game zoo from `__pawprint.midGame()` loaded after a reload.
+
+**Decisions to review (M12):**
+- **Equipment condition** is one value per enclosure (`care.kit`), not per piece; it only wears where there is
+  equipment beyond the feeder and water point, and the keeper mends it with a separate `fix` chore (wrench icon)
+  rather than the fence's `repair`. Worn below 50 it gives less enrichment, broken none.
+- **Bins** are one total for the whole zoo (30 pieces a bin); janitors empty them once half full; without janitors the
+  keeper's litter chore at a bin empties its share.
+- **Vandalism** hits a fence (−8) or the equipment (−20) half and half, at 0.2% an open hour per 100 visitors (at most
+  2%); guard coverage stops 85% of it.
+- **The visitors driver:** a comfortable 12 visitors per enclosure with animals; shy animals mind crowds twice as much
+  (and lose 10 whenever anyone's in), curious and social half as much; calm at night and when closed.
+- **Traits and appeal:** playful and curious +10%, social +5%, shy −10%, lazy −5%. Shy animals keep to the back half of
+  the enclosure, curious and social ones to the front (shy wins).
+- **Neglect and the fair fee:** filthy enclosures (average cleanliness under 35) up to −15%, litter up to −10%, sick
+  animals up to −15%, unhappy ones (average under 60) up to −10%, no food or no drinks −5% each once the zoo has 100
+  visitors a day; the Prices dialog lists the reasons. The thresholds sit below where dirt makes animals ill, so a
+  zoo kept by its staff isn't cut (a higher one slowed the first hire in the simulation).
+- **A Zoopedia page "at gold"** for the achievements means bred and photographed (every mark), not photographed only.
+- **Staff upgrades by level:** the best candidate's quality is 3 at first, 4 from level 10 and 5 from level 18
+  (capped after the draw, so the names and the list don't change); the level-up card lists it.
+- **Phones:** a phone (a coarse pointer and a screen under 600 px on its short side) walks half the tier's visitors
+  (40 on the default Medium).
+- **Transfers:** only animals born in the zoo, founders included (the tutorial's sheep can't be transferred either).
+  Firing pays the days worked this month, as far as the coins go, with no back pay.
+- **An upgrade bought while joined** goes to every part on a split; old saves joined before M12 split to the joined
+  level once.
+- **The market:** if the tutorial ends mid-week, the goat pair stays listed until the week ends.
+- **Weather:** rain odds in March and November are now the table's, so every seed's weather in those months changed.
+- **Focus:** only a keyboard focus (or a text field) survives a redraw; a mouse-clicked button still loses it, so Space
+  keeps doing the chore. Side panels, the goals sheet and photo mode aren't modal, so Tab isn't trapped there. A save
+  that fails before loading another zoo doesn't stop the load (a full storage can't trap the player).
+- **Antialiasing** belongs to the WebGL context: switching to a tier with it keeps the first tier's until a reload.
+- **Shadows in a late-game zoo** (the M10 proposal): enclosures further than 150 m (plus half the camera's distance)
+  from the focus and, from 120 m out, the crowd cast no shadows (`DRAW.enclosureShadow`, `DRAW.crowdShadow`).
+- **Post-processing on High:** proposed on the world mockup (`/mockups/world/?post=1&quality=high`, P toggles): a light
+  bloom only the brightest things reach (lamps and lit windows at night) and a soft vignette
+  (`docs/mockups/world/post-*.jpg`). Approve it and it goes into the game on High; drop it and "post-processing" leaves
+  PRD §17.
+
 ## Problems
 
 - **Trees are never culled** (M2): each tree part is one instanced mesh over the whole map, so every tree is
@@ -1025,6 +1107,9 @@ The milestone 10 decisions below were approved on 2026-11-30.
   staff do the routine work; the coin side may close by itself once weather and events (M9) are in.
   *Reviewed 2026-11-28:* a slower game is fine for v1. Pacing is tuned after the release, with real testers;
   milestone 12 logs the gaps instead of retuning for them.
+  *Logged in milestone 12* (economy.md §7, `bun run sim --v1`): L15 at 8.3 hours, L20 at 16.3, the first tier 3
+  species at 4.9 hours, 2 staff at 5 hours; L7 (42 minutes), the first hire (21 minutes) and L50 (73.7 hours) are on
+  time. No stall and no bankruptcy for any profile or seed tried, so nothing was retuned.
 - **Proposals in the M7 decisions** (the trophy shelf shows the 12 newest; one plaque per project on the
   conservation wall; the carousel and the landmarks' prices and levels): *Planned 2026-11-21:* milestone 8's prompt
   builds them as proposed, unless the M7 review changes them.
@@ -1037,6 +1122,8 @@ The milestone 10 decisions below were approved on 2026-11-30.
   only cost the frame. Proposed change: try one subtle effect (a light bloom on the lamps and the light arch at night,
   or a soft vignette) on the world mockup page, approve or drop it there, and add it on High in milestone 12 if it's
   approved; otherwise drop "post-processing" from PRD §17.
+  *Milestone 12:* built on the world mockup (`post=1`, `src/engine/post.js`: a bloom only the brightest things reach
+  and a soft vignette), awaiting review; the checklist line stays open until it's approved or dropped.
 - **What's left heavy in a late-game zoo** (M10): with the animals drawn by the budget, they are a small part of a
   frame (none in the overview; 80k triangles for 14 models close up on High). What's left is outside PRD §17.1's
   animal rules: the enclosures (fences, ground and equipment of 103 enclosures: 1.4M triangles in the overview on
@@ -1044,3 +1131,6 @@ The milestone 10 decisions below were approved on 2026-11-30.
   any view; 45k on Low). Proposed change: in milestone 12, draw enclosures beyond the stand-ins' range without their
   fence posts' shadows (or a coarser fence), and let the crowd's shadows go past a distance; measure again with
   `bun scripts/big-zoo.js`.
+  *Done in milestone 12:* enclosures far from the focus and, zoomed out, the crowd cast no shadows
+  (`DRAW.enclosureShadow`, `DRAW.crowdShadow`; `gameView.test.js › … › far enclosures and, zoomed out, the crowd cast
+  no shadows…`). MEASURE_PLACEHOLDER
