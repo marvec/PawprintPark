@@ -874,3 +874,50 @@ describe('drawing a big zoo (milestone 10)', async () => {
     }
   });
 });
+
+describe('input for every player (milestone 12 review)', () => {
+  test('the chore prompt is a button that does the chore, with the E hint on desktop and the icon on touch', async () => {
+    const care = await import('../src/ui/care.js');
+    const { t } = strict();
+    const desk = care.chorePrompt({ t, long: false, layout: 'desktop', touch: false }, { ok: true, label: 'Fill the feeder', reason: '', icon: 'food' });
+    expect(desk).toMatch(/^<button type="button" class="key-prompt [^"]*" data-act="action"/);
+    expect(desk).toContain('<kbd');
+    expect(desk).toContain('Fill the feeder');
+    const touch = care.chorePrompt({ t, long: false, layout: 'phone', touch: true }, { ok: false, label: 'Pet <Daisy>', reason: 'Too far', icon: 'hand' });
+    expect(touch).toContain('class="key-prompt off"');
+    expect(touch).not.toContain('<kbd');
+    expect(touch).toContain('Pet &lt;Daisy&gt; · Too far');
+  });
+
+  test('the dock has a "Go to" button (T) for quick-travel, in both languages', () => {
+    for (const lang of ['en', 'cs']) {
+      const { t, missing } = strict(false, lang);
+      const html = renderHud({ t, long: false, layout: 'desktop', touch: false, data: { zoo: hudModel(createWorld({ seed: 7 })), alerts: [], goals: { active: [] } } }, { active: 'travel' });
+      expect(html).toMatch(/class="dock-btn" data-go="travel" aria-pressed="true" aria-label="[^"]+"/);
+      expect(html).toMatch(/data-go="travel"[^]*?<kbd[^>]*>T<\/kbd>/i);
+      expect([...missing]).toEqual([]);
+    }
+  });
+
+  test('a focused control is found again after a render by its id, action and argument, link or input key', async () => {
+    const { focusSelector } = await import('../src/ui/focus.js');
+    expect(focusSelector({ tagName: 'INPUT', id: 'fee-step', dataset: {} })).toBe('[id="fee-step"]');
+    expect(focusSelector({ tagName: 'BUTTON', dataset: { act: 'species', arg: 'lion' } })).toBe('button[data-act="species"][data-arg="lion"]');
+    expect(focusSelector({ tagName: 'BUTTON', dataset: { act: 'place' } })).toBe('button[data-act="place"]:not([data-arg])');
+    expect(focusSelector({ tagName: 'BUTTON', dataset: { go: 'shop' } })).toBe('button[data-go="shop"]');
+    expect(focusSelector({ tagName: 'INPUT', dataset: { input: 'zp-search' } })).toBe('[data-input="zp-search"]');
+    expect(focusSelector({ tagName: 'BUTTON', dataset: { act: 'go-alert', arg: 'a"b\\c' } })).toBe('button[data-act="go-alert"][data-arg="a\\"b\\\\c"]');
+    expect(focusSelector({ tagName: 'DIV', dataset: {} })).toBeNull();
+    expect(focusSelector(null)).toBeNull();
+  });
+
+  test('Tab wraps round inside a dialog and comes back into it from outside', async () => {
+    const { tabStep } = await import('../src/ui/focus.js');
+    expect(tabStep(3, 0, false)).toBe(1);
+    expect(tabStep(3, 2, false)).toBe(0);
+    expect(tabStep(3, 0, true)).toBe(2);
+    expect(tabStep(3, -1, false)).toBe(0);
+    expect(tabStep(3, -1, true)).toBe(2);
+    expect(tabStep(0, -1, false)).toBe(-1);
+  });
+});

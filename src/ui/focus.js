@@ -36,3 +36,38 @@ export function spatialStep(rects, from, dir) {
   });
   return best;
 }
+
+/** Controls the keyboard can reach in a screen (the arrows, Tab and the focus kept across a render). */
+export const FOCUSABLE = 'button:not([disabled]), input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+
+const quote = (v) => `"${String(v).replace(/["\\]/g, '\\$&')}"`;
+
+/**
+ * A selector that finds the same control again after the UI is drawn anew (render swaps the whole UI's HTML): its id,
+ * else its action and argument, its screen link, its input key or its price slider. Null when it has none of them.
+ * @param {{ id?: string, tagName: string, dataset?: Record<string, string | undefined> }} el
+ * @returns {string | null}
+ */
+export function focusSelector(el) {
+  if (!el?.tagName) return null;
+  if (el.id) return `[id=${quote(el.id)}]`;
+  const d = el.dataset ?? {};
+  const tag = el.tagName.toLowerCase();
+  if (d.act) return `${tag}[data-act=${quote(d.act)}]${d.arg !== undefined ? `[data-arg=${quote(d.arg)}]` : ':not([data-arg])'}`;
+  if (d.go) return `${tag}[data-go=${quote(d.go)}]`;
+  if (d.input) return `[data-input=${quote(d.input)}]`;
+  return null;
+}
+
+/**
+ * Tab inside a modal dialog: the index to focus next, wrapping round, so the focus never leaves for the HUD behind.
+ * @param {number} count the dialog's controls
+ * @param {number} from the index focused now, or -1 (outside the dialog)
+ * @param {boolean} back Shift+Tab
+ * @returns {number} the index to focus, or -1 (nothing to focus)
+ */
+export function tabStep(count, from, back) {
+  if (count <= 0) return -1;
+  if (from < 0 || from >= count) return back ? count - 1 : 0;
+  return (from + (back ? count - 1 : 1)) % count;
+}

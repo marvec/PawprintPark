@@ -16,11 +16,14 @@ export function choreRing(ctx, { progress, chore }) {
   </div>`;
 }
 
-/** The chore the action button would do, as a prompt: "E Fill the feeder" (or why it can't be done). */
+/**
+ * The chore the action button would do, as a prompt: "E Fill the feeder" (or why it can't be done). It is a button
+ * too, so a mouse can do the chore: a click does it, and a chore that must be held is held down on it.
+ */
 export function chorePrompt(ctx, m) {
   if (!m) return '';
   const text = m.ok ? m.label : `${m.label} · ${m.reason}`;
-  return `<div class="key-prompt ${m.ok ? '' : 'off'}" role="status">${ctx.touch ? icon(m.icon, { size: 16 }) : kbd('e')}<span>${esc(text)}</span></div>`;
+  return `<button type="button" class="key-prompt ${m.ok ? '' : 'off'}" data-act="action" aria-live="polite">${ctx.touch ? icon(m.icon, { size: 16 }) : kbd('e')}<span>${esc(text)}</span></button>`;
 }
 
 /** Warning icons floating over animals and enclosures (PRD §6.2): one shape per kind. */

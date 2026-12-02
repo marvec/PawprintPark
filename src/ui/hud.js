@@ -63,6 +63,7 @@ export function renderHud(ctx, { parts = 'full', active = '', disabled = [], ski
   const dock = `<nav class="hud-dock" aria-label="${ctx.t('hud.menu')}">
     ${[
       ['alerts', 'bell', alerts.length ? `<span class="count ${warn ? 'hot' : ''}">${alerts.length}</span>` : ''],
+      ['travel', 'pin', ''],
       ['shop', 'shop', ''],
       ['stats', 'stats', ''],
       ['zoopedia', 'book', ''],
