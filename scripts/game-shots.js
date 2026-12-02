@@ -388,7 +388,10 @@ const FH = `window.__fh = (() => {
     for (const id of pens) { s().travelTo({ enclosure: id }); arrive(); done.push(...sweep(id, ['poop', 'clean', 'feed', 'water', 'pet', 'brush', 'repair'], 4)); }
     s().setSpeed(1);
     const day0 = Math.floor(st().clock.minute / 1440);
-    while (Math.floor(st().clock.minute / 1440) === day0 || st().clock.minute % 1440 < 480) tick();
+    // The clock runs without drawing; what happened is shown once at the end (toasts and cards only).
+    const out = [];
+    while (Math.floor(st().clock.minute / 1440) === day0 || st().clock.minute % 1440 < 480) out.push(...s().step(1 / 30, {}).happened);
+    g.events(out);
     g.g.levelQueue.length = 0;
     return done.length;
   };
@@ -403,7 +406,7 @@ const M12 = [
   { name: 'tut-clean', run: `(() => { const done = __fh.sweep(${PEN}, ['poop', 'clean']); done.push(...__fh.doKinds(['clean'])); return { done, steps: __fh.steps() }; })()`, frames: 30 },
   { name: 'tut-feed', run: `(() => { const done = __fh.sweep(${PEN}, ['feed', 'water'], 5); return { done, steps: __fh.steps() }; })()`, frames: 30 },
   { name: 'tut-treat', run: `(() => { const s = __pawprint.game.session; s.rename(${S}, 'Dolly'); const done = []; for (let i = 0; i < 6 && __pawprint.state().animals.find((b) => b.id === ${S}).illness; i++) { const b = __pawprint.game.view.animals.find((x) => x.id === ${S}); s.walkTo(b.x / 2 + 0.8, b.z / 2); __fh.arrive(); done.push(...__fh.doKinds(['medicine'])); } __fh.tick(); __pawprint.panel(${S}, 'care'); return { done, steps: __fh.steps() }; })()`, frames: 8 },
-  { name: 'tut-goat', run: `(() => { __pawprint.game.show('hud'); const goats = []; for (let k = 0; k < 2; k++) { const i = __pawprint.market().listings.findIndex((l) => l.species === 'domestic-goat' && !l.sold); if (i >= 0) goats.push(__pawprint.buy(i, ${EMPTY})); } __fh.tick(); return { bought: goats.map((x) => x.name ?? x.reason), steps: __fh.steps() }; })()`, frames: 4 },
+  { name: 'tut-goat', run: `(() => { __pawprint.game.show('hud'); const goats = []; for (let k = 0; k < 2; k++) { const i = __pawprint.market().listings.findIndex((l) => l.species === 'domestic-goat' && !l.bought); if (i >= 0) goats.push(__pawprint.buy(i, ${EMPTY})); } __fh.tick(); return { bought: goats.map((x) => x.name ?? x.reason), steps: __fh.steps() }; })()`, frames: 4 },
   { name: 'tut-done', run: `(() => { const g = __pawprint.game; g.show('hud'); __pawprint.open('prices', 2); document.querySelector('[data-act="set-price"]').click(); __fh.tick(); g.show('hud'); const st = __pawprint.state(); return { tutorial: st.flags.tutorial, level: st.level, coins: st.coins, stars: st.stars }; })()`, frames: 6 },
   // Then the keeper plays day by day until the zoo can afford a Farmyard S (6 stars) and the caretaker is unlocked.
   { name: 'play', run: `(() => { const g = __pawprint.game; g.g.tipAfter = 1e12; g.show('hud'); return __fh.playUntil(() => __pawprint.state().stars >= 6 && __pawprint.state().level >= 3); })()`, frames: 20 },

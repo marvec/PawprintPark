@@ -32,7 +32,7 @@ export const CHORES = {
   clean: { seconds: 2.0, xp: 5, icon: 'sparkle' },
   treat: { seconds: 1.0, xp: 2, icon: 'gift' },
   pet: { seconds: 1.2, xp: 2, icon: 'hand' },
-  brush: { seconds: 1.6, xp: 2, icon: 'brush' },
+  brush: { seconds: 1.6, xp: 2, icon: 'broom' },
   toilet: { seconds: 2.0, xp: 3, icon: 'sparkle' },
   litter: { seconds: 1.2, xp: 1, icon: 'trash' },
 };

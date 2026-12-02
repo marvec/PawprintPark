@@ -928,3 +928,11 @@ describe('input for every player (milestone 12 review)', () => {
     expect(tabStep(0, -1, false)).toBe(-1);
   });
 });
+
+describe('icons the game asks for (milestone 12)', () => {
+  test('every chore’s icon exists (brushing used to throw on its toast)', async () => {
+    const { CHORES } = await import('../src/core/chores.js');
+    const { ICON_NAMES } = await import('../src/ui/icons.js');
+    for (const [kind, c] of Object.entries(CHORES)) expect([kind, ICON_NAMES.includes(c.icon)]).toEqual([kind, true]);
+  });
+});

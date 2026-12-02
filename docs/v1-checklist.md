@@ -994,7 +994,9 @@ is testable (`tests/v1Gaps.test.js`, `tests/gpuDispose.test.js` and new tests in
 
 **The first hour** played through the dev helpers and the keeper's real chores (`bun scripts/game-shots.js
 --set=m12`, `docs/game/m12/`): every tutorial step, days of play until the first expansion and the first hire, rain,
-an escape caught by hand, the inspector, and a mid-game zoo from `__pawprint.midGame()` loaded after a reload.
+an escape caught by hand, the inspector, and a mid-game zoo from `__pawprint.midGame()` loaded after a reload. It
+found one bug: brushing an animal threw on its toast (the chore asked for an icon that didn't exist); fixed, and
+`gameUi.test.js › icons the game asks for (milestone 12) › every chore’s icon exists…` checks every chore.
 
 **Decisions to review (M12):**
 - **Equipment condition** is one value per enclosure (`care.kit`), not per piece; it only wears where there is
