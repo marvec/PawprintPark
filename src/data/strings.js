@@ -152,6 +152,7 @@ const EN = {
   'hud.stats': 'Statistics',
   'hud.zoopedia': 'Zoopedia',
   'hud.menu': 'Menu',
+  'hud.travel': 'Go to',
   'hud.skipNight': 'Skip to morning',
   'hud.comingSoon': 'Coming soon',
   'camera.title': 'Camera',

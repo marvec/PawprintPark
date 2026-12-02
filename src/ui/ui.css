@@ -3415,6 +3415,19 @@ ul.plain li {
 .key-prompt.off {
   opacity: 0.72;
 }
+/* The prompt is a button: a click does the chore, holding it down holds one that must be held. */
+button.key-prompt {
+  border: 0;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+button.key-prompt:hover {
+  filter: brightness(1.15);
+}
 #stage[data-touch='1'] .key-prompt {
   bottom: 190px;
 }

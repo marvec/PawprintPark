@@ -60,7 +60,7 @@ import { createSettingsStore, qualityOf, volumesOf } from '../core/settings.js';
 import { deletePhoto, filterEntries, goldNeeded, photoSubject, PHOTOS, photosOf, speciesFacts, takePhoto, zoopediaOf, zoopediaTotals } from '../core/zoopedia.js';
 import { photoLayer, settingsSheet, speciesPage, zoopediaSheet } from '../ui/zoopedia.js';
 import { downloadDataUrl, sharePicture } from '../engine/platform.js';
-import { spatialStep } from '../ui/focus.js';
+import { FOCUSABLE, focusSelector, spatialStep, tabStep } from '../ui/focus.js';
 import pkg from '../../package.json';
 import { callIn } from '../data/calls.js';
 import { holidayOfDate, holidaySeasonKey } from '../core/holidays.js';
@@ -191,7 +191,9 @@ export function createGame(env) {
     /** The day whose weather was announced (PRD §13.4), and an action button held for a chore that needs it. */
     weatherDay: -1,
     heldAction: false,
-    skipClick: false,
+    /** The pointer holding it, and until when the click that follows letting go is ignored. */
+    heldPointer: null,
+    skipClickUntil: 0,
     /** The tip shown. */
     tip: null,
     /** The Zoopedia (PRD §14): its tab, biome chip and search, the species page open and the photo shown large. */
@@ -231,6 +233,19 @@ export function createGame(env) {
     g.selected = null;
     g.levelQueue = [];
     g.inspectionQueue = [];
+    // Another zoo's newborns, deaths and dialogs don't follow it into this one.
+    g.nameQueue = [];
+    g.deathQueue = [];
+    g.death = null;
+    g.naming = null;
+    g.levelUp = null;
+    g.inspection = null;
+    g.ribbon = null;
+    g.part = null;
+    g.moving = null;
+    g.listing = null;
+    g.badge = null;
+    g.hearts = [];
     g.tip = null;
     g.weatherDay = Math.floor(state.clock.minute / 1440);
     // Real-world holidays follow the device's date (PRD §13.5); `holiday=` in the URL tries one out.
@@ -262,12 +277,28 @@ export function createGame(env) {
       open(state, id);
       // What was loaded, before any frame runs: a reload must give back exactly what was saved.
       g.loaded = serialize(session.state);
+      prunePhotos(id);
       flash(strings.t('toast.loaded', { name: state.name }), 'home');
       return true;
     } catch {
       g.slotError = 'slots.importSave';
       return false;
     }
+  }
+
+  /**
+   * Deletes the slot's photo pictures the zoo no longer lists (PRD §14): a save that failed after a photo was taken or
+   * deleted leaves them behind.
+   */
+  function prunePhotos(id) {
+    const keep = new Set((session.state.progress.photos ?? []).map((p) => String(p.id)));
+    const meta = saves.store.list().find((s) => s.id === id);
+    for (const photo of Object.keys(meta?.photos ?? {})) if (!keep.has(photo)) saves.store.removePhoto(id, Number(photo));
+  }
+
+  /** Saves the zoo being played before another one opens (not a preview being named). */
+  function saveCurrent() {
+    if (session && !g.previewing) save();
   }
 
   /** A small picture of the view for the slot picker. */
@@ -311,6 +342,8 @@ export function createGame(env) {
 
   function show(screen) {
     if (screen === 'hud' && g.screen === 'name' && g.firstZoo) return;
+    // A zoo being named isn't a zoo yet: it never plays nor pauses (it would never be saved).
+    if ((screen === 'hud' || screen === 'pause') && g.previewing) return;
     if (g.screen === 'areas' && screen !== 'areas') leaveAreas();
     if (screen !== g.screen) audio.ui(screen === 'hud' ? 'close' : g.screen === 'hud' ? 'open' : 'click');
     if (g.screen === 'photo' && screen !== 'photo') leavePhoto();
@@ -322,8 +355,14 @@ export function createGame(env) {
       g.slotError = null;
     }
     render();
-    // Keyboard users land on the screen's text field, or else its first button.
-    const first = ui.querySelector('.layer input') ?? ui.querySelector('.layer [role=dialog] button:not([disabled]), .layer [role=alertdialog] button');
+    // Keyboard users land on the screen's text field, or else its first button. Not a text field on touch screens (it
+    // would pop the keyboard up), and not the Zoopedia's search (Z would type into it instead of closing it).
+    const field = /** @type {HTMLElement | null} */ (ui.querySelector('.layer input'));
+    const text = !!field?.matches('input[type=text], input[type=search], input:not([type])');
+    const first =
+      (screen === 'zoopedia' ? ui.querySelector('.layer [role=tab][aria-selected=true], .layer .sp-card') : null) ??
+      (field && !(text && g.touch) ? field : null) ??
+      ui.querySelector('.layer [role=dialog] button:not([disabled]), .layer [role=alertdialog] button');
     /** @type {HTMLElement | null} */ (first)?.focus({ preventScroll: true });
   }
 
@@ -344,7 +383,7 @@ export function createGame(env) {
     if (g.screen === 'death') return actions['death-ok']();
     if (g.screen === 'remembered') return show('pause');
     if (g.screen === 'controls') return show(g.controlsBack);
-    if (g.screen === 'slots') return show('pause');
+    if (g.screen === 'slots') return g.previewing ? null : show('pause');
     if (g.screen === 'settings') return show(g.settingsBack === 'hud' ? 'hud' : 'pause');
     if (g.screen === 'species') return show(g.zp.back);
     if (g.screen === 'zoopedia') return show('hud');
@@ -959,16 +998,21 @@ export function createGame(env) {
     'new-zoo': () => {
       const input = /** @type {HTMLInputElement} */ (ui.querySelector('#zoo-name'));
       const name = (input?.value ?? g.name).trim() || DEFAULT_ZOO_NAME;
-      const seed = g.firstZoo && g.newSeed ? g.newSeed : randomSeed();
+      // The zoo shown behind the dialog is the one named; a zoo being played is saved before it goes.
+      const seed = g.previewing && g.newSeed ? g.newSeed : randomSeed();
+      saveCurrent();
       g.firstZoo = false;
       g.screen = 'hud';
       newZoo(seed, name);
     },
     'slot-load': (id) => {
+      saveCurrent();
       if (load(Number(id))) show('hud');
       else render();
     },
     'slot-export': (id) => {
+      // The zoo being played goes out as it is now, not as the last autosave left it.
+      if (Number(id) === slotId) saveCurrent();
       const text = saves.store.exportSlot(Number(id));
       const meta = saves.store.list().find((s) => s.id === Number(id));
       if (text) {
@@ -991,11 +1035,9 @@ export function createGame(env) {
     },
     // ---- Animals and care ----
     action: () => {
-      // A held action button already started (and stopped) its chore.
-      if (g.skipClick) {
-        g.skipClick = false;
-        return;
-      }
+      // A held action button (or chore prompt) already started (and stopped) its chore.
+      if (g.heldAction || performance.now() < g.skipClickUntil) return;
+      fromPanel();
       doAction();
     },
     /** The vet with a tranquilliser for a dangerous animal on the loose (PRD §13.2). */
@@ -1175,9 +1217,9 @@ export function createGame(env) {
     },
     'photo-delete': (id) => {
       const n = Number(id);
-      if (deletePhoto(session.state, n) && slotId !== null) saves.store.removePhoto(slotId, n);
+      // The picture goes once the zoo without it is saved (a failed save keeps both as they were stored).
+      if (deletePhoto(session.state, n) && save().ok && slotId !== null) saves.store.removePhoto(slotId, n);
       g.zp.photo = null;
-      save();
       render();
     },
     // ---- Settings (PRD §19) ----
@@ -1282,17 +1324,18 @@ export function createGame(env) {
     const small = capture(PHOTOS.width, PHOTOS.height, 0.8);
     // Only photos of an animal go into the Zoopedia; any photo can still be downloaded or shared.
     const r = subject ? takePhoto(st, subject.species) : null;
-    if (r && slotId === null) save();
-    if (r && slotId !== null) {
-      for (const id of r.dropped) saves.store.removePhoto(slotId, id);
-      if (small && !saves.store.savePhoto(slotId, r.photo.id, small).ok) flash(strings.t('slots.saveFailed'), 'info');
+    if (r) {
+      // The new picture is written first (one the save doesn't list is pruned on loading); the pictures it pushed out
+      // go only once the zoo without them is saved, so a failed save leaves the stored zoo and its pictures in step.
+      if (slotId === null) save();
+      if (slotId !== null && small && !saves.store.savePhoto(slotId, r.photo.id, small).ok) flash(strings.t('slots.saveFailed'), 'info');
+      if (save().ok && slotId !== null) for (const id of r.dropped) saves.store.removePhoto(slotId, id);
     }
     g.photo.last = { id: r?.photo.id ?? Date.now() % 100000, species: subject?.species ?? null, gold: !!r?.gold, kept: !!r, src: full ?? small, small };
     g.photo.toastUntil = performance.now() + 6000;
     g.photo.flashUntil = performance.now() + 400;
     audio.ui('shutter');
     if (r?.gold) audio.ui('chore');
-    if (r) save();
     render();
   }
 
@@ -1339,6 +1382,13 @@ export function createGame(env) {
     if (!r.ok) flash(choreReason(r.chore ?? null, r.reason), 'info');
     g.screen = 'hud';
     render();
+  }
+
+  /** Screens the keeper still walks under, where the action button and E work too (they close the panel first). */
+  const ACTION_SCREENS = ['hud', 'animal', 'enclosure', 'alerts', 'travel'];
+  /** The action button over a side panel does what E does there: closes the panel, then the chore. */
+  function fromPanel() {
+    if (g.mode === 'play' && g.screen !== 'hud' && ACTION_SCREENS.includes(g.screen)) show('hud');
   }
 
   /** The action button, E or Space: the chore in reach. */
@@ -1531,19 +1581,71 @@ export function createGame(env) {
       show(to);
     }
   });
+  const isPriceSlider = (el) => el.id === 'fee-step' || !!el.dataset?.price;
   ui.addEventListener('change', (e) => {
-    if (/** @type {HTMLElement} */ (e.target).id === 'area-name') render();
-  });
-  ui.addEventListener('input', (e) => {
     const el = /** @type {HTMLInputElement} */ (e.target);
-    const sliderId = el.id;
-    if (sliderId === 'fee-step' || el.dataset?.price) {
-      if (sliderId === 'fee-step') g.feeStep = Number(el.value);
-      else g.priceDraft[el.dataset.price][el.dataset.kind] = Number(el.value);
+    if (el.id === 'area-name') render();
+    // A price slider let go of: the whole dialog catches up (the slider keeps the focus).
+    else if (g.screen === 'prices' && isPriceSlider(el)) {
       render();
-      /** @type {HTMLElement | null} */ (ui.querySelector(`#${sliderId}`))?.focus();
+      /** @type {HTMLElement | null} */ (ui.querySelector(`[id="${el.id}"]`))?.focus({ preventScroll: true });
+    }
+  });
+  ui.addEventListener('compositionend', (e) => {
+    if (/** @type {HTMLElement} */ (e.target).dataset?.input === 'zp-search') searchZoopedia(/** @type {HTMLInputElement} */ (e.target));
+  });
+  /** The Zoopedia's grid follows the search as it's typed; the field keeps its focus and caret. */
+  function searchZoopedia(el) {
+    if (g.zp.query === el.value) return;
+    g.zp.query = el.value;
+    const caret = [el.selectionStart, el.selectionEnd];
+    render();
+    const again = /** @type {HTMLInputElement | null} */ (ui.querySelector('[data-input="zp-search"]'));
+    again?.focus({ preventScroll: true });
+    again?.setSelectionRange(caret[0], caret[1]);
+  }
+  /**
+   * A price slider being dragged: its price, the prediction and the step marks change in place (drawing the dialog
+   * anew under the pointer would end the drag); `change` draws it all when it's let go.
+   */
+  function slidePrice(el) {
+    if (el.id === 'fee-step') g.feeStep = Number(el.value);
+    else g.priceDraft[el.dataset.price][el.dataset.kind] = Number(el.value);
+    const body = ui.querySelector('.layer .prices .tab-body');
+    if (!body) return render();
+    const tpl = document.createElement('template');
+    tpl.innerHTML = pricesDialog({ ...ctx(), data: hudData() }, pricesModel(session.state), g.feeStep, g.priceDraft, g.pricesTab);
+    const fresh = tpl.content.querySelector('.prices .tab-body');
+    if (fresh) patchInPlace(body, fresh, el);
+    else render();
+  }
+  /**
+   * Makes `a` look like `b` (the same markup drawn anew) by changing only the text and attributes that differ; a part
+   * whose shape changed is replaced, but never one holding `keep` (the slider being dragged), whose value stays.
+   */
+  function patchInPlace(a, b, keep) {
+    if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) {
+      if (!a.contains?.(keep)) a.replaceWith(b.cloneNode(true));
       return;
     }
+    if (a.nodeType === Node.TEXT_NODE) {
+      if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue;
+      return;
+    }
+    if (a.nodeType !== Node.ELEMENT_NODE) return;
+    for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && !(a === keep && name === 'value')) a.removeAttribute(name);
+    for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value && !(a === keep && name === 'value')) a.setAttribute(name, value);
+    const ak = [...a.childNodes];
+    const bk = [...b.childNodes];
+    if (ak.length !== bk.length && !a.contains(keep)) {
+      a.replaceChildren(...bk.map((n) => n.cloneNode(true)));
+      return;
+    }
+    for (let i = 0; i < Math.min(ak.length, bk.length); i++) patchInPlace(ak[i], bk[i], keep);
+  }
+  ui.addEventListener('input', (e) => {
+    const el = /** @type {HTMLInputElement} */ (e.target);
+    if (g.screen === 'prices' && isPriceSlider(el)) return slidePrice(el);
     // An area's name changes as it's typed; the list catches up when the field is left (an empty name is ignored).
     if (el.id === 'area-name' && g.areaEdit != null) session.renameArea(g.areaEdit, el.value);
     if (/** @type {HTMLElement} */ (e.target).id === 'animal-name' && g.naming) g.naming.value = /** @type {HTMLInputElement} */ (e.target).value;
@@ -1553,13 +1655,8 @@ export function createGame(env) {
     }
     const key = el.dataset?.input;
     if (key === 'zp-search') {
-      // The grid follows the search as it's typed; the field keeps its focus and caret.
-      g.zp.query = el.value;
-      const caret = el.selectionStart;
-      render();
-      const again = /** @type {HTMLInputElement | null} */ (ui.querySelector('[data-input="zp-search"]'));
-      again?.focus();
-      again?.setSelectionRange(caret, caret);
+      // Not while an input method is composing a character (it would be broken off): compositionend searches.
+      if (!/** @type {InputEvent} */ (e).isComposing) searchZoopedia(el);
     } else if (key === 'photo-zoom') {
       const k = Number(el.value) / 100;
       cam.setDist(Math.exp(Math.log(PHOTO_CAM.maxDist) + (Math.log(PHOTO_CAM.minDist) - Math.log(PHOTO_CAM.maxDist)) * k));
@@ -1742,7 +1839,7 @@ export function createGame(env) {
     }
     else if (['alerts', 'animal', 'enclosure', 'travel', 'goals'].includes(g.screen)) {
       // Side panels keep the world and its HUD in view (bottom sheets on phones).
-      hud = renderHud(c, { parts: 'full', active: g.screen === 'alerts' ? 'alerts' : '', ...hudOpts, action: actionFace() });
+      hud = renderHud(c, { parts: 'full', active: g.screen === 'alerts' || g.screen === 'travel' ? g.screen : '', ...hudOpts, action: actionFace() });
       layer = playLayer(c);
       if (g.screen === 'alerts') layer += alertsScreen(c, alertRows(c, session));
       else if (g.screen === 'goals') layer += goalsSheet(c, goalsModel(st), recordsModel(st), g.goalsTab);
@@ -1802,9 +1899,11 @@ export function createGame(env) {
     const hudCls = hud ? (building ? 'top' : g.screen === 'hud' || g.screen === 'tip' ? 'full' : 'top') : 'none';
     // A sheet rendered again for the same screen keeps its scroll (switching things in a long list).
     const scrolled = g.screen === g.renderedScreen ? ui.querySelector('.layer .sheet-body')?.scrollTop ?? 0 : 0;
+    const focus = g.screen === g.renderedScreen ? keptFocus() : null;
     ui.innerHTML = `<div class="layer under">${under}</div><div class="hud ${hudCls}">${hud}</div><div class="layer screen-${g.screen} mode-${g.mode}">${layer}</div>`;
     for (const el of [stage, ui]) el.scrollTop = el.scrollLeft = 0;
     if (scrolled) ui.querySelector('.layer .sheet-body')?.scrollTo(0, scrolled);
+    if (focus) refocus(focus);
     g.renderedScreen = g.screen;
     syncAreas();
     // The tutorial's button steps light up the dock button to press (the shop for the goat, statistics for the fee).
@@ -1816,6 +1915,29 @@ export function createGame(env) {
     g.choreKey = session.chore ? 'on' : '';
     g.travelKey = travelKey();
     placeAnchors();
+  }
+
+  /**
+   * The control with the keyboard focus, to focus again once the UI is drawn anew: how to find it (its selector and
+   * which of the matches, else its place among the screen's controls) and a text field's caret. Only a focus the
+   * keyboard put there (or a text field's); a button clicked with the mouse lets go of it, as before.
+   */
+  function keptFocus() {
+    const el = /** @type {HTMLElement | null} */ (document.activeElement);
+    if (!el || el === document.body || !ui.contains(el)) return null;
+    const text = el.matches('input[type=text], input[type=search], textarea');
+    if (!text && !focusVisible(el)) return null;
+    const selector = focusSelector(el);
+    const nth = selector ? [...ui.querySelectorAll(selector)].indexOf(el) : focusables(ui).indexOf(el);
+    const input = /** @type {HTMLInputElement} */ (el);
+    return { selector, nth, caret: text ? [input.selectionStart, input.selectionEnd] : null };
+  }
+  function refocus({ selector, nth, caret }) {
+    const list = selector ? /** @type {HTMLElement[]} */ ([...ui.querySelectorAll(selector)]) : focusables(ui);
+    const el = list[nth] ?? (selector ? list[0] : null);
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    if (caret && caret[0] !== null) /** @type {HTMLInputElement} */ (el).setSelectionRange?.(caret[0], caret[1]);
   }
 
   /** The action button's face and ring on touch screens. */
@@ -1904,6 +2026,17 @@ export function createGame(env) {
   addEventListener('keydown', (e) => {
     if (!session || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key.toLowerCase();
+    // Tab stays inside a modal dialog: the HUD behind it can't be reached (Enter there would confirm the dialog).
+    if (k === 'tab' && modal()) {
+      // The dialog itself where it sits over other controls (a sell dialog over the build bar), else the screen.
+      const layer = ui.lastElementChild;
+      const boxes = layer ? layer.querySelectorAll('[role=dialog], [role=alertdialog]') : [];
+      const list = focusables(boxes.length ? boxes[boxes.length - 1] : layer);
+      const next = tabStep(list.length, list.indexOf(/** @type {HTMLElement} */ (document.activeElement)), e.shiftKey);
+      if (next >= 0) list[next].focus();
+      e.preventDefault();
+      return;
+    }
     if (typing(e)) {
       if (k === 'enter' && g.screen === 'areas') {
         /** @type {HTMLElement} */ (e.target).blur();
@@ -1949,15 +2082,22 @@ export function createGame(env) {
       return;
     }
     const dialog = g.screen !== 'hud';
+    // Enter or Space on a focused control presses that control, never the screen's or the mode's default (Cancel stays
+    // Cancel, in build mode too). Over the world (the HUD, a side panel) only when the keyboard put the focus there: a
+    // button clicked with the mouse keeps the focus, and Space must still do the chore. Enter on a slider sets it.
+    const target = /** @type {HTMLElement} */ (e.target);
+    const control = target instanceof HTMLElement && ui.contains(target) ? /** @type {HTMLElement | null} */ (target.closest(FOCUSABLE)) : null;
+    if ((k === 'enter' || k === ' ') && control && !(k === 'enter' && control.matches('input[type=range]'))) {
+      if ((dialog && !WALK_SCREENS.includes(g.screen)) || focusVisible(control)) return;
+      control.blur();
+    }
     if (k === 'escape') {
       if (g.badge != null && !dialog) actions['badge-close']();
       else if (dialog) close();
       else if (g.mode === 'move' || g.mode === 'join') select(g.selected);
       else if (g.mode !== 'play') actions[g.mode === 'place' ? 'cancel' : 'done']();
       else show('pause');
-    } else if (k === 'p') show(g.screen === 'pause' ? 'hud' : 'pause');
-    // Enter or Space on a focused button presses that button, never the dialog's default (Cancel stays Cancel).
-    else if ((k === 'enter' || k === ' ') && dialog && /** @type {HTMLElement} */ (e.target).closest?.('.layer button, .layer input')) return;
+    } else if (k === 'p' && (g.screen === 'hud' || g.screen === 'pause')) show(g.screen === 'pause' ? 'hud' : 'pause');
     else if (k === 'enter') {
       if (g.screen === 'sell') actions['sell-confirm']();
       else if (g.screen === 'plot') actions['plot-confirm']();
@@ -1990,8 +2130,8 @@ export function createGame(env) {
     else if (k === 'k' && (g.screen === 'hud' || g.screen === 'staff' || g.screen === 'stats') && g.mode === 'play') show(g.screen === 'staff' ? 'hud' : 'staff');
     else if (k === 'z' && ['hud', 'zoopedia', 'species'].includes(g.screen) && g.mode === 'play') show(g.screen === 'hud' ? 'zoopedia' : 'hud');
     else if (k === 'c' && g.screen === 'hud' && g.mode === 'play') actions.photo();
-    else if ((k === ' ' || (k === 'e' && g.mode === 'play')) && ['hud', 'animal', 'enclosure', 'alerts', 'travel'].includes(g.screen) && g.mode === 'play') {
-      if (g.screen !== 'hud') show('hud');
+    else if ((k === ' ' || (k === 'e' && g.mode === 'play')) && ACTION_SCREENS.includes(g.screen) && g.mode === 'play') {
+      fromPanel();
       doAction();
     } else if (dialog) return;
     else if (k >= '0' && k <= '3') actions.speed(k);
@@ -2015,6 +2155,19 @@ export function createGame(env) {
     else return;
     e.preventDefault();
   });
+  /** The controls the keyboard can reach in an element (shown ones only). */
+  const focusables = (root) => (root ? /** @type {HTMLElement[]} */ ([...root.querySelectorAll(FOCUSABLE)]).filter((el) => el.offsetParent !== null) : []);
+  /** Whether the open screen is a modal dialog (everything but play and the side panels that keep the world in use). */
+  const modal = () => g.screen !== 'hud' && !WALK_SCREENS.includes(g.screen) && g.screen !== 'goals';
+  /** Whether a focused control shows its focus (the keyboard put it there); true where the browser can't tell. */
+  const focusVisible = (el) => {
+    try {
+      return el.matches(':focus-visible');
+    } catch {
+      return true;
+    }
+  };
+
   /** Moves the keyboard focus to the nearest control in a direction, within the open screen. */
   function moveFocus(dir) {
     const list = /** @type {HTMLElement[]} */ ([...ui.querySelectorAll('.layer button:not([disabled]), .layer input:not([type=hidden]), .layer select, .layer a[href], .layer [tabindex="0"]')]).filter((el) => el.offsetParent !== null);
@@ -2038,23 +2191,38 @@ export function createGame(env) {
     if (k in PAIRED) held.delete(PAIRED[k]);
     if (k === 'e' || k === ' ') releaseAction();
   });
-  // The touch action button: a chore that must be held starts when it's pressed and stops when it's let go.
+  // The touch action button and the chore prompt: a chore that must be held starts when one is pressed and stops when
+  // that pointer lets go.
   ui.addEventListener('pointerdown', (e) => {
-    if (!/** @type {HTMLElement} */ (e.target).closest('.action')) return;
-    const best = g.mode === 'play' && g.screen === 'hud' && !session.chore ? session.bestChore() : null;
+    if (!/** @type {HTMLElement} */ (e.target).closest('.action, .key-prompt') || g.heldAction || e.button > 0) return;
+    const best = g.mode === 'play' && ACTION_SCREENS.includes(g.screen) && !session.chore ? session.bestChore() : null;
     if (!best || !CHORES[best.kind].hold) return;
     g.heldAction = true;
+    g.heldPointer = e.pointerId;
+    fromPanel();
     doAction();
   });
-  const letGo = () => {
+  /** Lets go of a held action: its click (which may never come, the button being drawn anew) is ignored a moment. */
+  const letGoHeld = () => {
     if (!g.heldAction) return;
     g.heldAction = false;
-    g.skipClick = true;
+    g.heldPointer = null;
+    g.skipClickUntil = performance.now() + 400;
     releaseAction();
+  };
+  const letGo = (e) => {
+    if (g.heldAction && e.pointerId === g.heldPointer) letGoHeld();
   };
   addEventListener('pointerup', letGo);
   addEventListener('pointercancel', letGo);
-  addEventListener('blur', () => held.clear());
+  // Leaving the window (or the app going to the background) lets go of every key and of a held chore.
+  const letGoAll = () => {
+    held.clear();
+    letGoHeld();
+    releaseAction();
+  };
+  addEventListener('blur', letGoAll);
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => document.hidden && letGoAll());
 
   // The joystick: drag from its middle; the stick follows the finger and the keeper walks that way.
   ui.addEventListener('pointerdown', (e) => {
@@ -2168,6 +2336,7 @@ export function createGame(env) {
       const d = Math.hypot(a.x - b.x, a.y - b.y);
       if (pinch > 0 && d > 0) cam.zoomBy(pinch / d);
       pinch = d;
+      if (g.screen === 'photo') syncPhotoSliders();
     }
   });
   const release = (e) => {
@@ -2410,9 +2579,17 @@ export function createGame(env) {
     boot({ seed = null } = {}) {
       const last = seed === null ? saves.lastSlot() : null;
       if (last !== null && load(last)) return;
-      g.firstZoo = true;
       g.name = DEFAULT_ZOO_NAME;
       preview(seed ?? randomSeed());
+      if (last !== null) {
+        // The last zoo didn't load: the slots say so (another can be loaded, imported or started), over a preview.
+        g.firstZoo = false;
+        show('slots');
+        g.slotError = 'slots.importSave';
+        render();
+        return;
+      }
+      g.firstZoo = true;
       show('name');
     },
     get g() {

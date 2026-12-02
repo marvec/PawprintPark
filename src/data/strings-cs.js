@@ -145,6 +145,7 @@ export const CS = {
   'hud.stats': 'Statistiky',
   'hud.zoopedia': 'Zoopedie',
   'hud.menu': 'Menu',
+  'hud.travel': 'Přesun',
   'hud.skipNight': 'Přeskočit do rána',
   'hud.comingSoon': 'Již brzy',
   'camera.title': 'Kamera',
