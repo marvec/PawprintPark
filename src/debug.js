@@ -491,6 +491,111 @@ export function attach({ game, renderer, scene, camera }) {
       game.render();
       return a.incident;
     },
+    // ---- The wrap-up (milestone 12) ----
+    /**
+     * A mid-game zoo in a new slot, about where economy.md §7's player is after 10 hours (level 16): two plots bought,
+     * nine enclosures of seven biomes with their animals, five staff, stands, toilets, benches, bins, a playground and a
+     * landmark, then `days` in-game days played by the real core (the staff do the care) so the books, the crowd and
+     * the history are real. Saved, so a reload loads it. Returns what it built.
+     */
+    midGame({ seed = 7, name = 'Meadowbrook Zoo', days = 14 } = {}) {
+      this.newZoo(seed, name);
+      const s = game.session;
+      const st = s.state;
+      s.skipTutorial();
+      s.setSpeed(0);
+      st.level = 16;
+      st.xp = 0;
+      st.coins = 60000;
+      for (let i = 0; i < 2; i++) {
+        const next = buyablePlots(st.plots)[0];
+        st.stars += 200;
+        if (next != null) s.buyPlot(next);
+      }
+      st.stars = 40;
+      const gate = st.placements[0];
+      // The nearest free spot to a tile, spiralling out, any turn.
+      const put = (item, cx, cz, r = 40) => {
+        for (let d = 0; d <= r; d++) {
+          for (let dz = -d; dz <= d; dz++) {
+            for (let dx = -d; dx <= d; dx++) {
+              if (Math.max(Math.abs(dx), Math.abs(dz)) !== d) continue;
+              for (const rot of [0, 1, 2, 3]) {
+                const spot = { x: cx + dx, z: cz + dz, rot };
+                if (!s.checkPlace(item, spot).ok) continue;
+                return s.place(item, spot).placement.id;
+              }
+            }
+          }
+        }
+        return null;
+      };
+      const enclosure = (size, biome, dx, dz) => {
+        st.stars = Math.max(st.stars, 500);
+        return put({ kind: 'enclosure', size, biome }, gate.x + dx, gate.z + dz);
+      };
+      const pens = st.placements.filter((p) => p.kind === 'enclosure').map((p) => p.id);
+      const plan = [
+        [pens[1], [['domestic-goat', 3]]],
+        [enclosure('L', 'african-savanna', 22, -18), [['plains-zebra', 3], ['common-ostrich', 2]]],
+        [enclosure('M', 'african-savanna', 30, -2), [['lion', 2]]],
+        [enclosure('M', 'asian-jungle', -26, -16), [['red-panda', 2]]],
+        [enclosure('M', 'polar', -20, -34), [['gentoo-penguin', 6]]],
+        [enclosure('L', 'coast', 6, -38), [['california-sea-lion', 3]]],
+        [enclosure('S', 'reptile-house', 18, -32), [['leopard-tortoise', 2]]],
+        [enclosure('S', 'aviary', -8, -26), [['scarlet-macaw', 3]]],
+      ];
+      for (const [id, groups] of plan) {
+        if (id == null) continue;
+        for (const [species, n] of groups) {
+          for (let i = 0; i < n; i++) {
+            createAnimal(st, { species, sex: i % 2 ? 'male' : 'female', enclosure: id, bornMinute: st.clock.minute - (2 + (i % 3)) * 84 * MINUTES_PER_DAY });
+          }
+        }
+      }
+      // The keeper's sheep gets two more for company.
+      for (let i = 0; i < 2; i++) createAnimal(st, { species: 'domestic-sheep', sex: i ? 'male' : 'female', enclosure: pens[0], bornMinute: st.clock.minute - 3 * 84 * MINUTES_PER_DAY });
+      // Fed, watered and clean to start with; from then on the staff and the store keep them.
+      for (const p of st.placements) {
+        if (p.kind !== 'enclosure' || !p.care) continue;
+        Object.assign(p.care, { water: 100, waterQuality: 100, cleanliness: 100, poop: [], fedAt: st.clock.minute });
+        p.care.feeder = Object.fromEntries(Object.entries(dailyNeed(st, p)).map(([f, k]) => [f, Math.ceil(k * 2)]));
+      }
+      for (const a of st.animals) Object.assign(a.stats, { food: 90, water: 90, happiness: 80, health: 100 });
+      // Stands, toilets, benches, bins, a playground and the clock tower along the paths near the gate.
+      const pieces = ['drinks', 'hotdog', 'ice-cream', 'coffee', 'toilet', 'toilet', 'bench', 'bench', 'bench', 'bench', 'bin', 'bin', 'bin', 'bin', 'playground', 'souvenir', 'clock-tower', 'flowers', 'tree', 'tree'];
+      for (const [i, id] of pieces.entries()) put({ kind: 'piece', id }, gate.x + 4 + (i % 5) * 3, gate.z - 8 - Math.floor(i / 5) * 3);
+      // The staff: two caretakers, a janitor, a vet and a guard.
+      for (const role of ['caretaker', 'caretaker', 'janitor', 'vet', 'guard']) {
+        const c = s.hiringList().find((x) => x.role === role);
+        if (c) s.hire(c.id);
+      }
+      // A storehouse stocked for the weeks ahead.
+      s.upgradeStore();
+      for (const p of st.placements) {
+        if (p.kind !== 'enclosure') continue;
+        for (const [food, k] of Object.entries(dailyNeed(st, p))) s.buyFood(food, Math.ceil(k * days));
+      }
+      st.coins = Math.max(st.coins, 20000);
+      st.reputation = 70;
+      this.time('8:00');
+      this.hours(days * 24);
+      this.time('11:00');
+      s.touch();
+      game.save();
+      game.render();
+      return {
+        slot: game.slotId,
+        level: st.level,
+        enclosures: st.placements.filter((p) => p.kind === 'enclosure').length,
+        animals: st.animals.length,
+        staff: st.staff.length,
+        pieces: st.placements.filter((p) => p.kind !== 'enclosure').length,
+        coins: Math.round(st.coins),
+        reputation: Math.round(st.reputation),
+        deaths: st.remembered.length,
+      };
+    },
     // ---- Drawing a big zoo (milestone 10, PRD §17.1) ----
     /**
      * Fills the zoo to economy.md §7's late-game size: every plot bought, enclosures of every v1 biome (XL first, then
