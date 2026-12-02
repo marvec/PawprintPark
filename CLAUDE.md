@@ -449,7 +449,8 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     `spots` and equipment `labels`); other facilities and landmarks only take their footprint (`buildPiece` draws them),
     `setRoofs(visible)`. Layers sit at least 5 cm apart (enclosure floors 10 cm above the terrain), and the
     camera's near plane moves out with zoom (`dist × 0.03`, 0.3–20 m); otherwise the ground flickers from far away.
-  - `kit.js`: `createKit()` merges flat-shaded, vertex-coloured parts into one geometry (one draw call per
+  - `kit.js`: `wrapGeometry(shared, own)`/`disposeWrapper(g)` for instanced layers that borrow a shared geometry
+    (disposing frees only the layer's own attributes); `createKit()` merges flat-shaded, vertex-coloured parts into one geometry (one draw call per
     enclosure); `withinAll(kits, frame, fn)`; `placementFrame(rect, rot)` (local +z = the placement's front);
     `createWorldMaterials()`; `WEATHER_UNIFORMS` (`uSnow`, `uWet`, `uDry`) shared by every world material.
   - `terrain.js`: 5×5 terrain chunks (the shader draws the grid, plot borders and muted locked plots), water,
@@ -501,9 +502,13 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   `src/data/calls.js` (`VOICES`, one per body plan; `TUNING` per v1 species; `callOf(id, { seed })`, `callTiming`,
   `nextCallAt`, `callIn`: when an animal calls, from a hash of its seed). The game plays calls only from animals drawn
   in full (`view.audibleAnimals()`), within 70 m of the keeper.
-- `src/engine/renderer.js`: WebGL renderer with quality tiers, clamped dt, context-loss rebuild, background pause,
-  and `step(frames)` for driving it by hand. `onRebuild(fn)` hands over the new WebGLRenderer after a context loss or
-  a quality change. `src/engine/platform.js`: runtime platform questions
+- `src/engine/renderer.js`: one WebGLRenderer for the page's life (a second one on the same context makes every
+  later `dispose()` a no-op): quality tiers change the shadows and pixel ratio in place (antialias stays the first
+  tier's: it belongs to the context), clamped dt, context loss (three restores itself; the environment light is
+  rebuilt), background pause, `step(frames)` for driving it by hand, `isLost(renderer)` (portraits, thumbnails and
+  photos skip while the context is lost). `onRebuild(fn)` fires after a context restore, with the same renderer.
+  Shadows use `PCFShadowMap`. `src/engine/post.js`: the post-processing on review (`createPost`, `POST`: a light
+  bloom and a soft vignette), on the world mockup only until it's approved. `src/engine/platform.js`: runtime platform questions
   (`isPhone`: on a phone the walking visitors are halved, `visitorCapFor` in quality.js);
   `sharePicture({ dataUrl, filename })` (the native share sheet in the apps through the `Filesystem` and `Share`
   plugins, the browser's when it can share files, else a download) and `downloadDataUrl`.
