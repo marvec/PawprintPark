@@ -10,7 +10,7 @@ import { birthIfDue, tryMating } from './breeding.js';
 import { fallIll, fatal, healDaily, vetVisit, worsenHourly } from './illness.js';
 import { tranquilliserArrives } from './escapes.js';
 import { feltTemperature, happinessTarget, placementOf } from './needs.js';
-import { kitOf } from './enclosure.js';
+import { kitOf, wearsKit } from './enclosure.js';
 import { createRng, hashString } from './rng.js';
 import { MINUTES_PER_HOUR } from './time.js';
 
@@ -228,6 +228,13 @@ export function tickDay(state, day) {
       care.fence = 0;
       events.push({ type: 'fence-broke', enclosure: p.id });
     }
+  }
+
+  // Equipment wears with use (PRD §9): toys, frames, shelters and the like, faster with big animals.
+  for (const p of enclosuresOf(state)) {
+    const size = state.animals.reduce((s, a) => s + (a.enclosure === p.id && !a.escape ? NEEDS[a.species].size : 0), 0);
+    if (!size || !wearsKit(state, p)) continue;
+    p.care.kit = clamp((p.care.kit ?? 100) - CARE.kitWearPerDay - CARE.kitWearPerSize * size);
   }
 
   for (const a of [...state.animals]) {

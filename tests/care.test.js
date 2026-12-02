@@ -184,6 +184,9 @@ describe('needs and soft scoring (PRD §6.1, §6.2)', () => {
   test('visitors, personality and recent petting each have their driver', () => {
     const { s, sheep } = zoo();
     sheep.traits = ['shy', 'grumpy'];
+    // Calm with nobody in the park; a shy animal minds people whenever they're about (PRD §6.2).
+    expect(driver(s, sheep, 'visitors')).toEqual({ id: 'visitors', score: CARE.visitorsCalm });
+    s.crowd.inPark = 5;
     expect(driver(s, sheep, 'visitors').note).toBe('driver.visitors.shy');
     expect(driver(s, sheep, 'personality').score).toBe(65);
     expect(driver(s, sheep, 'treat').score).toBe(60);

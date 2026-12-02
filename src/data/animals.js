@@ -144,6 +144,24 @@ export const CARE = {
   fenceWornBelow: 50,
   breakBelow: 25,
   breakChance: 0.12,
+  /**
+   * Equipment condition (PRD §9): lost per day with animals using it, a base plus a little per animal size, in an
+   * enclosure with more than a feeder and a water point. Above `kitWornBelow` the equipment gives its full enrichment,
+   * below it less and less, and broken (0) nothing.
+   */
+  kitWearPerDay: 0.8,
+  kitWearPerSize: 0.15,
+  kitWornBelow: 50,
+  /**
+   * The visitors driver (PRD §6.2): `visitorsCalm` with no crowding; visitors in the park per enclosure with animals
+   * above `visitorsComfort` cost `visitorsCrowding` per comfort's worth more (× 2 for shy animals, × 0.5 for curious or
+   * social ones), at most `visitorsMaxCut`; shy animals lose `visitorsShy` whenever people are about.
+   */
+  visitorsCalm: 90,
+  visitorsComfort: 12,
+  visitorsCrowding: 15,
+  visitorsMaxCut: 50,
+  visitorsShy: 10,
   /** Happiness moves toward its target by at most this much per hour. */
   happinessStep: 4,
   /** Health lost per hour by illness severity, and regained per hour when well and fed. */
@@ -206,5 +224,5 @@ export const CARE = {
   /** Weights of the happiness drivers (PRD §6.2). */
   weights: { space: 1, biome: 1, social: 1, enrichment: 0.7, cleanliness: 1, temperature: 1, water: 0.8, visitors: 0.4, personality: 0.6, treat: 0.6 },
   /** Thresholds for warnings (warn below the first, critical below the second). */
-  warn: { food: [35, 15], water: [35, 15], happiness: [40, 20], health: [60, 30], cleanliness: [50, 25], waterQuality: [50, 25], fence: [40, 0] },
+  warn: { food: [35, 15], water: [35, 15], happiness: [40, 20], health: [60, 30], cleanliness: [50, 25], waterQuality: [50, 25], fence: [40, 0], kit: [40, 0] },
 };

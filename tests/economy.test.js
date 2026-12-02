@@ -187,9 +187,12 @@ describe('XP and levels (PRD §12.1)', () => {
 describe('visitors, prices and reputation (PRD §11.2, §11.3)', () => {
   test('appeal grows with species, rarity, extra animals and habitat levels, and drops with unhappiness', () => {
     const { s, sheep, home, empty } = zoo();
+    // Traits change the appeal too (PRD §6.8); this sheep has none.
+    sheep.traits = [];
     const one = appealOf(s);
     expect(one).toBeCloseTo(ECONOMY.appeal[1] * 0.8, 5);
-    add(s, 'domestic-sheep', home.id).stats.happiness = 80;
+    const second = add(s, 'domestic-sheep', home.id);
+    Object.assign(second, { traits: [] }).stats.happiness = 80;
     expect(appealOf(s)).toBeCloseTo(ECONOMY.appeal[1] * 1.25 * 0.8, 5);
     add(s, 'plains-zebra', empty.id).stats.happiness = 80;
     expect(appealOf(s)).toBeGreaterThan(one * 2);

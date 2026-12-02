@@ -12,6 +12,15 @@ export const QUALITY = {
 
 export const QUALITY_NAMES = /** @type {const} */ (['low', 'medium', 'high']);
 
+/**
+ * How many visitors walk around as figures (PRD §10.1: about 40 on phones and 150 on desktop, scaled by the tier):
+ * the tier's `visitorCap`, halved on a phone.
+ */
+export const visitorCapFor = (tier, { phone = false } = {}) => {
+  const cap = (QUALITY[tier] ?? QUALITY.medium).visitorCap;
+  return phone ? Math.round(cap / 2) : cap;
+};
+
 /** Default tier: touch devices start on medium, desktops on high. */
 export const defaultQuality = (isTouch) => (isTouch ? 'medium' : 'high');
 

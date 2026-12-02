@@ -36,3 +36,15 @@ export function activityOf(a, minute, { hasToy = false } = {}) {
   if (r < 0.62 && NEEDS[a.species].food === 'hay') return { pose: 'eat', at: null, slot };
   return { pose: 'idle', at: null, slot };
 }
+
+/**
+ * Where an animal likes to hang out in its enclosure (PRD §6.8), for the scene: shy ones keep to the back, away from
+ * the path; curious and social ones come to the front, by the fence on the viewing side; the rest anywhere (null).
+ * @returns {'front' | 'back' | null}
+ */
+export function hangoutOf(a) {
+  const traits = a.traits ?? [];
+  if (traits.includes('shy')) return 'back';
+  if (traits.includes('curious') || traits.includes('social')) return 'front';
+  return null;
+}

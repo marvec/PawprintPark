@@ -210,8 +210,10 @@ export function enclosureScreen(ctx, e) {
       ${bar(ctx.t('enclosure.water'), c.water, 'bucket')}
       ${bar(ctx.t('enclosure.waterQuality'), c.waterQuality, 'water')}
       ${bar(ctx.t('enclosure.fence'), c.fence, 'fence')}
+      ${c.kit != null ? bar(ctx.t('enclosure.kit'), c.kit, 'wrench') : ''}
     </div>
     ${c.broken ? `<div class="callout bad">${warningIcon('fence', 'critical', { size: 22 })}<span>${ctx.t('enclosure.fenceBroken')}</span></div>` : ''}
+    ${c.kit != null && c.kit <= 0 ? `<div class="callout bad">${warningIcon('fence', 'critical', { size: 22 })}<span>${ctx.t('enclosure.kitBroken')}</span></div>` : ''}
     <div class="chips"><b>${ctx.t('enclosure.feeder')}</b>${feeder}${c.freshness ? `<small>${ctx.t(`enclosure.fresh.${c.freshness}`)}</small>` : ''}${c.poop ? `<span class="chip">${ctx.t('enclosure.poop', { count: c.poop })}</span>` : ''}${e.temperature != null ? `<span class="chip">${icon('heat', { size: 14 })}${ctx.t('enclosure.temperature', { degrees: e.temperature })}</span>` : ''}</div>
     <h4>${ctx.t('enclosure.equipment')}</h4><div class="chips">${eq}</div>
     <p class="hint">${ctx.t('enclosure.slots', { used: e.equipment.length, max: e.slots })}</p>
