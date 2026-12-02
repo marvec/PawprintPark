@@ -4,7 +4,7 @@
 
 import { ECONOMY } from '../data/economy.js';
 import { SPECIES } from '../data/species.js';
-import { enclosureAt } from './enclosure.js';
+import { enclosureAt, headOf } from './enclosure.js';
 import { enclosuresOf } from './care.js';
 import { earn, total } from './ledger.js';
 import { projectsFunded } from './economy.js';
@@ -28,6 +28,12 @@ export function tutorialOf(state) {
   return state.tutorial;
 }
 
+/** The tutorial's pen: the enclosure it was, or the one it was joined into (which holds the care). */
+export function tutorialPen(state) {
+  const t = tutorialOf(state);
+  return headOf(state, state.placements.find((p) => p.id === t.enclosure) ?? null) ?? null;
+}
+
 /**
  * Each step: done (it stays done once it was), and progress for the ones with parts.
  * @returns {{ id: string, key: string, done: boolean, progress?: [number, number] }[]}
@@ -35,7 +41,7 @@ export function tutorialOf(state) {
 export function tutorialSteps(state) {
   const t = tutorialOf(state);
   const sheep = state.animals.find((a) => a.id === t.sheep) ?? null;
-  const pen = state.placements.find((p) => p.id === t.enclosure) ?? null;
+  const pen = tutorialPen(state);
   const here = enclosureAt(state, state.keeper.x, state.keeper.z);
   const fed = pen ? Object.values(pen.care.feeder).some((n) => n > 0) : true;
   const watered = pen ? pen.care.water >= 50 : true;
@@ -63,7 +69,7 @@ export const tutorialStep = (state) => tutorialSteps(state).find((s) => !s.done)
  * Marks the steps done so far; when the last one is done the tutorial ends with its reward.
  * @returns {object[]} events
  */
-export function tickTutorial(state) {
+export function tickTutorial(state, minute = state.clock.minute) {
   if (!tutorialActive(state)) return [];
   const t = tutorialOf(state);
   const events = [];
@@ -72,16 +78,16 @@ export function tickTutorial(state) {
     t.done.push(s.id);
     events.push({ type: 'tutorial-step', step: s.id });
   }
-  if (t.done.length === TUTORIAL_STEPS.length) events.push(...endTutorial(state, 'done'));
+  if (t.done.length === TUTORIAL_STEPS.length) events.push(...endTutorial(state, 'done', minute));
   return events;
 }
 
 /** Ends the tutorial, finished or skipped: 1,000 Z either way (PRD §15.1), and the goals begin. */
-export function endTutorial(state, how = 'skipped') {
+export function endTutorial(state, how = 'skipped', minute = state.clock.minute) {
   if (!tutorialActive(state)) return [];
   state.flags.tutorial = how;
   earn(state, 'rewards', ECONOMY.tutorialReward);
-  return [{ type: 'tutorial-done', how, coins: ECONOMY.tutorialReward }, ...fillGoals(state)];
+  return [{ type: 'tutorial-done', how, coins: ECONOMY.tutorialReward }, ...fillGoals(state, minute)];
 }
 
 /** Where the tutorial points now: an enclosure, an animal, the feeder, a pile, or a button. */
@@ -89,8 +95,9 @@ export function tutorialTarget(state) {
   const s = tutorialStep(state);
   if (!s || !tutorialActive(state)) return null;
   const t = tutorialOf(state);
-  if (s.id === 'walk' || s.id === 'clean') return { kind: 'enclosure', id: t.enclosure };
-  if (s.id === 'feed') return { kind: 'feeder', id: t.enclosure };
+  const pen = tutorialPen(state)?.id ?? t.enclosure;
+  if (s.id === 'walk' || s.id === 'clean') return { kind: 'enclosure', id: pen };
+  if (s.id === 'feed') return { kind: 'feeder', id: pen };
   if (s.id === 'name' || s.id === 'treat') return { kind: 'animal', id: t.sheep };
   if (s.id === 'goat') return { kind: 'button', id: 'shop' };
   return { kind: 'button', id: 'stats' };
@@ -185,7 +192,7 @@ export function goalCandidates(state) {
  * Tops the active goals up to three, picking fitting ones by the seed (never two of a kind at once).
  * @returns {object[]} events
  */
-export function fillGoals(state) {
+export function fillGoals(state, minute = state.clock.minute) {
   if (tutorialActive(state)) return [];
   const pr = progressOf(state);
   const events = [];
@@ -200,7 +207,7 @@ export function fillGoals(state) {
     while (r >= weights[i] && i < pool.length - 1) r -= weights[i++];
     const c = pool[i];
     const [lo, hi] = ECONOMY.goalStars;
-    const g = { id: pr.goalSerial++, ...c, stars: rng.int(lo, hi), since: state.clock.minute };
+    const g = { id: pr.goalSerial++, ...c, stars: rng.int(lo, hi), since: minute };
     pr.goals.push(g);
     events.push({ type: 'goal-new', goal: g.id });
   }
@@ -208,10 +215,11 @@ export function fillGoals(state) {
 }
 
 /**
- * Finishes the goals that are reached (stars and XP, PRD §12.2) and replaces them.
+ * Finishes the goals that are reached (stars and XP, PRD §12.2) and replaces them. `minute`: the hour being run
+ * (several can run in one frame), so the session and `runHours` set and expire goals alike.
  * @returns {object[]} events
  */
-export function checkGoals(state) {
+export function checkGoals(state, minute = state.clock.minute) {
   if (tutorialActive(state)) return [];
   const pr = progressOf(state);
   const events = [];
@@ -219,7 +227,7 @@ export function checkGoals(state) {
     const [have, need] = goalProgress(state, g);
     if (have < need) {
       // A goal still open after a while (out of reach for now, or its species left) makes way for one that fits.
-      if (state.clock.minute - (g.since ?? state.clock.minute) >= ECONOMY.goalDays * MINUTES_PER_DAY) {
+      if (minute - (g.since ?? minute) >= ECONOMY.goalDays * MINUTES_PER_DAY) {
         pr.goals = pr.goals.filter((x) => x !== g);
         events.push({ type: 'goal-expired', goal: g });
       }
@@ -232,7 +240,7 @@ export function checkGoals(state) {
     events.push({ type: 'goal-done', goal: g, stars: g.stars, xp });
     events.push(...addXp(state, xp));
   }
-  events.push(...fillGoals(state));
+  events.push(...fillGoals(state, minute));
   return events;
 }
 

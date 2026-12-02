@@ -27,6 +27,22 @@ export function holidayOn({ month, day }) {
 /** The holiday of a JS Date (the device's local date), or null. */
 export const holidayOfDate = (date) => holidayOn({ month: date.getMonth() + 1, day: date.getDate() });
 
+/**
+ * Which season of a holiday a date belongs to, as `id:year` with the year the season starts in: Christmas from
+ * 1 December to 6 January is one season, so 3 January counts as the year before. The game keys its once-a-season
+ * toast on it. Null without a holiday.
+ * @param {Date} date the device's local date
+ * @param {keyof typeof HOLIDAYS | null} [id] the holiday (a forced one, say); by default the date's
+ */
+export function holidaySeasonKey(date, id = holidayOfDate(date)) {
+  if (!id || !HOLIDAYS[id]) return null;
+  const { from, to } = HOLIDAYS[id];
+  const now = md([date.getMonth() + 1, date.getDate()]);
+  // A season that runs over the new year: its days before the start date belong to the year before.
+  const wraps = md(from) > md(to);
+  return `${id}:${date.getFullYear() - (wraps && now < md(from) ? 1 : 0)}`;
+}
+
 /** The holiday decorations, by holiday, in shop order. */
 export const seasonalOf = (holiday) => Object.keys(FOOTPRINTS).filter((k) => FOOTPRINTS[k].group === 'seasonal' && FOOTPRINTS[k].holiday === holiday);
 

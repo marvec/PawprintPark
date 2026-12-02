@@ -1259,6 +1259,8 @@ const EN = {
   'animal.goCatch': 'Go to it',
   'part.reason.escaped': 'Catch it first.',
   'move.reason.escaped': 'Catch it first',
+  'move.reason.tutorial': 'She stays in her pen while the tutorial runs',
+  'part.reason.bought': 'Only animals born in your zoo can go to partner zoos.',
   // The welfare inspector (PRD §13.3).
   'event.inspector': 'The welfare inspector is here. They’ll grade the zoo this afternoon.',
   'inspection.title': 'Welfare inspection',

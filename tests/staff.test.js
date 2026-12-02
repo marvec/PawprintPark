@@ -222,6 +222,26 @@ describe('wages and missed paydays (PRD §9, §11.4)', () => {
     expect(monthlyWages(s)).toBe(m.wage);
   });
 
+  test('someone let go is paid for the days since the last payday, never past the coins there are', () => {
+    const { s } = zoo();
+    const month = DAYS_PER_MONTH * MINUTES_PER_DAY;
+    const m = hireRole(s, 'caretaker');
+    m.hired -= 3 * month;
+    const start = Math.floor(s.clock.minute / month) * month;
+    const minute = start + 3 * MINUTES_PER_DAY;
+    const coins = s.coins;
+    const due = Math.round(m.wage * (3 / DAYS_PER_MONTH));
+    expect(fire(s, m.id, minute)).toMatchObject({ ok: true, paid: due });
+    expect(coins - s.coins).toBe(due);
+    expect(s.ledger.month.expenses.wages).toBe(due);
+    // Short of coins: what there is, and no debt.
+    const n = hireRole(s, 'janitor');
+    n.hired = start;
+    s.coins = 5;
+    expect(fire(s, n.id, minute)).toMatchObject({ ok: true, paid: 5 });
+    expect(s.coins).toBe(0);
+  });
+
   test('a missed payday makes staff unpaid (they work less, and an alert warns); a second one and they quit', async () => {
     const { s } = zoo();
     const m = hireRole(s, 'caretaker');

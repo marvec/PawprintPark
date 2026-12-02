@@ -74,5 +74,7 @@ export function upgradeEnclosure(state, part) {
   if (state.coins < cost) return { ok: false, reason: 'coins', cost };
   spend(state, 'building', cost);
   p.upgrade = (p.upgrade ?? 0) + 1;
+  // A joined enclosure's upgrade is paid for every part, so each part keeps it after a split (joining.js).
+  if (p.joined == null) for (const q of partsOf(state, p)) if (typeof q.ownUpgrade === 'number') q.ownUpgrade = Math.max(q.ownUpgrade, p.upgrade);
   return { ok: true, cost, level: p.upgrade };
 }

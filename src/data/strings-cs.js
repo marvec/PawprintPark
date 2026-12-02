@@ -1252,6 +1252,8 @@ export const CS = {
   'animal.goCatch': 'Jít k němu',
   'part.reason.escaped': 'Nejdřív ho chyť.',
   'move.reason.escaped': 'Nejdřív ho chyť',
+  'move.reason.tutorial': 'Během výuky zůstává ve svém výběhu',
+  'part.reason.bought': 'Do partnerských zoo můžeš poslat jen zvířata narozená ve tvé zoo.',
   // The welfare inspector (PRD §13.3).
   'event.inspector': 'Přijel inspektor péče o zvířata. Odpoledne zoo ohodnotí.',
   'inspection.title': 'Inspekce péče o zvířata',

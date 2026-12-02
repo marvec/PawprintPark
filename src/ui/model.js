@@ -207,7 +207,7 @@ export function animalModel(ctx, session, id) {
     return { kind, possible: !!by, chute: by === 'chute', chore: c ?? null };
   });
   const ill = a.illness;
-  const call = st.vetCalls.find((c) => c.animal === a.id);
+  const call = st.vetCalls.find((c) => c.animal === a.id && c.kind !== 'tranquilliser');
   const vet = canCallVet(st, a);
   const med = ill ? canMedicate(st, a) : null;
   return {
@@ -409,7 +409,7 @@ export function listingModel(state, id, place = null) {
 export function partModel(ctx, state, id, how) {
   const a = state.animals.find((b) => b.id === id);
   if (!a) return null;
-  const can = canPart(state, id);
+  const can = canPart(state, id, state.clock.minute, how);
   return { id, how, name: animalName(ctx, a), species: a.species, ok: can.ok, reason: can.ok ? null : can.reason, price: can.price, stars: can.stars, rep: can.rep };
 }
 

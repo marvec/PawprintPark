@@ -126,14 +126,16 @@ export function zoneIds(state, m) {
 
 /**
  * Enclosures that are sold, or joined into another, leave every area and everyone's picked enclosures. A person
- * whose picked enclosures are all gone works in the whole zoo.
+ * whose picked enclosures are all gone works in the whole zoo. With `into` (joining: the head's id) the gone ones
+ * are replaced by it, never twice in one list.
  */
-export function leaveZones(state, ids) {
+export function leaveZones(state, ids, into = null) {
   const gone = new Set(ids);
-  for (const a of areasOf(state)) a.enclosures = a.enclosures.filter((e) => !gone.has(e));
+  const swap = (list) => [...new Set(list.map((e) => (gone.has(e) ? into : e)))].filter((e) => e != null);
+  for (const a of areasOf(state)) a.enclosures = swap(a.enclosures);
   for (const m of state.staff ?? []) {
     if (!m.zone) continue;
-    const zone = m.zone.filter((e) => !gone.has(e));
+    const zone = swap(m.zone);
     m.zone = zone.length ? zone : null;
   }
 }

@@ -63,7 +63,7 @@ import { downloadDataUrl, sharePicture } from '../engine/platform.js';
 import { spatialStep } from '../ui/focus.js';
 import pkg from '../../package.json';
 import { callIn } from '../data/calls.js';
-import { holidayOfDate } from '../core/holidays.js';
+import { holidayOfDate, holidaySeasonKey } from '../core/holidays.js';
 
 const NAME_MAX = 28;
 const NAME_IDEAS = 8;
@@ -1456,7 +1456,7 @@ export function createGame(env) {
   function setHoliday(h) {
     const id = session.setHoliday(h);
     view?.setHoliday(id);
-    const key = `${id}:${new Date().getFullYear()}`;
+    const key = holidaySeasonKey(new Date(), id);
     if (id && session.state.flags.holidaySeen !== key) {
       session.state.flags.holidaySeen = key;
       flash(strings.t(`toast.holiday.${id}`), 'gift');

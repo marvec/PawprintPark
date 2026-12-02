@@ -43,6 +43,7 @@ export const fatal = (ill, minute) => ill?.severity === 'critical' && !underVetC
 
 function cure(a, minute, outcome) {
   a.history.push({ illness: a.illness.id, severity: a.illness.severity, minute, outcome });
+  if (a.history.length > CARE.historyKept) a.history.splice(0, a.history.length - CARE.historyKept);
   a.illness = null;
 }
 
@@ -91,7 +92,7 @@ export const vetCost = (species) => ECONOMY.vetBase + ECONOMY.vetPerTier * tierO
 export function canCallVet(state, a) {
   const cost = vetCost(a.species);
   if (!a.illness) return { ok: false, reason: 'well', cost };
-  if ((state.vetCalls ?? []).some((c) => c.animal === a.id)) return { ok: false, reason: 'called', cost };
+  if ((state.vetCalls ?? []).some((c) => c.animal === a.id && c.kind !== 'tranquilliser')) return { ok: false, reason: 'called', cost };
   if (state.coins < cost) return { ok: false, reason: 'coins', cost };
   return { ok: true, cost };
 }

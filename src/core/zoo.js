@@ -9,6 +9,7 @@ import { rewardEvents } from './progression.js';
 import { onShift, staffHour, zoneOf } from './staff.js';
 import { escapesHour, staffCatch } from './escapes.js';
 import { inspectionHour, inspectorArrives } from './inspection.js';
+import { rollMarket } from './market.js';
 import { tutorialGentle } from './care.js';
 import { DAYS_PER_MONTH, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_HOUR } from './time.js';
 
@@ -21,6 +22,8 @@ import { DAYS_PER_MONTH, DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_HOUR } from '
  * @returns {object[]} events, in order
  */
 export function runHour(state, hour) {
+  // A new market week stores its level and tutorial before anything this hour changes them (market.js).
+  rollMarket(state, hour * MINUTES_PER_HOUR);
   const events = tickHour(state, hour);
   const gentle = tutorialGentle(state);
   // Animals get out through broken fences (escapes.js, PRD §13.2).
@@ -51,7 +54,7 @@ export function runHour(state, hour) {
  * action and every frame while the tutorial runs.
  */
 export function checkProgress(state, minute = state.clock.minute, achievements = true) {
-  const events = [...tickTutorial(state), ...checkGoals(state)];
+  const events = [...tickTutorial(state, minute), ...checkGoals(state, minute)];
   if (achievements) events.push(...checkAchievements(state, minute));
   return events;
 }
