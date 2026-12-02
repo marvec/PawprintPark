@@ -1135,4 +1135,7 @@ found one bug: brushing an animal threw on its toast (the chore asked for an ico
   `bun scripts/big-zoo.js`.
   *Done in milestone 12:* enclosures far from the focus and, zoomed out, the crowd cast no shadows
   (`DRAW.enclosureShadow`, `DRAW.crowdShadow`; `gameView.test.js › … › far enclosures and, zoomed out, the crowd cast
-  no shadows…`). MEASURE_PLACEHOLDER
+  no shadows…`). Measured again on High (`bun scripts/big-zoo.js --tiers=high`, 103 enclosures, 1,100 animals): the
+  overview went from 2.15M triangles (shadow pass 1.16M) to 1.89M (875k), with 449 draws (459); near and mid moved
+  by under 5% (1.0M and 1.3M), as their enclosures are close enough to keep their shadows. The fences themselves
+  stay as they are; a coarser fence far out is left for after v1 if real devices need it.
