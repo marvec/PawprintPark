@@ -322,7 +322,8 @@ Adding real purchases would be a separate decision with its own legal review.
 
 - **Sell** for ZooCoins. The price depends on species rarity, age, health and happiness.
 - **Transfer to a partner zoo**: no coins, but **stars and reputation**. This is the "good" option for surplus
-  animals.
+  animals. Only animals born in the zoo can be transferred (milestone 12: otherwise buying a cheap animal and
+  transferring it turned coins into stars).
 
 ### 11.8 Statistics page
 

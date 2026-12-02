@@ -187,7 +187,8 @@ Every v1 species has its own price inside its tier's band (`animalPrices`): the 
 matters if the rule changes.
 
 **Transfer to a partner zoo:** ⌈tier ÷ 2⌉ stars plus 1–3 reputation (tiers 1–2: 1, 3–5: 2, 6 and up: 3), and no
-coins. The reputation also counts in the target for a year, fading (§6).
+coins. The reputation also counts in the target for a year, fading (§6). Only animals born in the zoo can be
+transferred (milestone 12): a 50 Z rabbit bought and transferred at once was a star for half its price.
 
 **The market** lists 8 animals a week (a week is 7 in-game days, the same as a month), picked from the unlocked
 species by the seed and the week, rarer ones less often. It also shows silhouettes of the next two species to unlock

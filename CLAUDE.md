@@ -154,7 +154,7 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     one stands step, and refuses saves from newer versions.
   - State keys: `version`, `seed`, `name`, `clock`, `coins`, `stars`, `plots`, `placements` (enclosures carry
     `biome`, `name`, `care`, `equipment` and `upgrade`; a part of a joined enclosure carries `joined`, its head's id,
-    and only its `equipment`), `animals`, `remembered` (animals that died), `store`
+    only its `equipment`, and `ownUpgrade`, its own habitat level, given back on a split), `animals`, `remembered` (animals that died), `store`
     (`food` portions and `medicine` doses in the storehouse, its upgrade `level`, `spoil` fractions), `vetCalls`
     (`animal`, `arrive`, `kind`: `tranquilliser` for an animal on the loose), `keeper` (`x`, `z` in tiles, `facing`),
     `flags` (`tutorial`: `active` keeps animals from dying, then `done` or `skipped`; `feeSet`; `holidaySeen`, the
@@ -162,7 +162,7 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     next level), `reputation` (0–100), `prices` (slider steps 0–4, 2 fair: `entrance`, `stands` and `tickets` by kind),
     `loan`, `inspection` (the last inspection's score), `ledger` (the books:
     this `month`'s income and expenses by category, the last 12 `months`, the last 28 `days` of visitors, `today`),
-    `market` (`week`, the listings `bought`), `progress` (species `owned` and `bred`, `births`, the active `goals`,
+    `market` (`week`, the listings `bought`, and the `level` and `tutorial` the week's listings were drawn for), `progress` (species `owned` and `bred`, `births`, the active `goals`,
     `achievements`, `awards`, conservation `projects`, `transfers`, `tips` seen, fading reputation `boosts`, this
     `year`'s measures for the awards and its `escapes` and `incidents`, the inspector's last `inspections`), `tutorial` (`sheep`, `enclosure`, steps `done`), `staff` (employees: `id`,
     `role`, `name`, `seed`, `quality` 1–5, `speed`, `wage`, `zone` (enclosure ids or null for the whole zoo), `area` (a work
@@ -173,7 +173,7 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     `litter` pieces, `toilets` cleanliness, `happiness`, `dayVisitors`, the day's happiness sums, this month's `sales`
     per stand and tickets per attraction) and `work` (points worked per role, `day` and `last`).
   - An animal: `id`, `species`, `sex`, `name`, `seed`, `enclosure`, `bornMinute`, `stats` (`happiness`, `health`,
-    `food`, `water`, 0–100 with 100 good), `illness` (`id`, `severity`, `visits`/`needed`, `nextCheck`), `history`,
+    `food`, `water`, 0–100 with 100 good), `illness` (`id`, `severity`, `visits`/`needed`, `nextCheck`), `history` (the newest `CARE.historyKept`),
     `traits`, `breeding`, `pregnancy` (`father`, `due`, `litter`), `parents`, `origin`, `care` (last pet, brush,
     treat), `ate`, `overfed`, `lastAte`, `lastDrank`, `restUntil`, `inbred`, `mate`, `incident` (the last visitor
     incident: `kind`, `minute`), `escape` (on the loose: `minute`, `x`, `z` in tiles; null at home).
@@ -249,7 +249,7 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     litter on the paths; `visitorHappiness` is the crowd's mood.
   - `src/core/staff.js` (PRD §9): `ROLES`, `hiringList` (candidates per role from the seed and the week),
     `wageOf`, `capacityOf` (work points for caretakers and janitors, enclosures for guards, animals for vets; quality ×
-    speed; less when unpaid), `hire`, `fire`, `setZone`, `setShift` (night needs a bed in the staff quarters:
+    speed; less when unpaid), `hire`, `fire` (pays the days worked since the last payday), `setZone`, `setShift` (night needs a bed in the staff quarters:
     `nightBeds`), `onShift`, `zoneOf` (a work area's enclosures, the person's own, or all), `guardCoverage`, `staffHour` (each hour of a shift: caretakers feed, water,
     pick up poop and clean, janitors repair fences, clean the toilets and pick up litter, vets check and treat, all
     through `doChore`/`vetVisit` and without XP), `staffDay`, `payday` (paid in hiring order while the coins last;
@@ -259,8 +259,8 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     share. `AREA_COLORS` (8, so at most 8 areas), `createArea`, `renameArea`, `setAreaColor`, `setAreaEnclosures`,
     `toggleAreaEnclosure` (a joined part counts as its head), `deleteArea` (its people back to the whole zoo), `setArea`
     (drops the person's own picked enclosures; `setZone` drops the area), `zoneIds` (an empty area works like the
-    whole zoo), `staffInArea`, `leaveZones` (sold and joined-in enclosures leave the areas and the picked zones;
-    called by `sellPlacement` and `joinEnclosures`).
+    whole zoo), `staffInArea`, `leaveZones(state, ids, into)` (sold enclosures leave the areas and the picked zones; joined-in
+    ones are replaced by the head, `into`; called by `sellPlacement` and `joinEnclosures`).
   - `src/core/visitors.js` (PRD §10): the whole crowd. `crowdHour` (arrivals stay `stayHours`; each stand type sells
     at its own price step and costs its goods, each attraction sells tickets at its step (income `rides`); litter the bins don't catch; the toilets get dirty; the hour's
     happiness), `crowdClosed`, `crowdDay` (litter fades), `needScores` (hunger, thirst, toilet, rest, fun from the
@@ -286,14 +286,18 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
       `inspectionGrades` (welfare, cleanliness, safety with what cost it), `gradeOf`, `inspect` (stars, reputation and
       XP, or a fine), `inspectionHour`/`inspectorArrives` (run by `runHour`), `forceInspection` (dev helper).
     - `src/core/holidays.js`: `holidayOn({ month, day })`, `holidayOfDate(date)` (Halloween 15 Oct–2 Nov, Christmas
-      1 Dec–6 Jan: `HOLIDAYS` in world.js), `seasonalOf(holiday)`, `holidayOfPiece`. Holiday decorations are
+      1 Dec–6 Jan: `HOLIDAYS` in world.js), `seasonalOf(holiday)`, `holidayOfPiece`, `holidaySeasonKey(date, id)` (the year a season starts, so
+      Christmas over New Year is one season: the holiday toast's key). Holiday decorations are
       `FOOTPRINTS` of the `seasonal` group with their `holiday`; `checkPlace`/`placeItem` take `{ holiday }` and sell
       them only then (`build.reason.holiday`); the session holds the day's holiday (`setHoliday`), which the page
       takes from the device's date.
-  - `src/core/market.js`: `marketOf` (8 listings a week from the seed and the week, a goat pair during the tutorial,
+  - `src/core/market.js`: `marketOf` (8 listings a week from the seed and the week, a goat pair during the tutorial, drawn
+    for the level and tutorial stored when the week began (`rollMarket`, at the start of `runHour`),
     locked and "Coming soon" silhouettes), `fitOf`, `buyListing`, `moveAnimal`, `sellPrice`, `sellAnimal`,
-    `transferAnimal`, `canPart` (babies and the tutorial's sheep stay), `bredForSale`.
-  - `src/core/goals.js`: the tutorial (`tutorialSteps`, `tickTutorial`, `endTutorial`, `tutorialTarget`), goals
+    `transferAnimal`, `canPart(state, id, minute, how)` (babies and the tutorial's sheep stay; only animals born in
+    the zoo can be transferred: reason `bought`; the tutorial's sheep can't move pens while the tutorial runs), `bredForSale`.
+  - `src/core/goals.js`: the tutorial (`tutorialSteps`, `tickTutorial`, `endTutorial`, `tutorialTarget`, `tutorialPen`: the
+    sheep's pen, or its head once joined), goals
     (`fillGoals`, `checkGoals`, `goalProgress`; three at once, replaced when done or after 21 days), achievements
     (`achievementsOf`, `checkAchievements`), awards (`yearAwards`), tips (`TIPS`, `pendingTip`, `seeTip`).
   - `src/core/chores.js` also has the visitors' mess: `toilet` (at a toilet's door) and `litter` (anywhere outside
