@@ -62,8 +62,9 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   N alerts, T quick-travel, Q/R turn, +/−/wheel zoom, V overview, 0–3 speed, F skip the night, B shop, I statistics,
   K staff (hire, the team, work zones, work areas, shifts), G goals (achievements, awards), Z Zoopedia, C photo mode
   (WASD move, Q/E turn, R/F tilt, +/− zoom, Space or Enter shoots, G grid, T light, Esc or C leaves; the right mouse
-  button or Shift and drag turns and tilts), Esc/P menu; in every dialog the arrows move the focus between buttons by
-  where they are and Enter or Space presses; the price
+  button or Shift and drag turns and tilts), Esc/P menu (P only from play and the pause menu); in every dialog the arrows move the focus between
+  buttons by where they are, Enter or Space presses, Tab stays inside the dialog, and the keyboard's focus survives a
+  redraw; the price
   sliders (the entrance fee, each stand type and each ride, on the Prices dialog's three tabs) take the arrow keys and
   Enter; the work areas sheet opens over the overview, and tapping an enclosure there puts it into the area being
   edited or takes it out; the shop's Facilities and Decorations (with the
@@ -71,7 +72,8 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   build mode R rotates, Enter places, M moves, X sells, I opens the enclosure's panel, J joins it with a neighbour (J
   again picks the next one, Enter joins), U splits a joined one, and Q/E turn. Mouse and touch:
   click or tap an animal for its panel, anywhere else to walk; drag to pan, pinch to zoom, the joystick and the action
-  button; in the overview tap an enclosure to pick it. Joining: Join in the build bar, then click (or tap, then Join)
+  button (on desktop the chore prompt is that button: click it, or hold it to catch); the dock's Go to button opens
+  quick-travel; in the overview tap an enclosure to pick it. Joining: Join in the build bar, then click (or tap, then Join)
   the neighbour, which shows green or red. Tapping an alert or a place in the "Go to" list quick-travels.
 - `/mockups/audio/` (`src/mockups/audio/`): **audio review page** (milestone 11, PRD §16). Every v1 species' call
   (grouped by biome, with its body plan's voice and parameters; baby and random-individual options), the day and night
@@ -363,7 +365,8 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   `placesFor`, `moveModel`, `partModel`, `goalsModel`, `recordsModel`, `pricesModel`, `statsModel`,
   `conservationModel`, `visitorsModel`, `piecesModel`, `staffModel`, `zonesModel`, `areasModel`, `speedPips`), `zoopedia.js`
   (milestone 11: `zoopediaSheet`, `speciesPage`, `photoLayer`, `settingsSheet`, `ZOOPEDIA_BIOMES`), `focus.js`
-  (`spatialStep`: the arrow keys move the focus by screen position in every dialog), `staff.js` (the staff
+  (`spatialStep`: the arrow keys move the focus by screen position in every dialog; `focusSelector` finds a control
+  again after a redraw; `tabStep` keeps Tab inside a dialog; `FOCUSABLE`), `staff.js` (the staff
   sheet's Hire and Your team tabs, the work-zone sheet (an area, the whole zoo or picked enclosures), the work areas
   sheet (`areasSheet`: the list, the name, colour, people and enclosures of the one picked), the shop's Facilities and Decorations sections with the
   holiday decorations during a holiday and the landmarks), `economy.js` (the shop's Animals and Conservation sections, a market listing, moving, selling
@@ -392,7 +395,9 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   `portraits.js` (species pictures
   for the panels from the game's renderer; silhouettes for locked and unbuilt species), `camera.js`
   (the 3/4 follow camera: `NEAR_DIST`, `OVERVIEW_DIST`, 90° turns, pan), `saves.js` (slots on localStorage, the
-  last slot played, thumbnails). Autosave runs every in-game day, on going to the background and on `pagehide`.
+  last slot played, thumbnails). Autosave runs every in-game day, on going to the background and on `pagehide`; loading or starting another zoo,
+  or exporting the current one, saves it first. A last zoo that fails to load opens the slots with the error. Photo
+  pictures the zoo no longer lists are pruned on loading.
 - `src/data/world.js`: map, plot and start-area sizes, `ENCLOSURE_SIZES`, `BIOMES` (16, the first 8 in v1; ids
   match `species.js`), `FOOTPRINTS` (the gate, the 14 facilities, the 18 landmarks, the 10 decorations (`path: false`)
   and the trophy shelf and conservation wall (`entrance`) in tiles, each with its `group`;
