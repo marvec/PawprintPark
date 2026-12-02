@@ -17,6 +17,7 @@ import { QUALITY, QUALITY_NAMES, defaultQuality } from '../../data/quality.js';
 import { BIOMES, ENCLOSURE_SIZES } from '../../data/world.js';
 import { initPlatform, isTouch, reducedMotion } from '../../engine/platform.js';
 import { createRenderer } from '../../engine/renderer.js';
+import { createPost } from '../../engine/post.js';
 import { animate, buildAnimal } from '../../scene/animals/index.js';
 import { TIMES, WEATHERS, createAtmosphere } from '../../scene/world/atmosphere.js';
 import { buildWorldScene, groundY, TILE } from '../../scene/world/index.js';
@@ -396,6 +397,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'l') toggle('labels');
   else if (k === 'x') setQuality(cycle([...QUALITY_NAMES], state.quality));
   else if (k === 'h') togglePanel();
+  else if (k === 'p') post.on = !post.on;
   else return;
   e.preventDefault();
 });
@@ -492,6 +494,9 @@ const projView = new THREE.Matrix4();
 const sphere = new THREE.Sphere(new THREE.Vector3(), 4);
 const KEEPER_WALK = { x: 120.5 * TILE, z0: 226.5 * TILE, z1: 235 * TILE, speed: 1.3 };
 
+/** Post-processing on review (PRD §17): `post=1`; P toggles it. */
+const post = { on: params.get('post') === '1', fx: null, renderer: null };
+
 const view = createRenderer(canvas, {
   quality: state.quality,
   scene,
@@ -551,7 +556,15 @@ const view = createRenderer(canvas, {
     }
   },
   render(renderer) {
-    renderer.render(scene, camera);
+    // Post-processing on review (`post=1`, High only): a light bloom and a soft vignette.
+    if (post.on && state.quality === 'high') {
+      if (post.renderer !== renderer) {
+        post.fx?.dispose();
+        post.fx = createPost(renderer, scene, camera);
+        post.renderer = renderer;
+      }
+      post.fx.render();
+    } else renderer.render(scene, camera);
     labelLayer.render(scene, camera);
   },
 });

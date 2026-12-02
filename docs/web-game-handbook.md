@@ -156,7 +156,7 @@ What we learned:
   low-poly, voxel, toy-like or abstract characters, or no humans at all.
 - Post-processing (GTAO + bloom) is what made it look "real", and it is also the first thing phones can't afford.
 
-### 5.3 Three.js: recommended setup (not yet proven in a shipped game)
+### 5.3 Three.js: recommended setup (proven in Pawprint Park v1, §18)
 
 - **Bundle `three` from npm** (`bun add three@<exact>`) rather than loading it from a CDN. The game must work offline
   and inside the app, and a CDN import map does neither. Import addons from `three/examples/jsm/...` (or
@@ -517,6 +517,10 @@ await cp('public', 'dist', { recursive: true });
 | Weird glyphs or boxes | A character with no glyph in the bitmap font: the font test catches it |
 | Store rejection risks | Outside payment links, fake checkouts, exact alarms, missing privacy policy |
 | Background tab "frozen" during automation | rAF paused: drive it with `__step()` |
+| A second `WebGLRenderer` on a canvas leaks everything | One renderer for the canvas's life; change tiers in place (§18) |
+| Portraits or thumbnails blank after a mobile background | The context was lost: don't cache reads while `isContextLost()` |
+| Keyboard focus jumps to the top after any change | `innerHTML` re-render: restore focus by the control's identity |
+| A goal or timer differs between the game and the sim | It read `clock.minute` inside hourly work: pass the hour's minute |
 | A test passes but proves nothing | Mutation-check it; assert on recorded draw calls, not on "no exception" |
 
 ---
@@ -545,3 +549,67 @@ await cp('public', 'dist', { recursive: true });
 7. A first test suite: core determinism, a scene-builder test, the bundle-strips-dev-helpers test, a smoke test of the
    main loop with random input.
 8. Push, and watch the first Pages deploy go green.
+
+---
+
+## 18. Lessons from Pawprint Park (v1, November–December 2026)
+
+Pawprint Park is the first game built on this handbook: a 3D zoo builder in Three.js, 12 milestones from
+foundations to the v1 wrap-up. §5.3's "not yet proven" setup held up: `three` from npm, code-built geometry,
+canvas-painted textures, `RoomEnvironment` + PMREM, a DOM HUD, quality tiers, context loss and background pausing.
+What it added:
+
+**Process**
+
+- **Mockup pages per look, approved before the systems** (world, HUD, people, audio): every later milestone built on
+  an approved look, and the review notes on the mockups were cheap to act on. Keep the mockups alive as dev pages.
+- **The pacing simulation plays the real core** (`bun run sim`): a scripted player with profiles (careless, greedy,
+  cautious) over 100 hours of play in about 90 seconds. It catches stalls and bankruptcies; it can't replace
+  testers for how the pacing feels, so log the gaps and tune after release.
+- **A fresh-context review per dimension** (correctness, pure core and determinism, saves, dispose and context loss,
+  input parity) at the end of v1 found about 50 real defects that 12 milestones of tests had missed, most of them
+  at the seams: an exploit through two fair rules (buy a cheap animal, transfer it for a star), state that merges and
+  splits (a habitat level copied by joining then splitting), timestamps taken from the frame instead of the hour,
+  and UI flows only one input could reach. Give each reviewer one dimension and ask for reproductions.
+- **Parallel agents in separate git worktrees**, one per disjoint set of files, then merged: no agent breaks
+  another's test run halfway through an edit.
+- **Debug helpers that play, not just jump**: `__pawprint.midGame()` builds a zoo and lets the real core run its
+  days; the first-hour screenshots (`game-shots.js --set=m12`) walk the keeper and do the chores through the session
+  without rendering, which is fast even in software-rendered headless Chrome.
+
+**Core and saves**
+
+- **Pass the hour's minute down**, never read `clock.minute` inside hourly work: several hours can run in one frame,
+  so timestamps otherwise depend on the frame rate and the game and the simulation disagree.
+- **Weekly generated content must freeze its inputs at the week's start** (the level, the tutorial): ids by position
+  in a list that is regenerated from changing inputs point at different things after a level-up.
+- **Seasons that span New Year need their own key** (the year the season starts), not the calendar year.
+- **Every conversion between currencies is an exploit until proven otherwise**: check each path from coins to stars
+  (and back) through every action that gives a reward.
+- **What a join merges, a split must give back** (per-part upgrades), and what leaves (a fired employee) must settle
+  (wages due).
+- **Cap per-entity logs** (an animal's history): saves live in a 5 MB origin quota.
+- Save before switching or exporting a slot; autosave by in-game day isn't enough when the clock is paused.
+
+**Three.js**
+
+- **One `WebGLRenderer` for the canvas's life.** A second renderer on the same context makes every later `dispose()`
+  a no-op (the old renderer's listeners hold the resources). Change the pixel ratio and shadows in place; antialias
+  is fixed when the context is created.
+- **Shared `BufferAttribute`s across geometries**: disposing a wrapper geometry deletes the shared GL buffers too.
+  Dispose only what the layer owns. `InstancedMesh.dispose()` frees the instance buffer; disposing its geometry
+  doesn't.
+- **While the context is lost**, render-target reads return zeros: don't cache portraits or save thumbnails then.
+- **Layers flicker from far away**: lift paths and floors a few centimetres and scale the camera's near plane with
+  the zoom; then stand everything on the drawn surface (`createSurface`), not on the bare terrain, or feet sink.
+- **Drawing a big world is a pure function** of the world, the camera and the tier (`chooseDrawn`), with a margin at
+  every switch so nothing flickers; shadows come from a low mesh only the shadow camera sees (a layer).
+
+**DOM HUD**
+
+- **Re-rendering with `innerHTML` loses the focus, a slider's drag and an IME composition**: restore the focus by the
+  control's identity, update sliders and search results in place, and skip while `isComposing`.
+- **Every key-only prompt needs a clickable twin** (the chore prompt), and every hold needs releasing on `blur`,
+  `pointercancel` and its own `pointerId` only.
+- **Global hotkeys must stop at dialogs** (P for pause dropped a naming dialog), Tab must stay inside a modal, and
+  text fields must not auto-focus on touch (the soft keyboard covers the screen).

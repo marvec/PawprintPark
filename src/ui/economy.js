@@ -315,7 +315,7 @@ export function goalsSheet(ctx, goals, records, tab = 'goals') {
   } else {
     body = records.awards.length
       ? `<p class="hint">${ctx.t('awards.hint')}</p><ul class="awards">${records.awards
-          .map((a) => `<li class="award g${a.grade}"><span class="trophy">${icon('trophy', { size: 26 })}</span><span><b>${ctx.t(`award.${a.id}`)}</b><small>${ctx.t('awards.year', { year: a.year })} · ${ctx.t(`award.grade.${a.grade}`)}</small></span></li>`)
+          .map((a) => `<li class="award g${a.grade}"><span class="trophy">${icon('trophy', { size: 26 })}</span><span><b>${ctx.t(`award.${a.id}`)}</b><small>${ctx.t('awards.year', { year: a.year, zoo: esc(records.zoo ?? '') })} · ${ctx.t(`award.grade.${a.grade}`)}</small></span></li>`)
           .join('')}</ul>`
       : `<p class="hint">${ctx.t('awards.none')}</p>`;
   }

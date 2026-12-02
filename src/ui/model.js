@@ -436,6 +436,7 @@ export function recordsModel(state) {
     achievements: achievementsOf(state).map((a) => ({ id: a.id, have: a.have, count: a.count, earned: a.earned != null })),
     awards: [...pr.awards].reverse(),
     goalsDone: pr.goalsDone,
+    zoo: state.name,
   };
 }
 

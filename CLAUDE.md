@@ -42,7 +42,7 @@ bun scripts/world-mockup-shots.js [--only=a,b]   # world mockup screenshots, Hig
 bun scripts/ui-mockup-shots.js [--only=phone,desktop] [--screens=hud,shop]   # UI mockup screenshots → docs/mockups/ui/
 bun scripts/people-mockup-shots.js [--only=a,b] [--perf] [--perf=landmarks]   # people and buildings mockup, High and Low → docs/mockups/people/; --perf prints the crowd's cost per tier, --perf=landmarks each landmark's own cost per tier
 bun scripts/big-zoo.js [--tiers=low,medium,high] [--phone]   # a late-game zoo (__pawprint.fillZoo) at each tier from near, mid and overview: screenshots, perf.json and the checklist's table → docs/game/m10/
-bun scripts/game-shots.js [--set=m08] [--only=desktop,phone] [--shots=walk,build]   # game screenshots → docs/game/<set>/ (m04 world and build mode, m05 animals, care and joining, m06 the tutorial, shop, market, statistics, prices, goals, level-up, m08 a busy zoo: staff, visitors, facilities, landmarks, the shelf and the wall, the staff sheet, m08b work areas, the prices per stand type and ride, ticket income, m09 events: an escape and its catch, a lion and the tranquilliser, the inspector and their reports, snow, a heat wave, the zoo at Halloween and Christmas, m11 the Zoopedia, photo mode, settings and the controls help in English and Czech, storage nearly full), and a save-reload check; the game is shown in English (`lang=en`)
+bun scripts/game-shots.js [--set=m08] [--only=desktop,phone] [--shots=walk,build]   # game screenshots → docs/game/<set>/ (m04 world and build mode, m05 animals, care and joining, m06 the tutorial, shop, market, statistics, prices, goals, level-up, m08 a busy zoo: staff, visitors, facilities, landmarks, the shelf and the wall, the staff sheet, m08b work areas, the prices per stand type and ride, ticket income, m09 events: an escape and its catch, a lion and the tranquilliser, the inspector and their reports, snow, a heat wave, the zoo at Halloween and Christmas, m11 the Zoopedia, photo mode, settings and the controls help in English and Czech, storage nearly full, m12 the first hour played through the dev helpers and the keeper's real chores: a fresh zoo with the tutorial's sheep, each tutorial step, days of play until the first expansion and hire, rain, an escape and its catch, the inspector, then a mid-game zoo from `__pawprint.midGame()` loaded again after a reload), and a save-reload check; the game is shown in English (`lang=en`)
 ```
 
 Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analytics.
@@ -94,8 +94,9 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   `focus=overview|start|biomes|sizes|wear|upgrades|equipment|joined|houses|keeper`, or one
   enclosure by `biome=<id>`, `size=S|M|L|XL`, `wear=new|worn|broken`, `upgrade=0-3`; `time=dawn|day|dusk|night`,
   `weather=sun|rain|snow|heat`, `quality=`, `rot=0-3`, `zoom=2`, `grid=1`, `roofs=0|1`, `labels=0`, `ui=0`,
-  `still=1`, `seed=`. Keys: ←/→ focus, 0 overview, WASD pan, Q/E rotate 90°, +/− zoom, B biome, Z size, F fence,
-  U level, T time, Y weather, G grid, R roofs, L labels, X quality, H panel; drag pans, scroll or pinch zooms,
+  `still=1`, `seed=`, `post=1` (post-processing on review: a light bloom and a soft vignette, High only;
+  `src/engine/post.js`). Keys: ←/→ focus, 0 overview, WASD pan, Q/E rotate 90°, +/− zoom, B biome, Z size, F fence,
+  U level, T time, Y weather, G grid, R roofs, L labels, X quality, P post-processing, H panel; drag pans, scroll or pinch zooms,
   click or tap an enclosure to focus it. Screenshots and per-tier costs: `docs/mockups/world/`.
 
 - `/mockups/ui/` (`src/mockups/ui/`): **mockup of the HUD and every UI screen**. DOM over a static view of the world
@@ -517,6 +518,10 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   (`market` i, `part` `sell:id`, `stats` tab, `prices` fee step or tab `stands`/`rides`, `goals` tab, `stars`, `shop`
   section, `areas` an area id), `.goals(awards)`
   (fill the goals; `true` runs the year's awards), `.tip(id)`.
+- The wrap-up (milestone 12): `__pawprint.midGame({ seed, name, days })` (a mid-game zoo in a new slot, about
+  economy.md §7's 10-hour zoo: level 16, two plots bought, nine enclosures of seven biomes with their animals, five
+  staff, stands, toilets, benches, bins, a playground and the clock tower, then `days` in-game days run by the real
+  core; saved, so a reload loads it).
 - Drawing a big zoo (milestone 10): `__pawprint.fillZoo({ animals, staff })` (every plot, XL and L enclosures of
   every v1 biome, 1,100 animals and 110 staff by default; the clock stops), `.drawn()` (full models by mesh, stand-ins,
   the overview, staff drawn of those on shift), `.perf()` (this frame's triangles and draw calls, the main and shadow

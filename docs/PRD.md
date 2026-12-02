@@ -62,7 +62,7 @@ Related docs: [species.md](species.md) (full species catalogue) and [web-game-ha
   The camera rotates in 90° steps.
 - **Movement**: WASD or arrow keys, or an on-screen joystick, or tap or click a spot to walk there. Tapping an
   alert, an animal in a list or an enclosure on the map makes the keeper **quick-travel** there (a fast walk with a
-  short camera move). An unlockable **golf cart** makes the keeper faster.
+  short camera move). An unlockable **golf cart** makes quick-travel faster (walking by hand stays on foot).
 - **Chores**: walk up to the target and press the action button (E, Space, a click or a tap on the on-screen
   button). A 1–2 second progress ring fills while the keeper does the chore. Chores include: fill a feeder, fill
   water, pick up poop, clean the enclosure, give medicine, pet/brush/give a treat, and repair a fence.
@@ -271,8 +271,9 @@ for them are in [economy.md](economy.md).
   attractions, food, drinks and souvenirs, and from selling animals. Spent on food, medicine, equipment, staff,
   facilities, animals and vet call-outs.
 - **Stars**. Spent on new enclosures and land plots. Earned from level-ups, completed goals, first births of a
-  species, awards and inspections, and **one star per in-game day if every animal is above the happiness
-  threshold**. Stars **can be exchanged for ZooCoins** at a fixed rate. Coins can never be exchanged for stars.
+  species, awards and inspections, and **one star every second in-game day on which every animal is above
+  the happiness threshold** (every day at first; halved in milestone 8 to keep stars scarce). Stars **can be
+  exchanged for ZooCoins** at a fixed rate. Coins can never be exchanged for stars.
 - **XP**: see §12.1.
 
 ### 11.2 Prices
@@ -476,20 +477,21 @@ A complete zoo holds over 1,000 animals and more than 100 staff (economy.md §7)
 - **Full detail**: animated, code-built models for animals near the camera, up to a budget per quality tier: about
   40 on Low, 80 on Medium and 150 on High. Staff follow the same rule with a smaller budget. Visitors already use a
   capped sample (§10.1).
-- **Detail by distance** (not built yet). Full-detail animals still pick a mesh resolution by their size on screen:
+- **Detail by distance** (built in milestone 10). Full-detail animals pick a mesh resolution by their distance:
   - The high mesh is only for animals close to the camera; further out they use medium, then low.
   - The quality tier caps the best resolution: Low never uses high.
   - A margin around each switch distance stops animals near it from flipping back and forth.
   - The animal builder's resolutions sample the same smooth surface, so a switch changes how finely it is
     drawn, not the animal's shape.
-  - Measured on the body-plan mockup (71 animals, High): every animal drawn at full resolution is 99% of the
-    1.8M triangles in a frame. The low mesh is about a quarter of the high one.
-- **Low-resolution shadows** (not built yet):
+  - Measured before milestone 10 on the body-plan mockup (71 animals, High): every animal drawn at full resolution
+    was 99% of the 1.8M triangles in a frame. The low mesh is about a quarter of the high one. Today's figures per
+    tier are in [game/m10/](game/m10/README.md).
+- **Low-resolution shadows** (built in milestone 10):
   - Animals cast shadows from their low-resolution mesh, whatever resolution they are drawn at; the shadow pass
     never draws the high mesh.
   - The shadow map stays small; the soft shadow filter hides its resolution.
-  - Measured on the same mockup: the shadow pass redraws every animal at full resolution, half of the frame's
-    triangles (900k) and draw calls (170 of 330).
+  - Measured before milestone 10 on the same mockup: the shadow pass redrew every animal at full resolution, half
+    of the frame's triangles (900k) and draw calls (170 of 330).
 - **Priority** when there are more animals than the budget allows:
   1. the selected animal;
   2. animals with an active warning;
@@ -544,12 +546,15 @@ A complete zoo holds over 1,000 animals and more than 100 staff (economy.md §7)
 ## 21. Open questions
 
 - The economy numbers in [economy.md](economy.md) were tuned with a simplified simulation and a perfect player.
-  Rerun them against the real simulation, with random events and less perfect players.
+  *Since milestone 6* `bun run sim` plays the real core, with events (milestone 9) and careless, greedy and cautious
+  players; the gaps against the pacing targets are logged in economy.md §7 and tuned after v1 with real testers.
 - The free "Get stars" packs bypass the economy's balance. Should they have a once-a-day limit, disable
   achievements for that zoo, or be labelled as a test feature until real purchases exist? (economy.md §4.4)
 - Who writes and fact-checks the species texts, in English and in Czech? IUCN statuses in species.md were written
   from memory and need checking.
 - The exact contents and amounts of the "Get stars" packs.
-- How compatibility works between each pair of species, and how fights are resolved (this needs its own small
-  spec).
-- The list of shows and attractions, and their schedules.
+- How compatibility works between each pair of species, and how fights are resolved. *Built in milestone 5 as a
+  simple rule* (`compatibility` in `src/core/animals.js`: the same species is good, predators never live with
+  others, the same biome is good, else neutral; fights in `care.js`); a fuller spec per pair is still open.
+- The list of shows and attractions, and their schedules. *v1 has* the playground, the carousel and the sea-lion
+  show arena, with tickets (milestone 8b); show schedules are still open.

@@ -1431,7 +1431,7 @@ export function createGame(env) {
       else if (e.type === 'level') g.levelQueue.push(e);
       else if (e.type === 'goal-done') flash(strings.t('toast.goal', { stars: e.stars, xp: num(ctx(), e.xp) }), 'flag');
       else if (e.type === 'achievement') flash(strings.t('toast.achievement', { name: strings.t(`achievement.${e.id}`) }), 'trophy');
-      else if (e.type === 'award') flash(strings.t('toast.award', { award: strings.t(`award.${e.id}`), grade: strings.t(`award.grade.${e.grade}`), stars: e.stars }), 'trophy');
+      else if (e.type === 'award') flash(strings.t('toast.award', { zoo: st.name, award: strings.t(`award.${e.id}`), grade: strings.t(`award.grade.${e.grade}`), stars: e.stars }), 'trophy');
       else if (e.type === 'happy-star') flash(strings.t('toast.happyStar'), 'sparkle');
       else if (e.type === 'first-birth') flash(strings.t('toast.firstBirth', { species: speciesName(ctx(), e.species).toLowerCase(), stars: e.stars }), 'baby');
       else if (e.type === 'new-species') flash(strings.t('toast.newSpecies', { xp: num(ctx(), e.xp) }), 'sparkle');

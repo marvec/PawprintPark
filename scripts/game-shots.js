@@ -370,34 +370,55 @@ const M11 = [
 const FH = `window.__fh = (() => {
   const g = __pawprint.game;
   const s = () => g.session;
+  const st = () => g.session.state;
   const tick = (input = {}) => { const r = s().step(1 / 30, input); g.events(r.happened); return r.happened; };
   const arrive = () => { for (let t = 0; t < 240 && (s().route.length || s().travel); t += 1 / 30) tick(); };
+  // A chore under way runs to its end (holding the action button, for a held one).
   const finish = () => { const out = []; for (let t = 0; t < 10 && s().chore; t += 1 / 30) out.push(...tick()); return out; };
   // Every chore of these kinds in reach, one after another.
   const doKinds = (kinds) => { const done = []; for (let i = 0; i < 40; i++) { const c = s().chores().find((x) => x.ok && kinds.includes(x.kind)); if (!c) break; s().startChore(c); finish(); done.push(c.kind); } return done; };
   // Walks a grid over an enclosure (tiles around its centre), doing the chores of these kinds in reach at each point.
   const sweep = (id, kinds, r = 4) => { const c = g.view.anchorAt('enclosure:' + id); const cx = c.x / 2; const cz = c.z / 2; const done = []; for (let dz = -r; dz <= r; dz += 1.5) for (let dx = -r; dx <= r; dx += 1.5) { if (!s().walkTo(cx + dx, cz + dz)) continue; arrive(); done.push(...doKinds(kinds)); } return done; };
-  return { tick, arrive, finish, doKinds, sweep, steps: () => __pawprint.steps().filter((x) => x.done).map((x) => x.id) };
+  // One in-game day of a keeper's play from 8:00: hay bought when it runs low, every enclosure with animals looked
+  // after (feed, water, poop, cleaning, a pet and a brush), then the clock runs at 1× to 8:00 the next day.
+  const day = () => {
+    if ((st().store.food.hay ?? 0) < 8) s().buyFood('hay', 12);
+    const pens = st().placements.filter((p) => p.kind === 'enclosure' && st().animals.some((a) => a.enclosure === p.id)).map((p) => p.id);
+    const done = [];
+    for (const id of pens) { s().travelTo({ enclosure: id }); arrive(); done.push(...sweep(id, ['poop', 'clean', 'feed', 'water', 'pet', 'brush', 'repair'], 4)); }
+    s().setSpeed(1);
+    const day0 = Math.floor(st().clock.minute / 1440);
+    while (Math.floor(st().clock.minute / 1440) === day0 || st().clock.minute % 1440 < 480) tick();
+    g.g.levelQueue.length = 0;
+    return done.length;
+  };
+  // Days of play until a test is true (or a limit): the real minutes it took at 1×, and where the zoo stands.
+  const playUntil = (test, max = 15) => { let days = 0; while (days < max && !test()) { day(); days++; } const z = st(); return { days, realMinutes: days * 2, level: z.level, stars: z.stars, coins: Math.round(z.coins), reached: !!test() }; };
+  const steps = () => __pawprint.steps().filter((x) => x.startsWith('✓')).map((x) => x.slice(2));
+  return { tick, arrive, finish, doKinds, sweep, day, playUntil, steps };
 })()`;
 const M12 = [
-  { name: 'fresh', run: `(() => { __pawprint.newZoo(7, 'Pawprint Park'); ${FH}; __pawprint.time('10:00'); __pawprint.view('keeper'); const st = __pawprint.state(); return { tutorial: st.flags.tutorial, sheep: st.animals.map((a) => a.species + ':' + (a.illness?.id ?? 'well')), steps: __pawprint.steps().map((x) => x.id) }; })()`, frames: 30 },
+  { name: 'fresh', run: `(() => { __pawprint.newZoo(7, 'Pawprint Park'); ${FH}; __pawprint.time('10:00'); __pawprint.view('keeper'); const st = __pawprint.state(); return { tutorial: st.flags.tutorial, animals: st.animals.map((a) => a.species + ':' + (a.illness?.id ?? 'well')), steps: __pawprint.steps() }; })()`, frames: 30 },
   { name: 'tut-walk', run: `(() => { const s = __pawprint.game.session; s.travelTo({ enclosure: ${PEN} }); __fh.arrive(); __pawprint.game.snapCamera(); return __fh.steps(); })()`, frames: 30 },
   { name: 'tut-clean', run: `(() => { const done = __fh.sweep(${PEN}, ['poop', 'clean']); done.push(...__fh.doKinds(['clean'])); return { done, steps: __fh.steps() }; })()`, frames: 30 },
   { name: 'tut-feed', run: `(() => { const done = __fh.sweep(${PEN}, ['feed', 'water'], 5); return { done, steps: __fh.steps() }; })()`, frames: 30 },
-  { name: 'tut-treat', run: `(() => { const s = __pawprint.game.session; s.rename(${S}, 'Dolly'); const a = __pawprint.game.view.animals.find((x) => x.id === ${S}); const done = []; for (let i = 0; i < 6 && __pawprint.state().animals.find((b) => b.id === ${S}).illness; i++) { const b = __pawprint.game.view.animals.find((x) => x.id === ${S}); s.walkTo(b.x / 2 + 0.8, b.z / 2); __fh.arrive(); done.push(...__fh.doKinds(['medicine'])); } __fh.tick(); __pawprint.panel(${S}, 'care'); return { done, steps: __fh.steps() }; })()`, frames: 8 },
-  { name: 'tut-goat', run: `(() => { __pawprint.game.show('hud'); const i = __pawprint.market().listings.findIndex((l) => l.species === 'domestic-goat'); const r = __pawprint.buy(i, ${EMPTY}); __fh.tick(); return { listing: i, bought: r, steps: __fh.steps() }; })()`, frames: 4 },
-  { name: 'tut-done', run: `(() => { const g = __pawprint.game; g.show('hud'); __pawprint.open('prices', 2); document.querySelector('[data-act="set-price"]').click(); __fh.tick(); g.show('hud'); const st = __pawprint.state(); return { tutorial: st.flags.tutorial, level: st.level, coins: st.coins, stars: st.stars, queue: g.g.levelQueue.length }; })()`, frames: 6 },
-  // The first expansion, with the stars the tutorial and the first levels earned: a plot first if there's no room.
-  { name: 'expand-land', run: `(() => { const g = __pawprint.game; g.g.levelQueue.length = 0; g.g.tipAfter = 1e12; g.show('hud'); const st = __pawprint.state(); const before = { stars: st.stars, coins: st.coins, level: st.level }; __pawprint.land(); return before; })()`, frames: 4 },
-  { name: 'expand-build', run: `(() => { const g = __pawprint.game; const s = g.session; const st = __pawprint.state(); g.setMode('play'); const item = { kind: 'enclosure', size: 'S', biome: 'farmyard' }; const gate = st.placements[0]; let spot = null; for (let d = 6; d < 30 && !spot; d++) for (let dx = -d; dx <= d && !spot; dx++) for (const rot of [0, 1, 2, 3]) { const q = { x: gate.x + dx, z: gate.z - d, rot }; if (s.checkPlace(item, q).ok) { spot = q; break; } } const check = spot ? s.checkPlace(item, spot) : null; g.startPlacing(item); if (spot) { g.g.spot = spot; g.g.check = check; } g.cam.focus((spot?.x ?? gate.x) * 2, (spot?.z ?? gate.z) * 2, 70); return { spot, check: check && { ok: check.ok, reason: check.reason, cost: check.cost }, stars: st.stars }; })()`, frames: 4 },
-  { name: 'expand-placed', run: `(() => { const st = __pawprint.state(); const n = st.placements.length; const r = __pawprint.place(); return { placed: st.placements.length > n, r, stars: st.stars, coins: st.coins }; })()`, frames: 20 },
+  { name: 'tut-treat', run: `(() => { const s = __pawprint.game.session; s.rename(${S}, 'Dolly'); const done = []; for (let i = 0; i < 6 && __pawprint.state().animals.find((b) => b.id === ${S}).illness; i++) { const b = __pawprint.game.view.animals.find((x) => x.id === ${S}); s.walkTo(b.x / 2 + 0.8, b.z / 2); __fh.arrive(); done.push(...__fh.doKinds(['medicine'])); } __fh.tick(); __pawprint.panel(${S}, 'care'); return { done, steps: __fh.steps() }; })()`, frames: 8 },
+  { name: 'tut-goat', run: `(() => { __pawprint.game.show('hud'); const goats = []; for (let k = 0; k < 2; k++) { const i = __pawprint.market().listings.findIndex((l) => l.species === 'domestic-goat' && !l.sold); if (i >= 0) goats.push(__pawprint.buy(i, ${EMPTY})); } __fh.tick(); return { bought: goats.map((x) => x.name ?? x.reason), steps: __fh.steps() }; })()`, frames: 4 },
+  { name: 'tut-done', run: `(() => { const g = __pawprint.game; g.show('hud'); __pawprint.open('prices', 2); document.querySelector('[data-act="set-price"]').click(); __fh.tick(); g.show('hud'); const st = __pawprint.state(); return { tutorial: st.flags.tutorial, level: st.level, coins: st.coins, stars: st.stars }; })()`, frames: 6 },
+  // Then the keeper plays day by day until the zoo can afford a Farmyard S (6 stars) and the caretaker is unlocked.
+  { name: 'play', run: `(() => { const g = __pawprint.game; g.g.tipAfter = 1e12; g.show('hud'); return __fh.playUntil(() => __pawprint.state().stars >= 6 && __pawprint.state().level >= 3); })()`, frames: 20 },
+  // The first expansion with the stars earned: a Farmyard S beside the avenue, and the land a plot costs.
+  { name: 'expand-land', run: `(() => { const g = __pawprint.game; g.show('hud'); const st = __pawprint.state(); const before = { stars: st.stars }; g.setMode('plots'); g.render(); return before; })()`, frames: 4 },
+  { name: 'expand-build', run: `(() => { const g = __pawprint.game; const s = g.session; const st = __pawprint.state(); g.setMode('play'); const item = { kind: 'enclosure', size: 'S', biome: 'farmyard' }; const gate = st.placements[0]; let spot = null; for (let d = 6; d < 30 && !spot; d++) for (let dx = -d; dx <= d && !spot; dx++) for (const rot of [0, 1, 2, 3]) { const q = { x: gate.x + dx, z: gate.z - d, rot }; if (s.checkPlace(item, q).ok) { spot = q; break; } } const check = s.checkPlace(item, spot); g.startPlacing(item); g.g.spot = spot; g.g.check = check; g.cam.focus(spot.x * 2, spot.z * 2, 70); return { spot, check: { ok: check.ok, reason: check.reason, cost: check.cost }, stars: st.stars }; })()`, frames: 4 },
+  { name: 'expand-placed', run: `(() => { const st = __pawprint.state(); const n = st.placements.length; const stars = st.stars; __pawprint.place(); return { placed: st.placements.length > n, stars: [stars, st.stars], coins: st.coins }; })()`, frames: 20 },
   // The first hire, paid from the zoo's own coins: a caretaker, who works the next day.
-  { name: 'hire', run: `(() => { const g = __pawprint.game; const s = g.session; const st = __pawprint.state(); g.setMode('play'); g.show('hud'); const c = s.hiringList().find((x) => x.role === 'caretaker'); const coins = st.coins; const r = s.hire(c.id); __pawprint.open('staff', 'team'); return { level: st.level, coins, wage: c.wage, ok: r.ok, reason: r.reason }; })()`, frames: 2 },
-  { name: 'hire-works', run: `(() => { const g = __pawprint.game; g.show('hud'); const st = __pawprint.state(); for (const p of st.placements.filter((q) => q.kind === 'enclosure')) { p.care.poop.length; } __pawprint.hours(24); __pawprint.time('11:00'); g.g.levelQueue.length = 0; g.view.settlePeople(); const m = st.staff[0]; const p = st.placements.find((q) => q.id === ${PEN}); g.cam.focus(p.x * 2, p.z * 2, 40); return { staff: __pawprint.staff(), work: st.work, workload: __pawprint.workload().map((w) => w.role + ':' + Math.round(w.load ?? w.work ?? 0)), alive: st.animals.length, deaths: st.remembered.length }; })()`, frames: 6 },
+  { name: 'hire', run: `(() => { const g = __pawprint.game; const s = g.session; const st = __pawprint.state(); g.setMode('play'); g.show('hud'); const c = s.hiringList().find((x) => x.role === 'caretaker'); const coins = st.coins; const r = s.hire(c.id); __pawprint.open('staff', 'team'); return { level: st.level, coins: Math.round(coins), wage: c.wage, ok: r.ok, reason: r.reason }; })()`, frames: 2 },
+  { name: 'hire-works', run: `(() => { const g = __pawprint.game; g.show('hud'); const st = __pawprint.state(); __pawprint.store({ hay: 30 }); __pawprint.hours(24); __pawprint.time('11:00'); g.g.levelQueue.length = 0; g.view.settlePeople(); const p = st.placements.find((q) => q.id === ${PEN}); g.cam.focus(p.x * 2, p.z * 2, 40); return { staff: __pawprint.staff().map((m) => m.role + ':' + (m.task?.kind ?? m.task ?? '-')), work: st.work.last, animals: st.animals.length, deaths: st.remembered.length }; })()`, frames: 6 },
   // The first events: rain, a goat out through a broken fence and the keeper catching it, the inspector's visit.
   { name: 'rain', run: `(() => { const g = __pawprint.game; g.show('hud'); const w = __pawprint.weather('rain'); g.session.touch(); __pawprint.view('keeper'); return w; })()`, frames: 30 },
-  { name: 'escape', run: `(() => { const st = __pawprint.state(); __pawprint.weather('sun'); const goat = st.animals.find((a) => a.species === 'domestic-goat'); __pawprint.care(${EMPTY}, { fence: 0 }); st.placements.find((p) => p.id === ${EMPTY}).care.broken = true; const r = __pawprint.escape(goat.id); __pawprint.game.cam.focus(goat.escape.x * 2, goat.escape.z * 2, 30); return { goat: goat.id, escape: goat.escape, alerts: __pawprint.alerts().map((a) => a.key) }; })()`, frames: 30 },
-  { name: 'caught', run: `(() => { const st = __pawprint.state(); const goat = st.animals.find((a) => a.species === 'domestic-goat' && a.escape) ?? st.animals.find((a) => a.species === 'domestic-goat'); const r = __pawprint.catch(goat.id, { by: 'keeper', ring: 1 }); return { r, home: goat.escape === null }; })()`, frames: 30 },
+  { name: 'escape', run: `(() => { const st = __pawprint.state(); __pawprint.weather('sun'); const goat = st.animals.find((a) => a.species === 'domestic-goat'); __pawprint.care(${EMPTY}, { fence: 0 }); st.placements.find((p) => p.id === ${EMPTY}).care.broken = true; __pawprint.escape(goat.id); __pawprint.game.cam.focus(goat.escape.x * 2, goat.escape.z * 2, 30); return { goat: goat.id, escape: goat.escape, alerts: __pawprint.alerts().map((a) => a.key) }; })()`, frames: 30 },
+  // The keeper beside it holds the action button: the ring fills and the goat goes home.
+  { name: 'caught', run: `(() => { const st = __pawprint.state(); const goat = st.animals.find((a) => a.species === 'domestic-goat' && a.escape); const r = __pawprint.catch(goat.id, { by: 'keeper', ring: 0 }); const ev = __fh.finish(); return { started: r.ok, events: ev.map((e) => e.type), home: goat.escape === null }; })()`, frames: 30 },
   { name: 'inspector', run: `(() => { const g = __pawprint.game; g.show('hud'); return __pawprint.inspector({ now: true }); })()`, frames: 4 },
   { name: 'first-hour', run: `(() => { const g = __pawprint.game; g.show('hud'); const st = __pawprint.state(); __pawprint.view('overview'); return { level: st.level, coins: Math.round(st.coins), stars: st.stars, enclosures: st.placements.filter((p) => p.kind === 'enclosure').length, animals: st.animals.length, staff: st.staff.length, deaths: st.remembered.length, tutorial: st.flags.tutorial }; })()`, frames: 6 },
   // A mid-game zoo from the helper, saved, then the page reloaded: the game continues the zoo played last.
@@ -427,9 +448,10 @@ for (const [device, d] of Object.entries(DEVICES)) {
       page.errors.length = 0;
       if (shot.reload) {
         // Without ?seed the game continues the zoo played last.
+        await page.eval(`window.__old = true`);
         await page.send('Page.navigate', { url: `${base}/?lang=en` });
         await Bun.sleep(1000);
-        await page.until(`!!globalThis.__pawprint?.game?.session && __pawprint.game.slotId !== null`, 30000);
+        await page.until(`!window.__old && !!globalThis.__pawprint?.game?.session && __pawprint.game.slotId !== null`, 60000);
       }
       const r = await page.eval(shot.run);
       // A frame for the controller to react, the camera straight to where it's heading, then the frames to show.
@@ -444,9 +466,10 @@ for (const [device, d] of Object.entries(DEVICES)) {
     // save must be the same one.
     const before = await page.eval(`(__pawprint.game.show('hud'), __pawprint.game.session.setSpeed(0), __pawprint.game.session.stopWalking(), __pawprint.save(), __pawprint.snapshot())`);
     // Without ?seed the game continues the zoo played last.
+    await page.eval(`window.__old = true`);
     await page.send('Page.navigate', { url: `${base}/` });
     await Bun.sleep(1000);
-    await page.until(`!!globalThis.__pawprint?.game?.session && __pawprint.game.slotId !== null`, 30000);
+    await page.until(`!window.__old && !!globalThis.__pawprint?.game?.session && __pawprint.game.slotId !== null`, 60000);
     const after = await page.eval(`__pawprint.loaded()`);
     console.log(`${device}: reload ${before === after ? 'identical' : 'DIFFERENT'} (${before.length} characters)`);
     if (before !== after) {
