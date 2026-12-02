@@ -5,14 +5,35 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { QUALITY } from '../data/quality.js';
 import { onAppState } from './platform.js';
 
+/** Whether a WebGLRenderer's context is lost right now (nothing drawn or read back then is real). */
+export function isLost(renderer) {
+  return !!renderer?.getContext?.().isContextLost?.();
+}
+
 /**
+ * One WebGLRenderer for the page's whole life: a quality change only changes its shadows and pixel ratio, and three
+ * restores itself after a context loss (its resources upload again on the next draw). Antialiasing belongs to the
+ * WebGL context, so it stays what the first tier asked for (a decision: switching tiers keeps it).
  * @param {HTMLCanvasElement} canvas
  * @param {{ quality: keyof typeof QUALITY, onFrame: (dt: number, t: number) => void, render: () => void,
  *   camera: THREE.PerspectiveCamera, scene: THREE.Scene, preserveDrawingBuffer?: boolean }} opts
  */
 export function createRenderer(canvas, opts) {
   let tier = QUALITY[opts.quality];
-  let renderer = make();
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: tier.antialias,
+    powerPreference: 'high-performance',
+    preserveDrawingBuffer: !!opts.preserveDrawingBuffer,
+  });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  renderer.shadowMap.type = THREE.PCFShadowMap; // three 0.186 removed PCFSoftShadowMap (it fell back to this with a warning).
+  // The view sets the environment's intensity by the hour; it starts here and is never reset.
+  opts.scene.environmentIntensity = 0.35;
+  /** @type {THREE.WebGLRenderTarget | null} */
+  let envTarget = null;
   let running = true;
   let lost = false;
   let last = performance.now();
@@ -21,25 +42,21 @@ export function createRenderer(canvas, opts) {
   /** @type {((r: THREE.WebGLRenderer) => void)[]} */
   const rebuilt = [];
 
-  function make() {
-    const r = new THREE.WebGLRenderer({
-      canvas,
-      antialias: tier.antialias,
-      powerPreference: 'high-performance',
-      preserveDrawingBuffer: !!opts.preserveDrawingBuffer,
-    });
-    r.outputColorSpace = THREE.SRGBColorSpace;
-    r.toneMapping = THREE.NeutralToneMapping;
-    r.toneMappingExposure = 1.0;
-    r.shadowMap.enabled = tier.shadows;
-    r.shadowMap.type = THREE.PCFSoftShadowMap;
-    r.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, tier.maxDpr));
-    // Soft image-based fill light without an HDR file.
-    const pmrem = new THREE.PMREMGenerator(r);
-    opts.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    opts.scene.environmentIntensity = 0.35;
+  /** Soft image-based fill light without an HDR file; made again after a context loss (a render target's pixels are gone). */
+  function makeEnvironment() {
+    envTarget?.dispose();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    envTarget = pmrem.fromScene(room, 0.04);
+    opts.scene.environment = envTarget.texture;
+    room.dispose();
     pmrem.dispose();
-    return r;
+  }
+
+  function applyTier() {
+    renderer.shadowMap.enabled = tier.shadows;
+    renderer.shadowMap.needsUpdate = true;
+    renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, tier.maxDpr));
   }
 
   function resize() {
@@ -69,9 +86,9 @@ export function createRenderer(canvas, opts) {
     e.preventDefault();
     lost = true;
   });
+  // three's own listener (added by the WebGLRenderer above, so it runs first) has set its GL state up again.
   canvas.addEventListener('webglcontextrestored', () => {
-    renderer.dispose();
-    renderer = make();
+    makeEnvironment();
     resize();
     lost = false;
     for (const fn of rebuilt) fn(renderer);
@@ -82,6 +99,8 @@ export function createRenderer(canvas, opts) {
     last = performance.now();
   });
 
+  applyTier();
+  makeEnvironment();
   resize();
   raf = requestAnimationFrame(frame);
 
@@ -92,21 +111,26 @@ export function createRenderer(canvas, opts) {
     get tier() {
       return tier;
     },
-    /** Switches quality; shadows and pixel ratio need a fresh renderer state. */
+    /** Switches quality on the same renderer: shadows and pixel ratio (the caller rebuilds its materials and scene). */
     setQuality(name) {
+      const shadows = renderer.shadowMap.enabled;
       tier = QUALITY[name];
-      renderer.dispose();
-      renderer = make();
+      applyTier();
       resize();
-      for (const fn of rebuilt) fn(renderer);
+      // A material keeps its compiled program until told: shadows on or off need the program built again.
+      if (shadows !== tier.shadows) {
+        opts.scene.traverse((o) => {
+          for (const m of [o.material].flat()) if (m) m.needsUpdate = true;
+        });
+      }
     },
-    /** Calls fn with the new WebGLRenderer whenever it is rebuilt (context restored, quality changed). */
+    /** Calls fn with the renderer after the WebGL context comes back. */
     onRebuild(fn) {
       rebuilt.push(fn);
     },
     /** Whether the WebGL context is lost right now (frames are skipped until it comes back). */
     get lost() {
-      return lost;
+      return lost || isLost(renderer);
     },
     /** Advances by hand (background tabs pause requestAnimationFrame; agents drive the page this way). */
     step(frames = 1) {
@@ -114,6 +138,7 @@ export function createRenderer(canvas, opts) {
     },
     stop() {
       cancelAnimationFrame(raf);
+      envTarget?.dispose();
       renderer.dispose();
     },
   };

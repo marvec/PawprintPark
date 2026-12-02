@@ -162,6 +162,7 @@ export function createEmotionIcons({ capacity, atlas, size = 0.62 }) {
     },
     dispose() {
       geo.dispose();
+      mesh.dispose();
       material.dispose();
     },
   };

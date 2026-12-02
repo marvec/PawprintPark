@@ -239,6 +239,9 @@ function buildLamps(map, path, materials, { free = () => true, occupied = () => 
     dispose() {
       postGeo.dispose();
       heads.geometry.dispose();
+      // An InstancedMesh's instance matrix is a buffer of its own, freed by its dispose event.
+      posts.dispose();
+      heads.dispose();
       g.dispose();
       glowMat.map.dispose();
       glowMat.dispose();

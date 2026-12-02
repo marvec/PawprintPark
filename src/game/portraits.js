@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { animate, buildAnimal, LOOKS } from '../scene/animals/index.js';
 import { SPECIES } from '../data/species.js';
+import { isLost } from '../engine/renderer.js';
 
 const SPECIES_BY_ID = Object.fromEntries(SPECIES.map((s) => [s.id, s]));
 /** For species not built yet: a built species with the same body plan. */
@@ -25,6 +26,8 @@ export function createPortraits() {
     const key = `${built ?? id}|${size}|${silhouette}`;
     if (cache.has(key)) return cache.get(key);
     if (!renderer || !built) return PAW;
+    // With the WebGL context lost the render would read back blank: the paw for now, not cached, so it's tried again.
+    if (isLost(renderer)) return PAW;
     if (!kit) {
       const scene = new THREE.Scene();
       scene.add(new THREE.HemisphereLight(0xfff1d8, 0x9a8a60, 2.2));
@@ -78,9 +81,13 @@ export function createPortraits() {
   /** Fills every portrait image in an element. */
   function fill(renderer, root) {
     for (const img of root.querySelectorAll('img[data-portrait]')) {
-      if (img.getAttribute('src')) continue;
+      if (img.getAttribute('src') && !img.dataset.pending) continue;
       const size = Number(img.getAttribute('width')) > 48 ? 128 : 64;
-      img.src = portrait(renderer, img.dataset.portrait, size, img.dataset.silhouette === '1');
+      const src = portrait(renderer, img.dataset.portrait, size, img.dataset.silhouette === '1');
+      img.src = src;
+      // The paw stands in while the context is lost; the next fill tries again.
+      if (src === PAW && isLost(renderer)) img.dataset.pending = '1';
+      else delete img.dataset.pending;
     }
   }
 

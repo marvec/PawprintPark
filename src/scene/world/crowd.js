@@ -9,7 +9,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { placeMatrix } from './kit.js';
+import { disposeWrapper, placeMatrix, wrapGeometry } from './kit.js';
 
 /** Limbs, each with its pivot (metres, for a figure about 1.7 m tall). */
 export const LIMBS = /** @type {const} */ (['body', 'head', 'legL', 'legR', 'armL', 'armR']);
@@ -471,17 +471,14 @@ export function createCrowd({ capacity, geometries, materials, name = 'crowd', s
     let l = layers.get(key);
     if (l) return l;
     const geo = key === 'figure' ? geometries.figure : geometries.item(key);
-    const g = new THREE.BufferGeometry();
-    for (const [n, a] of Object.entries(geo.attributes)) g.setAttribute(n, a);
-    g.boundingSphere = geo.boundingSphere;
     const attrs = {
       aShape: new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3),
       aPose: new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3),
       aColA: new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3),
       aColB: new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3),
     };
-    for (const [n, a] of Object.entries(attrs)) g.setAttribute(n, a);
-    const mesh = new THREE.InstancedMesh(g, materials.color, capacity);
+    // The figure and item geometry is shared by every crowd; the per-person attributes go on a light wrapper.
+    const mesh = new THREE.InstancedMesh(wrapGeometry(geo, attrs), materials.color, capacity);
     mesh.customDepthMaterial = materials.depth;
     mesh.name = `${name}:${key}`;
     mesh.count = 0;
@@ -556,9 +553,9 @@ export function createCrowd({ capacity, geometries, materials, name = 'crowd', s
     },
     dispose() {
       // The shared figure and item buffers are freed with the geometries (createPeopleGeometries); disposing a layer
-      // frees its instance buffers.
+      // frees only its instance buffers.
       for (const l of layers.values()) {
-        l.mesh.geometry.dispose();
+        disposeWrapper(l.mesh.geometry);
         l.mesh.dispose();
       }
       layers.clear();
