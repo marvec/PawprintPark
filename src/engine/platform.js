@@ -10,6 +10,9 @@ export const os = () => globalThis.Capacitor?.getPlatform?.() ?? 'web';
 /** A coarse pointer: phones and tablets. */
 export const isTouch = () => !!globalThis.matchMedia?.('(pointer: coarse)').matches;
 
+/** A phone: a coarse pointer on a small screen (its shorter side under 600 CSS pixels). */
+export const isPhone = () => isTouch() && Math.min(globalThis.screen?.width ?? 1e4, globalThis.screen?.height ?? 1e4) < 600;
+
 /** The player asked the OS for less motion. */
 export const reducedMotion = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 

@@ -170,7 +170,7 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     `hired`, `unpaid` (paydays missed in a row), `carry`/`done` (work points), `task` (what they did last, for the
     scene)), `areas` (work areas: `id`, `name`, `color` (an index into `AREA_COLORS`), `enclosures`), `hiring` (this
     `week`'s candidates `taken`), `crowd` (`arrivals` of the last open hours, `inPark`,
-    `litter` pieces, `toilets` cleanliness, `happiness`, `dayVisitors`, the day's happiness sums, this month's `sales`
+    `litter` pieces, `bins` (the litter the bins hold, all together), `toilets` cleanliness, `happiness`, `dayVisitors`, the day's happiness sums, this month's `sales`
     per stand and tickets per attraction) and `work` (points worked per role, `day` and `last`).
   - An animal: `id`, `species`, `sex`, `name`, `seed`, `enclosure`, `bornMinute`, `stats` (`happiness`, `health`,
     `food`, `water`, 0–100 with 100 good), `illness` (`id`, `severity`, `visits`/`needed`, `nextCheck`), `history` (the newest `CARE.historyKept`),
@@ -178,7 +178,9 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     treat), `ate`, `overfed`, `lastAte`, `lastDrank`, `restUntil`, `inbred`, `mate`, `incident` (the last visitor
     incident: `kind`, `minute`), `escape` (on the loose: `minute`, `x`, `z` in tiles; null at home).
   - An enclosure's `care`: `cleanliness`, `poop` (pile serials), `feeder` (portions by food), `fedAt`, `water`,
-    `waterQuality`, `fence`, `broken`, `nextPile`.
+    `waterQuality`, `fence`, `broken`, `nextPile`, `kit` (the equipment's condition 0–100, milestone 12: wears with
+    use, worn below 50 gives less enrichment, broken at 0 none; `kitCondition`, `wearsKit`), `vandal` (the last
+    vandalism, for its alert).
 - `src/core/slots.js`: `createSlotStore(storage)` works on any localStorage-like store, under the `pawprint.`
   prefix (index `pawprint.slots`, saves under `pawprint.slot.<id>`, thumbnails under `pawprint.thumb.<id>`).
   - Slots: `list`, `save`, `load`, `thumbnail`, `remove`.
@@ -241,17 +243,21 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   - `src/core/progression.js`: `addXp` (level-ups pay stars and list their unlocks), `unlocksAt`, `isUnlocked`
     (species, biome, equipment, facility, decoration, landmark, staff, cart, conservation), `speciesLevel`,
     `pieceLevel`, `noteSpecies` (first of a species), `rewardEvents` (births), `progressOf`.
-  - `src/core/economy.js`: `appealOf`, `visitorsPerDay`, `fairFee`, `feeAt`, `pricePrediction`, `setPrice` (the fee,
+  - `src/core/economy.js`: `appealOf` (traits count: `traitAppeal`), `visitorsPerDay`, `fairFee`
+    (lowered by `feeNeglect`: filthy enclosures, litter, sick or unhappy animals, no food or drinks to buy; its reasons
+    show in the Prices dialog), `feeAt`, `pricePrediction`, `setPrice` (the fee,
     a stand type's or a ride's step),
     `reputationTarget` (and its drivers), `stepReputation`, `boostReputation`, `zooValue`, `loanLimit`, `borrow`,
     `repay`, `exchangeStars`, the storehouse (`storeCapacity`, `upgradeStore`, `spoilFood`), conservation
     (`projectCost`, `fundProject`), `hourEconomy`, `dayEconomy`, `monthEconomy`, `piecesUpkeep`. `cleanlinessOf` counts
     litter on the paths; `visitorHappiness` is the crowd's mood.
-  - `src/core/staff.js` (PRD §9): `ROLES`, `hiringList` (candidates per role from the seed and the week),
+  - `src/core/staff.js` (PRD §9): `ROLES`, `hiringList` (candidates per role from the seed and the week;
+    the best quality is capped by level, `bestQuality`: the level-up card's staff upgrade),
     `wageOf`, `capacityOf` (work points for caretakers and janitors, enclosures for guards, animals for vets; quality ×
     speed; less when unpaid), `hire`, `fire` (pays the days worked since the last payday), `setZone`, `setShift` (night needs a bed in the staff quarters:
     `nightBeds`), `onShift`, `zoneOf` (a work area's enclosures, the person's own, or all), `guardCoverage`, `staffHour` (each hour of a shift: caretakers feed, water,
-    pick up poop and clean, janitors repair fences, clean the toilets and pick up litter, vets check and treat, all
+    pick up poop and clean, janitors repair fences and then equipment, empty the bins, clean the toilets and
+    pick up litter, vets check and treat, all
     through `doChore`/`vetVisit` and without XP), `staffDay`, `payday` (paid in hiring order while the coins last;
     unpaid, then quitting), `wageDue`, `monthlyWages`, `workloadOf` (work against capacity per role with the hint),
     `litterPerDay`.
@@ -266,7 +272,8 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     happiness), `crowdClosed`, `crowdDay` (litter fades), `needScores` (hunger, thirst, toilet, rest, fun from the
     facilities), `visitorMood` (happiness and its reasons, the prices, litter, the capped landmark and decoration
     bonus: `sightsBonus`), `emotionMix`/`emotionFor` (the walking sample's icons), `incidentChance`/`incidentsHour`
-    (each open hour per enclosure with animals, by the crowd and guard coverage), `countKinds`. Prices (PRD §11.2,
+    (each open hour per enclosure with animals, by the crowd and guard coverage), `vandalChance`/`vandalismHour`
+    (fences and equipment damaged, guards prevent most of it), `binCatchShare` (full bins catch nothing), `countKinds`. Prices (PRD §11.2,
     milestone 8b): `STAND_KINDS`, `ATTRACTION_KINDS`, `normalizePrices` (a version-4 save's one stands step to every
     type), `standStep`/`ticketStep`, `standPrice`/`ticketPrice` (× `priceFactor(reputation)`, ±10%),
     `standsHappiness` (half each step's effect, averaged over the stands built), `salesPrediction` (each slider's
@@ -299,7 +306,7 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   - `src/core/goals.js`: the tutorial (`tutorialSteps`, `tickTutorial`, `endTutorial`, `tutorialTarget`, `tutorialPen`: the
     sheep's pen, or its head once joined), goals
     (`fillGoals`, `checkGoals`, `goalProgress`; three at once, replaced when done or after 21 days), achievements
-    (`achievementsOf`, `checkAchievements`), awards (`yearAwards`), tips (`TIPS`, `pendingTip`, `seeTip`).
+    (`achievementsOf`, `checkAchievements`; 24, among them landmarks built and Zoopedia pages at gold), awards (`yearAwards`), tips (`TIPS`, `pendingTip`, `seeTip`).
   - `src/core/chores.js` also has the visitors' mess: `toilet` (at a toilet's door) and `litter` (anywhere outside
     an enclosure, `LITTER_PICK` pieces), for the keeper when there are no janitors.
 - Animals and care (PRD §5, §6), all pure and seeded per animal and hour:
@@ -307,16 +314,17 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     `suggestName`, `related`, `familyOf`, `compatibility` (same species good; predators never with others; same biome
     good, else neutral), `normalizeAnimal`.
   - `src/core/needs.js`: `drivers` (space, biome, social, enrichment, cleanliness, temperature, water for swimmers,
-    visitors, personality, treat; each 0–100 with a note saying what's missing), `happinessTarget`,
+    visitors (`visitorsDriver`: the crowd per enclosure; shy animals mind it more), personality, treat; each 0–100
+    with a note saying what's missing), `happinessTarget`,
     `feltTemperature` (biome climate, heaters, coolers, shelters, pools).
   - `src/core/care.js`: `tickHour` (hunger, thirst, eating and drinking, poop, dirt, water quality, illness, health,
-    happiness, births, deaths, fights) and `tickDay` (fence wear and breaks, overfeeding, healing, old age, mating);
+    happiness, births, deaths, fights) and `tickDay` (fence and equipment wear, fence breaks, overfeeding, healing, old age, mating);
     `dailyNeed`, `feederStatus` ("3/4"), `freshness` (fresh, stale, rotten), `die` (to the Remembered list),
     `tutorialGentle`.
   - `src/core/illness.js`: `fallIll`, `worsenHourly`, `canMedicate`/`medicate` (mild only, a dose from the store),
     `callVet`/`vetVisit` (cost and delay from the economy, several visits, `nextCheck`), `fatal`.
   - `src/core/breeding.js`: `canBreed`, `tryMating`, `birthIfDue`, `gestationDays`, `relativesNearby`.
-  - `src/core/chores.js`: `CHORES` (seconds, XP, icon), `choresNear(state, keeper, minute)` (what's in reach: the
+  - `src/core/chores.js`: `CHORES` (seconds, XP, icon; `fix` mends worn equipment from inside the enclosure), `choresNear(state, keeper, minute)` (what's in reach: the
     feeder, a water point, the nearest pile, cleaning inside, fence repairs from either side, medicine and
     pet/brush/treat for the animals there, treats through a chute for dangerous ones), `doChore`, `careBy`.
   - `src/core/enclosure.js`: an enclosure's layout in tiles, shared with the scene: `frameOf`, `equipmentLayout`,
@@ -335,7 +343,8 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     animal; unpaid staff, a role's workload over capacity with the hint, recent visitor incidents) and `warningsOf`
     (the icons over animals and enclosures).
   - `src/core/behaviour.js`: `activityOf` (sleep, eat, drink, walk, idle, play) and `asleepAt` (nocturnal species by
-    day).
+    day), `hangoutOf` (shy animals keep to the back of the enclosure, curious and social ones to the front: the view's
+    wandering).
 - `src/core/strings.js` + `src/data/strings.js`: the strings table (all UI text) in English and Czech
   (`strings-cs.js`, tykání; species names, ranges and facts in `species-strings.js` for both). A test checks every key
   exists in both languages with the same placeholders and Czech plural forms (`one`, `few`, `other`). `createStrings(lang).t(key,
@@ -489,7 +498,8 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   in full (`view.audibleAnimals()`), within 70 m of the keeper.
 - `src/engine/renderer.js`: WebGL renderer with quality tiers, clamped dt, context-loss rebuild, background pause,
   and `step(frames)` for driving it by hand. `onRebuild(fn)` hands over the new WebGLRenderer after a context loss or
-  a quality change. `src/engine/platform.js`: runtime platform questions;
+  a quality change. `src/engine/platform.js`: runtime platform questions
+  (`isPhone`: on a phone the walking visitors are halved, `visitorCapFor` in quality.js);
   `sharePicture({ dataUrl, filename })` (the native share sheet in the apps through the `Filesystem` and `Share`
   plugins, the browser's when it can share files, else a download) and `downloadDataUrl`.
 

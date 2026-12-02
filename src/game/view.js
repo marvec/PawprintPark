@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { lifeStage } from '../core/animals.js';
-import { activityOf } from '../core/behaviour.js';
+import { activityOf, hangoutOf } from '../core/behaviour.js';
 import { equipmentAt } from '../core/chores.js';
 import { areaOf, equipmentLayout, frameOf, groundOf, headOf, isHouse, kitOf, openSides, partsOf, pilesIn, poolOf, wearOf } from '../core/enclosure.js';
 import { footprintRect } from '../core/paths.js';
@@ -16,7 +16,8 @@ import { createStrings } from '../core/strings.js';
 import { hourOf } from '../core/time.js';
 import { weatherAt } from '../core/weather.js';
 import { FOOTPRINTS, PLOT_SIZE } from '../data/world.js';
-import { DRAW, MESH_DETAIL, QUALITY } from '../data/quality.js';
+import { DRAW, MESH_DETAIL, QUALITY, visitorCapFor } from '../data/quality.js';
+import { isPhone } from '../engine/platform.js';
 import { animate, buildAnimal, createAnimalMaterial, setAnimalFade, STANDIN_UNIFORMS } from '../scene/animals/index.js';
 import { createStandins } from '../scene/animals/standins.js';
 import { animalItems, audibleOf, chooseDrawn } from '../core/drawing.js';
@@ -143,7 +144,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
   /** Where feet stand: the terrain, a path or an enclosure's ground (both drawn a little above the terrain). */
   const surface = createSurface(map, (p) => p.kind === 'enclosure' && !isHouse(p));
   const floorY = (x, z) => surface.y(x, z);
-  let people = createZooPeople({ map, materials, detail: tier.detail, cap: tier.visitorCap, shadows: tier.shadows, atlas, holiday, staffBudget: tier.staffBudget, floorY });
+  let people = createZooPeople({ map, materials, detail: tier.detail, cap: visitorCapFor(quality, { phone: isPhone() }), shadows: tier.shadows, atlas, holiday, staffBudget: tier.staffBudget, floorY });
   scene.add(people.group);
   // Distant animals: one instanced stand-in per species (PRD §17.1).
   let standins = createStandins({ triangles: tier.standinTriangles });
@@ -331,16 +332,18 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
 
   /**
    * A point inside an enclosure (metres) for wandering, from a hash: clear of the fence and the pool, in any part of
-   * a joined enclosure.
+   * a joined enclosure. `hang` (behaviour.js `hangoutOf`, PRD §6.8): 'front' keeps to the half by the viewing side
+   * (curious and social animals), 'back' to the far half (shy ones).
    */
-  function wanderPoint(head, seed) {
+  function wanderPoint(head, seed, hang = null) {
     const p = partFor(head, hashString(`${seed}:part`));
     const f = frameOf(p);
     const pool = poolOf(p);
     for (let i = 0; i < 6; i++) {
       const h = hashString(`${seed}:${i}`);
       const lx = ((h % 1000) / 1000 - 0.5) * (f.w - 2.2);
-      const lz = (((h >>> 10) % 1000) / 1000 - 0.5) * (f.d - 2.2);
+      const u = ((h >>> 10) % 1000) / 1000;
+      const lz = ((hang === 'front' ? 0.5 + u * 0.5 : hang === 'back' ? u * 0.5 : u) - 0.5) * (f.d - 2.2);
       if (pool && Math.hypot(lx - pool.lx, lz - pool.lz) < pool.r + 0.6) continue;
       const [x, z] = f.toMap(lx, lz);
       return { x: x * TILE, z: z * TILE };
@@ -440,7 +443,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
         if (a.act.at === 'feeder') to = besideEquipment(p, 'feeder', a.id);
         else if (a.act.at === 'water') to = besideEquipment(p, 'water', a.id);
         else if (a.act.at === 'toy') to = besideEquipment(p, 'toy', a.id);
-        else if (a.act.at === 'wander') to = loose ? loosePoint(live, slot) : wanderPoint(p, `${live.seed}:${slot}`);
+        else if (a.act.at === 'wander') to = loose ? loosePoint(live, slot) : wanderPoint(p, `${live.seed}:${slot}`, hangoutOf(live));
         if (to && !a.fixed) {
           a.tx = to.x;
           a.tz = to.z;
@@ -845,7 +848,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     atlas = paintAtlas();
     pieces = createZooPieces({ map, materials, detail: tier.detail, wall: paintWall, wallKey: () => lang });
     scene.add(pieces.group);
-    people = createZooPeople({ map, materials, detail: tier.detail, cap: tier.visitorCap, shadows: tier.shadows, atlas, holiday, staffBudget: tier.staffBudget, floorY });
+    people = createZooPeople({ map, materials, detail: tier.detail, cap: visitorCapFor(quality, { phone: isPhone() }), shadows: tier.shadows, atlas, holiday, staffBudget: tier.staffBudget, floorY });
     scene.add(people.group);
     standins = createStandins({ triangles: tier.standinTriangles });
     scene.add(standins.group);

@@ -1424,6 +1424,7 @@ export function createGame(env) {
       else if (e.type === 'inspection') g.inspectionQueue.push(e);
       else if (e.type === 'unpaid') flash(strings.t('toast.unpaid', { count: e.count }), 'info');
       else if (e.type === 'quit') flash(strings.t('toast.quit', { count: e.count, names: e.names.join(', ') }), 'people');
+      else if (e.type === 'vandalism') flash(strings.t(`event.vandalism.${e.what ?? e.kind ?? 'fence'}`, { place: placeText(e.enclosure) }), 'fence');
       else if (e.type === 'fence-broke') flash(strings.t('event.fenceBroke', { place: placeText(e.enclosure) }), 'fence');
       else if (e.type === 'fight') flash(strings.t('event.fight', { name: name(e.animal) }), 'cross');
       else if (e.type === 'arrived' && e.animal != null && st.animals.some((a) => a.id === e.animal)) openAnimal(e.animal);
