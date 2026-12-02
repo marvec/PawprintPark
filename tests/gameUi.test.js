@@ -467,6 +467,13 @@ describe('economy and progression screens (milestone 6)', async () => {
     return out.join('\n');
   }
 
+  test('the awards tab names the zoo that won them (PRD §3)', () => {
+    const { t } = strict(false);
+    const html = renderEconomy(t, false, 'desktop');
+    const awards = html.slice(html.indexOf('class="awards"'));
+    expect(awards).toContain('Pawprint Park, year 1');
+  });
+
   test('every economy screen renders with every string in the table and no empty placeholders', () => {
     for (const long of [false, true]) {
       for (const layout of ['desktop', 'phone']) {

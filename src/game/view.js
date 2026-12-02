@@ -733,6 +733,12 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     world.terrain.uniforms.uPlotLines.value = f.plotLines ? 1 : THREE.MathUtils.smoothstep(rig.dist, 180, 380);
     world.terrain.uniforms.uGrid.value = f.grid ? 1 : 0;
     world.setRoofs(rig.dist > 110);
+    // Far enclosures and, zoomed out, the crowd cast no shadows (DRAW.enclosureShadow, DRAW.crowdShadow).
+    for (const e of world.enclosures) {
+      const near = Math.hypot(e.centre.x - rig.target.x, e.centre.z - rig.target.z) < DRAW.enclosureShadow + rig.dist * 0.5;
+      castShadows(e.group, near);
+    }
+    castShadows(people.group, rig.dist < DRAW.crowdShadow, true);
     // Drawing a big zoo (PRD §17.1): full models up to the tier's budget, stand-ins further out, none in the overview
     // and none outside the view (skinned meshes skip three's culling; the selection checks the frustum).
     stepAnimals(t, Math.min(f.dt, 0.1), camera, rig, f.selectedAnimal ?? null);
@@ -744,6 +750,20 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       pointer: f.pointer ?? null,
       reduced,
       camera: { eye: camera.position, focus: { x: rig.target.x, z: rig.target.z }, dist: rig.dist, planes: frustum.planes.map((pl) => [pl.normal.x, pl.normal.y, pl.normal.z, pl.constant]) },
+    });
+  }
+
+  /**
+   * Turns an object's shadows off or back on, keeping each mesh's own setting (a mesh that never casts stays off).
+   * Only walks the tree when the setting changes, unless `always` (the people, whose layers come and go).
+   */
+  function castShadows(obj, on, always = false) {
+    if (!always && obj.userData.shadowsOn === on) return;
+    obj.userData.shadowsOn = on;
+    obj.traverse((o) => {
+      if (!o.isMesh) return;
+      if (o.userData.casts === undefined) o.userData.casts = o.castShadow;
+      o.castShadow = on && o.userData.casts;
     });
   }
 

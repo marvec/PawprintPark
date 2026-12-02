@@ -46,4 +46,11 @@ export const DRAW = {
   overview: 110,
   /** Seconds a model takes to fade in or out. */
   fade: 0.45,
+  /**
+   * The late-game shadow pass (milestone 12, the M10 Problems entry): enclosures further than this (metres, centre
+   * to the camera's focus) cast no shadow, and the crowd casts none once the camera is further than `crowdShadow` from
+   * its focus. Their shadows are a few pixels there.
+   */
+  enclosureShadow: 150,
+  crowdShadow: 120,
 };

@@ -221,6 +221,28 @@ describe('the view of staff, visitors and pieces (milestone 8)', async () => {
     expect(surface.y(ix, iz) - groundY(map, ix, iz)).toBe(0);
   });
 
+  test('far enclosures and, zoomed out, the crowd cast no shadows; near ones do (milestone 12)', () => {
+    const { session, state } = setup();
+    state.crowd.inPark = 30;
+    const scene = new THREE.Scene();
+    const view = createWorldView(scene, session, { quality: 'high', sign: () => null });
+    const casting = (o) => { let n = 0; o.traverse((m) => m.isMesh && m.castShadow && n++); return n; };
+    const pens = () => scene.children.flatMap((c) => c.getObjectsByProperty('name', 'enclosure:farmyard'));
+    const near = { target: rig.target.clone(), dist: 30 };
+    view.update(camera, near, 0, { walking: false, dt: 0.016 });
+    const nearPens = pens().map(casting);
+    expect(nearPens.some((n) => n > 0)).toBe(true);
+    const crowd = scene.children.find((c) => c.name === 'people' || c.children.some((k) => k.name === 'visitors')) ?? null;
+    // Far away from every enclosure, with the camera zoomed out past the crowd's distance.
+    const far = { target: new THREE.Vector3(30, 0, 30), dist: 200 };
+    view.update(camera, far, 0.1, { walking: false, dt: 0.016 });
+    expect(pens().map(casting).every((n) => n === 0)).toBe(true);
+    if (crowd) expect(casting(crowd)).toBe(0);
+    view.update(camera, near, 0.2, { walking: false, dt: 0.016 });
+    expect(pens().map(casting)).toEqual(nearPens);
+    view.dispose();
+  });
+
   test('staff on shift walk to their task and work there; off shift they’re gone', () => {
     const { session, state, pen } = setup();
     const scene = new THREE.Scene();
