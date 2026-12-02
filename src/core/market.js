@@ -33,8 +33,21 @@ export const daysToRefresh = (minute) => {
  * @typedef {{ species: string, level: number, coming: boolean }} LockedListing
  */
 
-/** Species the market sells now: built and unlocked. */
-const forSale = (state) => SPECIES.filter((s) => isBuilt(s.id) && speciesLevel(s.id) <= (state.level ?? 1)).map((s) => s.id);
+/** Species the market sells at a level: built and unlocked. */
+const forSale = (level) => SPECIES.filter((s) => isBuilt(s.id) && speciesLevel(s.id) <= level).map((s) => s.id);
+
+/**
+ * Starts a new market week: the level and whether the tutorial runs are stored then (not the listings), so the
+ * week's listings and their ids stay put while the zoo levels up or the tutorial ends. Run every hour (zoo.js) and
+ * before buying.
+ */
+export function rollMarket(state, minute = state.clock.minute) {
+  const week = marketWeek(minute);
+  if (state.market?.week === week && typeof state.market.level === 'number') return state.market;
+  const bought = state.market?.week === week ? state.market.bought ?? [] : [];
+  state.market = { week, bought, level: state.level ?? 1, tutorial: state.flags?.tutorial === 'active' };
+  return state.market;
+}
 
 /**
  * This week's listings. While the tutorial runs, the first two are a goat pair (PRD §15.1: "buy a goat").
@@ -43,10 +56,13 @@ const forSale = (state) => SPECIES.filter((s) => isBuilt(s.id) && speciesLevel(s
 export function marketOf(state, minute = state.clock.minute) {
   const week = marketWeek(minute);
   const rng = createRng(hashString(`${state.seed}:market:${week}`));
-  const pool = forSale(state);
+  // The week's stored level and tutorial (rollMarket); before the week has rolled, today's.
+  const stored = state.market?.week === week && typeof state.market.level === 'number' ? state.market : null;
+  const pool = forSale(stored ? stored.level : state.level ?? 1);
+  const tutorial = stored ? stored.tutorial : state.flags?.tutorial === 'active';
   const bought = state.market?.week === week ? state.market.bought : [];
   const picks = [];
-  if (state.flags?.tutorial === 'active') picks.push(['domestic-goat', 'female'], ['domestic-goat', 'male']);
+  if (tutorial) picks.push(['domestic-goat', 'female'], ['domestic-goat', 'male']);
   while (picks.length < ECONOMY.marketListings && pool.length) {
     // Rarer species turn up less often.
     const weights = pool.map((s) => 1 / tierOf(s));
@@ -124,6 +140,7 @@ export function fitOf(state, species, enclosureId) {
  * @returns {{ ok: true, animal: object, events: object[] } | { ok: false, reason: string }}
  */
 export function buyListing(state, listingId, enclosureId, minute = state.clock.minute) {
+  rollMarket(state, minute);
   const m = marketOf(state, minute);
   const l = m.listings.find((x) => x.id === listingId);
   if (!l) return { ok: false, reason: 'gone' };
@@ -144,7 +161,6 @@ export function buyListing(state, listingId, enclosureId, minute = state.clock.m
   });
   a.traits = [...l.traits];
   a.stats.health = l.health;
-  if (state.market?.week !== m.week) state.market = { week: m.week, bought: [] };
   state.market.bought.push(l.id);
   return { ok: true, animal: a, events: noteSpecies(state, l.species) };
 }
@@ -163,18 +179,25 @@ export function sellPrice(state, a, minute = state.clock.minute) {
 /** Stars and reputation for a transfer to a partner zoo (⌈tier ÷ 2⌉ stars, 1–3 reputation). */
 export const transferReward = (species) => ({ stars: Math.ceil(tierOf(species) / 2), rep: ECONOMY.transferRep[tierOf(species)] });
 
+/** The tutorial's sheep stays home while the tutorial runs (goals.js). */
+const tutorialSheep = (state, a) => state.flags?.tutorial === 'active' && state.tutorial?.sheep === a.id;
+
 /**
- * Whether an animal can leave: not a baby with its mother, and not the tutorial's sheep while the tutorial runs.
- * @returns {{ ok: true, price: number, stars: number, rep: number } | { ok: false, reason: 'gone' | 'baby' | 'tutorial', price: number, stars: number, rep: number }}
+ * Whether an animal can leave (`how`: sold or transferred): not a baby with its mother, not on the loose, not the
+ * tutorial's sheep while the tutorial runs; and only animals born in the zoo go to partner zoos (a bought one
+ * passed on at once would turn coins into stars).
+ * @param {'sell' | 'transfer'} [how]
+ * @returns {{ ok: true, price: number, stars: number, rep: number } | { ok: false, reason: 'gone' | 'baby' | 'escaped' | 'tutorial' | 'bought', price: number, stars: number, rep: number }}
  */
-export function canPart(state, id, minute = state.clock.minute) {
+export function canPart(state, id, minute = state.clock.minute, how = 'sell') {
   const a = state.animals.find((b) => b.id === id);
   if (!a) return { ok: false, reason: 'gone', price: 0, stars: 0, rep: 0 };
   const r = { price: sellPrice(state, a, minute), ...transferReward(a.species) };
   if (lifeStage(a, minute) === 'baby') return { ok: false, reason: 'baby', ...r };
   // Catch it first (PRD §13.2).
   if (a.escape) return { ok: false, reason: 'escaped', ...r };
-  if (state.flags?.tutorial === 'active' && state.tutorial?.sheep === a.id) return { ok: false, reason: 'tutorial', ...r };
+  if (tutorialSheep(state, a)) return { ok: false, reason: 'tutorial', ...r };
+  if (how === 'transfer' && a.origin !== 'born') return { ok: false, reason: 'bought', ...r };
   return { ok: true, ...r };
 }
 
@@ -197,7 +220,7 @@ export function sellAnimal(state, id, minute = state.clock.minute) {
 
 /** Transfers an animal to a partner zoo: no coins, but stars and reputation (the "good" option, PRD §11.7). */
 export function transferAnimal(state, id, minute = state.clock.minute) {
-  const can = canPart(state, id, minute);
+  const can = canPart(state, id, minute, 'transfer');
   if (!can.ok) return can;
   const a = state.animals.find((b) => b.id === id);
   leave(state, a);
@@ -210,12 +233,14 @@ export function transferAnimal(state, id, minute = state.clock.minute) {
 /**
  * Moves an animal to another enclosure (the details panel's Move, PRD §6.3): refused where it must never live
  * (another species there it can't share with, or the wrong side of the Reptile House's walls).
- * @returns {{ ok: true, fit: string } | { ok: false, reason: 'gone' | 'same' | 'pick' | 'never' | 'house' }}
+ * The tutorial's sheep stays in her pen while the tutorial runs.
+ * @returns {{ ok: true, fit: string } | { ok: false, reason: 'gone' | 'escaped' | 'tutorial' | 'same' | 'pick' | 'never' | 'house' }}
  */
 export function moveAnimal(state, id, enclosureId) {
   const a = state.animals.find((b) => b.id === id);
   if (!a) return { ok: false, reason: 'gone' };
   if (a.escape) return { ok: false, reason: 'escaped' };
+  if (tutorialSheep(state, a)) return { ok: false, reason: 'tutorial' };
   const p = headOf(state, state.placements.find((q) => q.id === enclosureId) ?? null);
   if (!p || p.kind !== 'enclosure') return { ok: false, reason: 'pick' };
   if (p.id === a.enclosure) return { ok: false, reason: 'same' };

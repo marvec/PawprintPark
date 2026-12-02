@@ -185,7 +185,8 @@ export function tickHour(state, hour) {
 
   // Fights between species that must never share (PRD §6.7): the smaller one is hurt, or killed if already weak.
   for (const p of enclosuresOf(state)) {
-    const residents = state.animals.filter((a) => a.enclosure === p.id);
+    // Animals on the loose aren't there to fight.
+    const residents = state.animals.filter((a) => a.enclosure === p.id && !a.escape);
     if (residents.length < 2) continue;
     const pairs = [];
     for (let i = 0; i < residents.length; i++) {

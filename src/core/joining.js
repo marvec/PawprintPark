@@ -88,6 +88,10 @@ export function joinEnclosures(state, aId, bId) {
     poop: [...c.poop, ...o.poop.map(() => next++)],
   };
   head.care.nextPile = next;
+  // Each part remembers its own habitat level for a split (saves from before this kept none: the join's level).
+  for (const [h, list] of [[head, partsOf(state, head)], [other, partsOf(state, other)]]) {
+    for (const p of list) if (typeof p.ownUpgrade !== 'number') p.ownUpgrade = h.upgrade ?? 0;
+  }
   head.upgrade = oa > ha ? other.upgrade ?? 0 : head.upgrade ?? 0;
   if (head.name == null && other.name != null) head.name = other.name;
   for (const p of partsOf(state, other)) {
@@ -97,8 +101,8 @@ export function joinEnclosures(state, aId, bId) {
     delete p.upgrade;
   }
   for (const a of state.animals) if (a.enclosure === other.id) a.enclosure = head.id;
-  // The joined-in enclosure leaves the work areas and staff zones it was in (the head stays in its own).
-  leaveZones(state, [other.id]);
+  // The joined-in enclosure's place in the work areas and staff zones goes to the head.
+  leaveZones(state, [other.id], head.id);
   return { ok: true, head: head.id };
 }
 
@@ -147,8 +151,9 @@ export function checkSplit(state, id) {
 
 /**
  * Splits a joined enclosure back into its parts. Each part keeps its own equipment; the head keeps the name. Every
- * part gets the shared cleanliness, water, fence and habitat level; the piles stay in the part they lie in, the food
- * divides by feeders, and the animals go where `splitHomes` says.
+ * part gets the shared cleanliness, water and fence, and its own habitat level (from before the join, or bought while
+ * joined); the piles stay in the part they lie in, the food divides by feeders, and the animals go where `splitHomes`
+ * says.
  * @returns {{ ok: true, parts: number[] } | { ok: false, reason: SplitRefusal }}
  */
 export function splitEnclosure(state, id) {
@@ -178,12 +183,17 @@ export function splitEnclosure(state, id) {
     const has = Object.values(food[i]).some((k) => k > 0);
     const care = { ...newCare(), ...c, poop: piles.get(p), feeder: food[i], fedAt: has ? c.fedAt : null };
     p.care = care;
-    p.upgrade = level;
+    // Each part goes back to its own level (raised by upgrades bought while joined); older saves: the join's.
+    p.upgrade = typeof p.ownUpgrade === 'number' ? p.ownUpgrade : level;
+    delete p.ownUpgrade;
     if (i > 0) {
       delete p.joined;
       p.name = null;
     }
   });
   for (const a of state.animals) if (homes.has(a.id)) a.enclosure = homes.get(a.id).id;
+  // The tutorial's pen (goals.js) follows its sheep to the part she lives in now.
+  const t = state.tutorial;
+  if (t && parts.some((p) => p.id === t.enclosure) && homes.has(t.sheep)) t.enclosure = homes.get(t.sheep).id;
   return { ok: true, parts: parts.map((p) => p.id) };
 }

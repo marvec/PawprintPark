@@ -23,8 +23,10 @@ export function weatherOn(seed, day) {
   const spellMonth = monthOfDay(spell * WEATHER.heatSpell);
   if (createRng(hashString(`${seed}:heat:${spell}`)).next() < WEATHER.heat[spellMonth]) return 'heat';
   const r = createRng(hashString(`${seed}:weather:${day}`)).next();
-  if (MONTH_TEMPS[month] <= WEATHER.snowBelow && r < WEATHER.snow[month]) return 'snow';
-  if (r < WEATHER.snow[month] + WEATHER.rain[month]) return 'rain';
+  // Too warm for snow: its odds turn to sun, so the rain's odds stay WEATHER.rain[month].
+  const snow = MONTH_TEMPS[month] <= WEATHER.snowBelow ? WEATHER.snow[month] : 0;
+  if (r < snow) return 'snow';
+  if (r < snow + WEATHER.rain[month]) return 'rain';
   return 'sun';
 }
 

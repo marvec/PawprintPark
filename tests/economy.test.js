@@ -17,7 +17,7 @@ import {
   tutorialSteps, tutorialTarget, yearAwards,
 } from '../src/core/goals.js';
 import { closeMonth, earn, spend, total } from '../src/core/ledger.js';
-import { bredForSale, buyListing, canPart, fitOf, marketOf, sellAnimal, sellPrice, transferAnimal } from '../src/core/market.js';
+import { bredForSale, buyListing, canPart, fitOf, marketOf, moveAnimal, rollMarket, sellAnimal, sellPrice, transferAnimal } from '../src/core/market.js';
 import { addXp, isUnlocked, levelStars, noteSpecies, rewardEvents, speciesLevel, unlocksAt, xpToNext } from '../src/core/progression.js';
 import { createSession } from '../src/core/session.js';
 import { addEquipment, buyFood } from '../src/core/shop.js';
@@ -342,6 +342,21 @@ describe('the market, selling and transfers (PRD §11.5, §11.7, §8)', () => {
     expect(a.locked.some((l) => l.coming && !NEEDS[l.species])).toBe(true);
   });
 
+  test("the week's listings stay put when the zoo levels up or the tutorial ends mid-week", () => {
+    const s = createWorld({ seed: 21 });
+    rollMarket(s);
+    const a = marketOf(s);
+    s.level = 12;
+    s.flags.tutorial = 'skipped';
+    expect(marketOf(s).listings).toEqual(a.listings);
+    // The next week starts from the new level, without the goats.
+    const next = s.clock.minute + ECONOMY.marketDays * DAY;
+    rollMarket(s, next);
+    expect(s.market).toMatchObject({ level: 12, tutorial: false, bought: [] });
+    expect(marketOf(s, next).listings).toEqual(marketOf({ ...s, market: { week: -1, bought: [] } }, next).listings);
+    expect(marketOf(s, next).listings).not.toEqual(marketOf({ ...s, level: 1, flags: { tutorial: 'active' }, market: { week: -1, bought: [] } }, next).listings);
+  });
+
   test('during the tutorial the market always has a goat pair', () => {
     const s = createWorld({ seed: 21 });
     const m = marketOf(s);
@@ -376,11 +391,35 @@ describe('the market, selling and transfers (PRD §11.5, §11.7, §8)', () => {
     expect(s.coins).toBeGreaterThan(coins);
     expect(s.ledger.month.income.animalSales).toBeGreaterThan(0);
     const g = add(s, 'reticulated-giraffe', home.id);
+    g.origin = 'born';
     const stars = s.stars;
     const rep = s.reputation;
     expect(transferAnimal(s, g.id)).toMatchObject({ ok: true, stars: 2, rep: 2 });
     expect([s.stars, s.reputation]).toEqual([stars + 2, rep + 2]);
     expect(s.animals.includes(g)).toBe(false);
+  });
+
+  test('only animals born in the zoo go to partner zoos: a bought one passed on at once would turn coins into stars', () => {
+    const { s, home } = zoo();
+    const r = add(s, 'domestic-rabbit', home.id);
+    const stars = s.stars;
+    expect(canPart(s, r.id, s.clock.minute, 'transfer')).toMatchObject({ ok: false, reason: 'bought' });
+    expect(transferAnimal(s, r.id)).toMatchObject({ ok: false, reason: 'bought' });
+    expect(s.stars).toBe(stars);
+    expect(s.animals.includes(r)).toBe(true);
+    // It can still be sold, and one born here can go.
+    expect(canPart(s, r.id).ok).toBe(true);
+    r.origin = 'born';
+    expect(transferAnimal(s, r.id).ok).toBe(true);
+  });
+
+  test('the tutorial sheep stays in her pen while the tutorial runs', () => {
+    const s = createWorld({ seed: SEED });
+    const other = s.placements.find((p) => p.kind === 'enclosure' && p.id !== s.tutorial.enclosure);
+    expect(moveAnimal(s, s.tutorial.sheep, other.id)).toEqual({ ok: false, reason: 'tutorial' });
+    expect(transferAnimal(s, s.tutorial.sheep)).toMatchObject({ ok: false, reason: 'tutorial' });
+    s.flags.tutorial = 'skipped';
+    expect(moveAnimal(s, s.tutorial.sheep, other.id).ok).toBe(true);
   });
 
   test('babies stay with their mothers, and the tutorial sheep stays during the tutorial; bred animals can be sold', () => {
@@ -515,6 +554,22 @@ describe('goals, achievements, awards and tips (PRD §12.2–§12.4, §15.1)', (
     expect(s.stars).toBeGreaterThanOrEqual(stars + done.stars);
     expect(s.progress.goals.length).toBe(3);
     expect(s.progress.goals.some((x) => x.id === g.id)).toBe(false);
+  });
+
+  test('goals are set and expire by the hour being run, not by where the frame ends (several hours run in one frame)', async () => {
+    const { checkProgress } = await import('../src/core/zoo.js');
+    const { s } = zoo();
+    const hour = Math.floor(s.clock.minute / 60) + 1;
+    const minute = hour * 60;
+    s.clock.minute = minute + 5 * 60;
+    checkProgress(s, minute, false);
+    expect(s.progress.goals.length).toBe(3);
+    for (const g of s.progress.goals) expect(g.since).toBe(minute);
+    // Due to expire 30 minutes after this hour: still open at it, though the frame has run on past.
+    const g = s.progress.goals[0];
+    g.since = minute + 30 - ECONOMY.goalDays * DAY;
+    expect(checkGoals(s, minute).some((e) => e.type === 'goal-expired')).toBe(false);
+    expect(checkGoals(s, minute + 60).some((e) => e.type === 'goal-expired' && e.goal.id === g.id)).toBe(true);
   });
 
   test('the same zoo gets the same goals', () => {

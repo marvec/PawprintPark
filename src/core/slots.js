@@ -89,7 +89,11 @@ export function createSlotStore(storage, { prefix = 'pawprint.', quota = STORAGE
       let bytes = cost(saveKey(slotId), text);
       if (thumbnail) {
         if (write(thumbKey(slotId), thumbnail)) bytes += cost(thumbKey(slotId), thumbnail);
-        else thumbnail = null;
+        else {
+          // The old thumbnail would stay behind uncounted: drop it.
+          drop(thumbKey(slotId));
+          thumbnail = null;
+        }
       } else {
         drop(thumbKey(slotId));
       }

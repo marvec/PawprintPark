@@ -102,12 +102,19 @@ export function hire(state, candidateId, minute = state.clock.minute) {
   return { ok: true, staff: m };
 }
 
-/** Lets someone go. */
-export function fire(state, id) {
+/**
+ * Lets someone go, paying what they earned since the last payday (or since they were hired). Like payday, the
+ * coins never go below zero: short of coins, they get what there is.
+ */
+export function fire(state, id, minute = state.clock.minute) {
   const m = staffOf(state).find((x) => x.id === id);
   if (!m) return { ok: false, reason: 'gone' };
+  const month = DAYS_PER_MONTH * MINUTES_PER_DAY;
+  const since = Math.max(m.hired, Math.floor(minute / month) * month);
+  const paid = Math.min(wageDue({ ...m, hired: since }, minute), Math.max(0, state.coins));
+  if (paid > 0) spend(state, 'wages', paid);
   state.staff = state.staff.filter((x) => x !== m);
-  return { ok: true, staff: m };
+  return { ok: true, staff: m, paid };
 }
 
 /**
@@ -270,10 +277,11 @@ export function staffHour(state, hour) {
       for (const p of zone) {
         for (const a of residentsOf(state, p.id)) {
           const ill = a.illness;
-          if (!ill || m.carry < P().medicine) continue;
+          // An animal on the loose is caught first (escapes.js).
+          if (!ill || a.escape || m.carry < P().medicine) continue;
           // A check is due: new cases at once, the next one when the illness says.
           if (ill.nextCheck != null && ill.nextCheck > minute) continue;
-          if (state.vetCalls.some((c) => c.animal === a.id)) continue;
+          if (state.vetCalls.some((c) => c.animal === a.id && c.kind !== 'tranquilliser')) continue;
           const e = vetVisit(a, minute);
           events.push({ ...e, by: m.id });
           m.carry -= P().medicine;

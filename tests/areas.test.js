@@ -157,14 +157,18 @@ describe('enclosures that go', () => {
     expect(m.zone).toBeNull();
   });
 
-  test('an enclosure joined into another leaves its areas; the joined enclosure stays in its own', () => {
+  test('an enclosure joined into another is replaced by the joined enclosure in its areas and zones, never twice', () => {
     const { s, sheepPen, next } = zoo();
     const both = createArea(s, { name: 'Both', enclosures: [sheepPen.id, next.id] }).area;
     const north = createArea(s, { name: 'North', enclosures: [next.id] }).area;
+    const m = hireRole(s, 'caretaker');
+    setZone(s, m.id, [next.id]);
     expect(joinEnclosures(s, sheepPen.id, next.id).ok).toBe(true);
     expect(findArea(s, both.id).enclosures).toEqual([sheepPen.id]);
-    expect(findArea(s, north.id).enclosures).toEqual([]);
+    expect(findArea(s, north.id).enclosures).toEqual([sheepPen.id]);
+    expect(m.zone).toEqual([sheepPen.id]);
     // A joined enclosure's part counts as the whole enclosure.
+    expect(toggleAreaEnclosure(s, north.id, next.id)).toMatchObject({ ok: true, on: false });
     expect(toggleAreaEnclosure(s, north.id, next.id)).toMatchObject({ ok: true, on: true });
     expect(findArea(s, north.id).enclosures).toEqual([sheepPen.id]);
     // After a split the parts are enclosures of their own again; the area keeps the head.

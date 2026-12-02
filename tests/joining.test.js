@@ -15,7 +15,8 @@ import { generateMap } from '../src/core/map.js';
 import { drivers } from '../src/core/needs.js';
 import { buildPathNetwork } from '../src/core/paths.js';
 import { createSession } from '../src/core/session.js';
-import { addEquipment, checkEquipment, upgradeCost } from '../src/core/shop.js';
+import { addEquipment, checkEquipment, upgradeCost, upgradeEnclosure } from '../src/core/shop.js';
+import { tutorialSteps, tutorialTarget } from '../src/core/goals.js';
 import { createWorld, deserialize, serialize } from '../src/core/state.js';
 import { DAYS_PER_YEAR, MINUTES_PER_DAY } from '../src/core/time.js';
 import { NEEDS } from '../src/data/animals.js';
@@ -266,7 +267,9 @@ describe('splitting', () => {
     expect(next.care).toMatchObject({ cleanliness: 55, water: 80, waterQuality: 66, fence: 40, poop: inNext, fedAt: 900 });
     expect(home.care.feeder.hay + next.care.feeder.hay).toBe(7);
     expect(next.care.feeder.hay).toBe(3);
-    expect(next.upgrade).toBe(1);
+    // The habitat level goes back to each part's own: the head's was set while joined, so only it keeps it.
+    expect(home.upgrade).toBe(0);
+    expect(next.upgrade).toBe(0);
     expect(next.name).toBeNull();
     expect(sheep.enclosure).toBe(home.id);
     // The piles lie where they lay.
@@ -296,6 +299,58 @@ describe('splitting', () => {
     next.equipment = ['feeder', 'water'];
     for (let i = 0; i < 20; i++) add(s, 'domestic-sheep', home.id);
     expect(checkSplit(s, home.id)).toEqual({ ok: false, reason: 'crowded' });
+  });
+});
+
+describe('habitat levels and the tutorial across a join', () => {
+  test('a split gives each part its own habitat level back; levels bought while joined stay with every part', () => {
+    const { s, home, next } = zoo();
+    next.upgrade = 2;
+    home.upgrade = 0;
+    // The bigger part's level wins while joined (equal sizes: the head's).
+    joinEnclosures(s, home.id, next.id);
+    expect(home.upgrade).toBe(0);
+    splitEnclosure(s, home.id);
+    expect([home.upgrade, next.upgrade]).toEqual([0, 2]);
+    expect(home.ownUpgrade).toBeUndefined();
+    // Joined the other way the level is 2; splitting doesn't hand it to the part that never had it.
+    joinEnclosures(s, next.id, home.id);
+    expect(next.upgrade).toBe(2);
+    splitEnclosure(s, next.id);
+    expect([home.upgrade, next.upgrade]).toEqual([0, 2]);
+    // An upgrade bought while joined is paid for every part, so each keeps it.
+    joinEnclosures(s, next.id, home.id);
+    expect(upgradeEnclosure(s, home).ok).toBe(true);
+    splitEnclosure(s, next.id);
+    expect([home.upgrade, next.upgrade]).toEqual([3, 3]);
+  });
+
+  test('a save from before parts kept their level splits to the joined level', () => {
+    const { s, home, next } = zoo();
+    joinEnclosures(s, home.id, next.id);
+    home.upgrade = 1;
+    delete home.ownUpgrade;
+    delete next.ownUpgrade;
+    const back = deserialize(serialize(s));
+    expect(splitEnclosure(back, home.id).ok).toBe(true);
+    expect(back.placements.filter((p) => p.id === home.id || p.id === next.id).map((p) => p.upgrade)).toEqual([1, 1]);
+  });
+
+  test('the tutorial follows its pen when it is joined into another, and back to the sheep after a split', () => {
+    const { s, sheep, home, next } = zoo();
+    s.flags.tutorial = 'active';
+    s.tutorial.done = [];
+    expect(s.tutorial.enclosure).toBe(home.id);
+    expect(joinEnclosures(s, next.id, home.id).ok).toBe(true);
+    expect(home.care).toBeUndefined();
+    expect(() => tutorialSteps(s)).not.toThrow();
+    expect(tutorialTarget(s)).toEqual({ kind: 'enclosure', id: next.id });
+    s.keeper.x = next.x + 3;
+    s.keeper.z = next.z + 3;
+    expect(tutorialSteps(s).find((x) => x.id === 'walk').done).toBe(enclosureAt(s, s.keeper.x, s.keeper.z)?.id === next.id);
+    expect(splitEnclosure(s, next.id).ok).toBe(true);
+    expect(s.tutorial.enclosure).toBe(sheep.enclosure);
+    expect(() => tutorialSteps(s)).not.toThrow();
   });
 });
 

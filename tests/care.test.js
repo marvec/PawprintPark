@@ -785,3 +785,22 @@ describe('the shop for animals (PRD §11.5)', () => {
     expect(buyFood(s, 'meat', 10)).toMatchObject({ ok: false, reason: 'coins' });
   });
 });
+
+describe('an animal’s illness history', () => {
+  test('keeps only the newest CARE.historyKept illnesses, so long games don’t bloat saves', () => {
+    const s = createWorld({ seed: 6 });
+    const a = s.animals[0];
+    a.illness = null;
+    a.history = [];
+    const n = CARE.historyKept + 5;
+    for (let i = 0; i < n; i++) {
+      fallIll(a, 'cold', i * 100, 'mild');
+      vetVisit(a, i * 100 + 50);
+    }
+    expect(a.illness).toBeNull();
+    expect(a.history).toHaveLength(CARE.historyKept);
+    // The newest stay, oldest first as before.
+    expect(a.history.at(-1).minute).toBe((n - 1) * 100 + 50);
+    expect(a.history[0].minute).toBe(5 * 100 + 50);
+  });
+});

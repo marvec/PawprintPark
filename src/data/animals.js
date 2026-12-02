@@ -198,6 +198,8 @@ export const CARE = {
   inbredHealth: 25,
   /** Incompatible species in one enclosure: the chance per hour of a fight. */
   fightChance: 0.04,
+  /** Illnesses kept in an animal's history (the details panel lists them); older ones drop off so saves stay small. */
+  historyKept: 20,
   /** Petting, brushing and treats: the happiness boost and how long until the same thing helps again (hours). */
   careBoost: { pet: 12, brush: 15, treat: 10 },
   careCooldownHours: 12,

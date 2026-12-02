@@ -49,7 +49,7 @@ export function alertsOf(state, minute) {
     if (a.illness) {
       const ill = a.illness;
       add({ ...base, id: `ill:${a.id}`, kind: 'health', level: ill.severity === 'mild' ? 'warn' : 'critical', key: 'alert.ill', params: { animal: a.id, illness: ill.id, severity: ill.severity } });
-      if (ill.nextCheck != null && ill.nextCheck - minute < MINUTES_PER_DAY / 4 && !state.vetCalls.some((c) => c.animal === a.id)) {
+      if (ill.nextCheck != null && ill.nextCheck - minute < MINUTES_PER_DAY / 4 && !state.vetCalls.some((c) => c.animal === a.id && c.kind !== 'tranquilliser')) {
         add({ ...base, id: `check:${a.id}`, kind: 'health', level: 'warn', key: 'alert.checkDue', params: { animal: a.id } });
       }
     } else {

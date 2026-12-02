@@ -45,6 +45,21 @@ describe('slot store', () => {
     expect(storage.getItem('pawprint.slots')).not.toContain('BBBB');
   });
 
+  test('a thumbnail that fails to write takes the old one with it (it would stay behind uncounted)', () => {
+    const storage = memoryStorage();
+    const store = createSlotStore(storage);
+    const { id } = /** @type {{ id: number }} */ (store.save(zoo(1, 'A'), { name: 'A', savedAt: 1, day: 0, thumbnail: 'data:old' }));
+    const set = storage.setItem;
+    storage.setItem = (k, v) => {
+      if (k.startsWith('pawprint.thumb.')) throw new Error('QuotaExceededError');
+      set(k, v);
+    };
+    expect(store.save(zoo(1, 'A'), { id, name: 'A', savedAt: 2, day: 1, thumbnail: 'data:new' }).ok).toBe(true);
+    expect(store.thumbnail(id)).toBeNull();
+    expect(storage.map.has(`pawprint.thumb.${id}`)).toBe(false);
+    expect(store.list()[0].hasThumbnail).toBe(false);
+  });
+
   test('deleting a slot removes its save and thumbnail', () => {
     const storage = memoryStorage();
     const store = createSlotStore(storage);

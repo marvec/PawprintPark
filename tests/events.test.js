@@ -10,14 +10,15 @@ import { tickHour } from '../src/core/care.js';
 import { bestChore, CHORES, choresNear, doChore } from '../src/core/chores.js';
 import { reputationTarget, visitorsPerDay } from '../src/core/economy.js';
 import { callTranquilliser, canCatch, catchAnimal, escapedOf, escapesHour, letOut, tranquilliserCost } from '../src/core/escapes.js';
-import { holidayOfDate, holidayOn, seasonalOf } from '../src/core/holidays.js';
+import { holidayOfDate, holidayOn, holidaySeasonKey, seasonalOf } from '../src/core/holidays.js';
 import { forceInspection, gradeOf, inspect, inspectionGrades, inspectionVisit, inspectorHere } from '../src/core/inspection.js';
 import { generateMap } from '../src/core/map.js';
 import { canPart, moveAnimal } from '../src/core/market.js';
 import { feltTemperature } from '../src/core/needs.js';
 import { buildPathNetwork } from '../src/core/paths.js';
 import { progressOf } from '../src/core/progression.js';
-import { hire, hiringList } from '../src/core/staff.js';
+import { hire, hiringList, staffHour } from '../src/core/staff.js';
+import { canCallVet } from '../src/core/illness.js';
 import { createWorld, deserialize, serialize } from '../src/core/state.js';
 import { DAYS_PER_YEAR, MINUTES_PER_DAY, MINUTES_PER_HOUR, MONTH_TEMPS, temperatureAt } from '../src/core/time.js';
 import { escapeFear, incidentsHour, sightsBonus, visitorMood } from '../src/core/visitors.js';
@@ -64,6 +65,19 @@ describe('seasons and weather (PRD §13.4)', () => {
     const b = Array.from({ length: DAYS_PER_YEAR * 3 }, (_, d) => weatherOn(SEED + 1, d));
     expect(b).not.toEqual(a);
     for (const w of a) expect(['sun', 'rain', 'snow', 'heat']).toContain(w);
+  });
+
+  test('a month too warm for snow gets exactly its rain odds (the snow odds turn to sun, not rain)', () => {
+    for (const month of [2, 10]) {
+      expect(MONTH_TEMPS[month]).toBeGreaterThan(WEATHER.snowBelow);
+      expect(WEATHER.snow[month]).toBeGreaterThan(0);
+      let rain = 0;
+      let n = 0;
+      for (let seed = 1; seed <= 600; seed++) {
+        for (let d = month * 7; d < month * 7 + 7; d++, n++) if (weatherOn(seed, d) === 'rain') rain++;
+      }
+      expect(Math.abs(rain / n - WEATHER.rain[month])).toBeLessThan(0.03);
+    }
   });
 
   test('seasons drive it: snow only in the cold months, heat waves in summer and in spells, sun most often', () => {
@@ -337,6 +351,39 @@ describe('escapes (PRD §13.2)', () => {
   });
 });
 
+describe('animals on the loose are not at home', () => {
+  test('they don’t fight the animals at home, and a staff vet doesn’t treat them there', () => {
+    const { s, pen, residents } = zoo();
+    const lion = createAnimal(s, { species: 'lion', sex: 'male', enclosure: pen.id, bornMinute: s.clock.minute - 3 * YEAR });
+    lion.escape = { minute: s.clock.minute, x: 0, z: 0 };
+    const start = Math.floor(s.clock.minute / MINUTES_PER_HOUR);
+    for (let h = start + 1; h <= start + 200; h++) {
+      const events = tickHour(s, h);
+      expect(events.some((e) => e.cause === 'fight' || (e.type === 'ill' && e.illness === 'injury'))).toBe(false);
+    }
+    for (const g of residents) expect(g.illness?.id).not.toBe('injury');
+    // A staff vet on shift passes an escaped, sick animal by.
+    const vet = hireRole(s, 'vet');
+    const goat = residents[0];
+    goat.escape = { minute: s.clock.minute, x: 0, z: 0 };
+    goat.illness = { id: 'infection', severity: 'serious', visits: 0, needed: 0, since: s.clock.minute, stageSince: s.clock.minute, nextCheck: null };
+    const noon = Math.floor(s.clock.minute / MINUTES_PER_DAY) * 24 + 24 + 12;
+    expect(staffHour(s, noon).filter((e) => e.animal === goat.id)).toEqual([]);
+    expect(goat.illness.visits).toBe(0);
+    expect(vet.carry).toBeGreaterThan(0);
+  });
+
+  test('a tranquilliser on its way is not a vet call for an illness', () => {
+    const { s, residents } = zoo();
+    const goat = residents[0];
+    goat.illness = { id: 'infection', severity: 'serious', visits: 0, needed: 0, since: s.clock.minute, stageSince: s.clock.minute, nextCheck: null };
+    s.vetCalls.push({ animal: goat.id, arrive: s.clock.minute + 120, kind: 'tranquilliser' });
+    expect(canCallVet(s, goat).ok).toBe(true);
+    s.vetCalls.push({ animal: goat.id, arrive: s.clock.minute + 60 });
+    expect(canCallVet(s, goat)).toMatchObject({ ok: false, reason: 'called' });
+  });
+});
+
 describe('the welfare inspector (PRD §13.3)', () => {
   test('comes once a year on a day and hour from the seed, never in a new zoo’s first week', () => {
     const { s } = zoo();
@@ -436,6 +483,18 @@ describe('the welfare inspector (PRD §13.3)', () => {
 });
 
 describe('real-world holidays (PRD §13.5)', () => {
+  test('a holiday season is keyed by the year it starts in, so Christmas over the new year is one season', () => {
+    expect(holidaySeasonKey(new Date(2026, 11, 20))).toBe('christmas:2026');
+    expect(holidaySeasonKey(new Date(2027, 0, 3))).toBe('christmas:2026');
+    expect(holidaySeasonKey(new Date(2027, 11, 1))).toBe('christmas:2027');
+    expect(holidaySeasonKey(new Date(2026, 9, 31))).toBe('halloween:2026');
+    expect(holidaySeasonKey(new Date(2026, 10, 2))).toBe('halloween:2026');
+    expect(holidaySeasonKey(new Date(2026, 5, 1))).toBeNull();
+    // A holiday forced on another date (the URL's holiday=) still gets a key.
+    expect(holidaySeasonKey(new Date(2026, 5, 1), 'christmas')).toBe('christmas:2025');
+    expect(holidaySeasonKey(new Date(2026, 5, 1), 'halloween')).toBe('halloween:2026');
+  });
+
   test('Halloween and Christmas follow the device’s date; Christmas runs over the new year', () => {
     expect(holidayOn({ month: 10, day: 14 })).toBeNull();
     expect(holidayOn({ month: 10, day: 15 })).toBe('halloween');
