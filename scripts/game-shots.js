@@ -173,13 +173,13 @@ const BUSY = `(() => {
   return placed;
 })()`;
 /** Looks at a tile from a distance (metres) with the crowd and the staff in place; `turn` quarter-turns the camera. */
-const at = (x, z, dist, turn = 0) => `(() => { const g = __pawprint.game; g.show('hud'); g.setMode('play'); __pawprint.crowd({ inPark: 160 }); __step(2); g.view.settlePeople(); g.cam.turn(${turn}); g.cam.focus(${x} * 2, ${z} * 2, ${dist}); return { visitors: g.view.crowdCount(), icons: g.view.iconCount(), staff: g.view.staffFigures().map((f) => f.role + ':' + f.pose) }; })()`;
+const at = (x, z, dist, turn = 0, moods = false) => `(() => { const g = __pawprint.game; g.show('hud'); g.setMode('play'); __pawprint.crowd({ inPark: 160 }); __step(2); g.view.settlePeople();${moods ? ' g.view.popMoods();' : ''} g.cam.turn(${turn}); g.cam.focus(${x} * 2, ${z} * 2, ${dist}); return { visitors: g.view.crowdCount(), icons: g.view.iconCount(), staff: g.view.staffFigures().map((f) => f.role + ':' + f.pose) }; })()`;
 /** Looks at a piece; `turn` quarter-turns the camera first (the shelf and the wall face the avenue, east). */
 const atPiece = (kind, dist, turn = 0) => `(() => { const g = __pawprint.game; g.show('hud'); g.setMode('play'); const p = __pawprint.state().placements.find((q) => q.kind === '${kind}'); const c = g.view.pieceCentre(p.id); g.cam.turn(${turn}); g.cam.focus(c.x, c.z, ${dist}); return { kind: '${kind}', centre: c }; })()`;
 const M08 = [
   { name: 'busy', run: BUSY, frames: 2 },
   { name: 'busy', run: at(120, 226, 120), frames: 3 },
-  { name: 'emotions', run: at(120, 230, 46), frames: 3 },
+  { name: 'emotions', run: at(120, 230, 46, 0, true), frames: 3 },
   { name: 'staff-work', run: `(() => { const g = __pawprint.game; const p = __pawprint.state().placements.find((q) => q.id === ${EMPTY}); __step(2); g.view.settlePeople(); const r = { x: p.x + 3, z: p.z + 3 }; g.cam.focus(r.x * 2, r.z * 2, 40); return g.view.staffFigures(); })()`, frames: 3 },
   { name: 'facilities', run: at(122, 226, 60), frames: 3 },
   { name: 'landmark', run: atPiece('clock-tower', 60), frames: 3 },

@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { MAX_BUILD_SLOPE, WATER_LEVEL, cornerHeight, heightAt as tileHeightAt, tileSlope } from '../../core/map.js';
+import { footprintRect } from '../../core/paths.js';
 import { createRng } from '../../core/rng.js';
 import { PLOT_SIZE, PLOTS_ACROSS } from '../../data/world.js';
 import { PALETTE } from '../../data/palette.js';
@@ -15,6 +16,41 @@ const CHUNK = 48;
 /** Height of the map surface in metres at a point in metres. */
 export function groundY(map, x, z) {
   return tileHeightAt(map, x / TILE, z / TILE) * TILE;
+}
+
+/**
+ * How far above the terrain the drawn surfaces lie (metres): paths, and an enclosure's ground. They're lifted so the
+ * layers don't flicker from far away, so anything standing on them stands this much higher.
+ */
+export const SURFACE_LIFT = { path: 0.05, floor: 0.1 };
+
+/**
+ * The height feet stand at, tile by tile: the terrain, plus the lift of a path or an enclosure's ground.
+ * `set(placements, path)` after the paths or enclosures change (houses keep their own floors and their animals'
+ * spots); `y(x, z)` in metres.
+ * @param {import('../../core/map.js').GameMap} map
+ * @param {(p: object) => boolean} hasFloor which placements draw the lifted enclosure ground
+ */
+export function createSurface(map, hasFloor) {
+  const n = map.size;
+  const lift = new Float32Array(n * n);
+  return {
+    set(placements, path) {
+      lift.fill(0);
+      if (path) for (let i = 0; i < lift.length; i++) if (path[i]) lift[i] = SURFACE_LIFT.path;
+      for (const p of placements) {
+        if (!hasFloor(p)) continue;
+        const r = footprintRect(p);
+        for (let z = Math.max(0, r.z0); z < Math.min(n, r.z1); z++) for (let x = Math.max(0, r.x0); x < Math.min(n, r.x1); x++) lift[z * n + x] = SURFACE_LIFT.floor;
+      }
+    },
+    y(x, z) {
+      const tx = Math.floor(x / TILE);
+      const tz = Math.floor(z / TILE);
+      const l = tx >= 0 && tz >= 0 && tx < n && tz < n ? lift[tz * n + tx] : 0;
+      return groundY(map, x, z) + l;
+    },
+  };
 }
 
 /** Cheap, smooth colour noise in [0, 1] for terrain shading (not gameplay, so no seeded generator needed). */
@@ -234,7 +270,7 @@ export function buildTerrain(map, { plots }) {
 export function buildPaths(map, path, material) {
   const kit = createKit();
   const n = map.size;
-  const lift = 0.05;
+  const lift = SURFACE_LIFT.path;
   const isPath = (x, z) => x >= 0 && z >= 0 && x < n && z < n && path[z * n + x] === 1;
   for (let z = 0; z < n; z++) {
     for (let x = 0; x < n; x++) {

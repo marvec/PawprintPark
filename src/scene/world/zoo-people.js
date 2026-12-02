@@ -45,17 +45,18 @@ export function headTop(look, pose) {
 /**
  * @param {{ map: import('../../core/map.js').GameMap, materials: ReturnType<typeof import('./kit.js').createWorldMaterials>,
  *   detail: number, cap: number, shadows: boolean, atlas: THREE.Texture | null, holiday?: string | null }} opts `cap` is the
- *   tier's `visitorCap`; `atlas` the emotion icons' painted atlas (null in tests); `holiday` the outfits they wear
+ *   tier's `visitorCap`; `atlas` the emotion icons' painted atlas (null in tests); `holiday` the outfits they wear;
+ *   `floorY(x, z)` the height feet stand at (paths and enclosure ground lie a little above the terrain)
  */
-export function createZooPeople({ map, materials, detail, cap, shadows, atlas, holiday = null, staffBudget = Infinity }) {
+export function createZooPeople({ map, materials, detail, cap, shadows, atlas, holiday = null, staffBudget = Infinity, floorY = (x, z) => groundY(map, x, z) }) {
   const n = map.size;
   const group = new THREE.Group();
   group.name = 'people';
   const geometries = createPeopleGeometries(detail);
   const crowdMaterials = createCrowdMaterials();
   let visitors = createCrowd({ capacity: Math.max(1, cap), geometries, materials: crowdMaterials, name: 'visitors', shadows });
-  const icons = createEmotionIcons({ capacity: Math.max(1, cap), atlas });
-  group.add(visitors.group, icons.mesh);
+  const iconLayer = createEmotionIcons({ capacity: Math.max(1, cap), atlas });
+  group.add(visitors.group, iconLayer.mesh);
 
   // ---- The path network, as a tile graph ----------------------------------------------------------------------
 
@@ -96,7 +97,7 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas, h
     const seed = hashString(`visitor:${i}`);
     const look = visitorLook(seed, { holiday: holiday ?? 'none' });
     const habit = seed % 10 < 2 ? 'sit' : seed % 10 < 4 ? 'view' : 'walk';
-    const w = { i, seed, look, habit, speed: 0.75 + ((seed >>> 8) % 50) / 100, side: (((seed >>> 4) % 100) / 100 - 0.5) * 1.1, from: -1, to: -1, prev: -1, t: 0, step: 0, emotion: null, x: 0, z: 0, yaw: 0, pose: 'walk', shown: false };
+    const w = { i, seed, look, habit, speed: 0.75 + ((seed >>> 8) % 50) / 100, side: (((seed >>> 4) % 100) / 100 - 0.5) * 1.1, from: -1, to: -1, prev: -1, t: 0, step: 0, emotion: null, x: 0, z: 0, yaw: 0, pose: 'walk', shown: false, lat: 0.5, dx: 0, dz: 1, moving: false, stuck: 0, iconAt: -Infinity };
     w.index = visitors.add(look, { pose: 'walk', phase: seed * 0.53, speed: w.speed * 1.4, hidden: true });
     return w;
   });
@@ -151,17 +152,97 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas, h
 
   let mix = null;
   let mixHour = -1;
+  /** Real seconds, for the icons' pop-ups (the animation time slows down with reduced motion). */
+  let clock = 0;
+  /** Where the mouse points (metres), or null: the visitors around it show their moods. */
+  let hover = null;
+
+  // How the walking sample shares the paths (a path is one 2 m tile wide). Everyone keeps to their right of the
+  // middle, so people walking towards each other pass; someone in the way is stepped round, or, with no room,
+  // followed more slowly.
+  /** Metres from the middle of the path a walker keeps to, the least and the most. */
+  const LANE = { min: 0.3, max: 0.7 };
+  /** The furthest from the middle anyone steps (the kerbs are at 1 m). */
+  const LANE_EDGE = 0.8;
+  /** Two people closer than this side by side are in each other's way. */
+  const ROOM = 0.6;
+  /** How far ahead a walker looks (metres). */
+  const LOOK_AHEAD = 1.6;
+  /** Sideways steps, metres a second. */
+  const SIDESTEP = 1.2;
+  /** At most this many people in a row at the fence, and two rows: the rest walk on. */
+  const VIEW_ROW = 5;
+  const VIEW_SPACING = 0.75;
+  /** The rows' distance from the middle of the path, towards the enclosure (+) and away (−). */
+  const VIEW_ROWS = [0.45, -0.2];
+
+  // Emotion icons (PRD §10.1) pop up when a visitor's mood changes and fade again, so a few show at a time; the
+  // mouse shows the moods of the visitors around it. A visitor's mood holds for MOOD_HOURS in-game hours.
+  const MOOD_HOURS = 4;
+  /** Seconds an icon shows after a change, and its pop in and out. */
+  const ICON_SECONDS = 3.5;
+  const ICON_POP = 0.2;
+  /** At most this share of the visitors shown (and never fewer than ICON_MIN) show a mood at once. */
+  const ICON_SHARE = 0.12;
+  const ICON_MIN = 6;
+  /** Visitors this close to the mouse (metres) show their mood. */
+  const HOVER_RADIUS = 4;
+
+  /** Everyone shown last frame (visitors, staff, the keeper), by 2 m cell, for walkers to keep clear of. */
+  const occupied = new Map();
+  const cellKey = (x, z) => Math.floor(x / 2) * 4096 + Math.floor(z / 2);
+  function occupy(o) {
+    const k = cellKey(o.x, o.z);
+    const list = occupied.get(k);
+    if (list) list.push(o);
+    else occupied.set(k, [o]);
+  }
+  function near(x, z, fn) {
+    const cx = Math.floor(x / 2);
+    const cz = Math.floor(z / 2);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const o of occupied.get((cx + i) * 4096 + cz + j) ?? []) fn(o);
+  }
+
+  /** A visitor's mood now: the crowd's mix, drawn again every MOOD_HOURS hours on the visitor's own beat. */
+  function moodOf(w, hour) {
+    const beat = Math.floor((hour + (w.seed % MOOD_HOURS)) / MOOD_HOURS);
+    return emotionFor(mix, (w.seed ^ Math.imul(beat, 0x9e3779b1)) >>> 0);
+  }
+
+  /** The icon's size now (0 hidden … 1), from when it popped up. */
+  function iconScale(w) {
+    const age = clock - w.iconAt;
+    if (age < 0 || age > ICON_SECONDS) return 0;
+    if (reducedIcons) return 1;
+    const pop = Math.min(1, age / ICON_POP, (ICON_SECONDS - age) / ICON_POP);
+    return pop * pop * (3 - 2 * pop);
+  }
+  let reducedIcons = false;
 
   /** Shows `count` visitors (the first ones of the sample), walking, sitting or looking at the animals. */
-  function stepVisitors(state, count, dt) {
+  function stepVisitors(state, count, dt, others) {
+    clock += dt;
     const hour = Math.floor(state.clock.minute / MINUTES_PER_HOUR);
     if (hour !== mixHour) {
+      const first = mixHour < 0;
       mixHour = hour;
       mix = emotionMix(state);
-      for (const w of walkers) w.emotion = emotionFor(mix, w.seed ^ hour);
+      for (const w of walkers) {
+        const e = moodOf(w, hour);
+        // A changed mood pops up (spread over a few seconds); not the moods a zoo opens with.
+        if (!first && e && e !== w.emotion && w.shown) w.iconAt = clock + ((w.seed >>> 5) % 1000) / 400;
+        w.emotion = e;
+      }
     }
+    // Who stands where (last frame's visitors, this frame's staff and keeper), for keeping clear.
+    occupied.clear();
+    for (const w of walkers) if (w.shown) occupy(w);
+    for (const o of others) occupy(o);
+    const viewSlots = new Map();
     let seat = 0;
     let view = 0;
+    let icons = 0;
+    const iconCap = Math.max(ICON_MIN, Math.round(count * ICON_SHARE));
     loose = state.animals.filter((a) => a.escape).map((a) => ({ x: a.escape.x * TILE, z: a.escape.z * TILE }));
     for (const w of walkers) {
       // Those right by an animal on the loose flee the zoo (until it's caught).
@@ -171,58 +252,138 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas, h
       if (!show) {
         if (w.shown) {
           visitors.place(w.index, { hidden: true });
-          icons.hide(w.i);
+          iconLayer.hide(w.i);
           w.shown = false;
         }
         continue;
       }
+      const appearing = !w.shown;
       w.shown = true;
       let pose = 'walk';
       let y = 0;
+      let tx;
+      let tz;
+      let yaw = w.yaw;
       // Near an animal on the loose everyone hurries along; nobody sits or stops to look.
       const panic = loose.length > 0 && nearestLoose(w.x, w.z) < PANIC_RADIUS;
-      // Tired visitors sit if there's a bench free; some always do. Others stop at an enclosure.
+      // Tired visitors sit if there's a bench free; some always do. Others stop at an enclosure, a few in two rows.
       const s = !panic && (w.habit === 'sit' || w.emotion === 'tired') && seat < seats.length ? seats[seat++] : null;
-      const v = !panic && !s && w.habit === 'view' && views.length ? views[(view++ + w.seed) % views.length] : null;
+      let v = null;
+      let slot = 0;
+      if (!panic && !s && w.habit === 'view' && views.length) {
+        const at = (view++ + w.seed) % views.length;
+        slot = viewSlots.get(at) ?? 0;
+        if (slot < VIEW_ROW * VIEW_ROWS.length) {
+          v = views[at];
+          viewSlots.set(at, slot + 1);
+        }
+      }
       if (s) {
-        Object.assign(w, { x: s.x, z: s.z, yaw: s.yaw });
+        tx = s.x;
+        tz = s.z;
+        yaw = s.yaw;
         y = s.y;
         pose = 'sit';
       } else if (v) {
-        // A few in a loose row at the fence.
-        const k = Math.floor(view / views.length);
-        w.x = v.x + Math.cos(v.yaw) * (w.side + k * 0.7);
-        w.z = v.z - Math.sin(v.yaw) * (w.side + k * 0.7);
-        w.yaw = v.yaw;
+        // In a row at the fence: the middle first, then either side; a second row behind.
+        const col = slot % VIEW_ROW;
+        const along = (col % 2 ? 1 : -1) * Math.ceil(col / 2) * VIEW_SPACING + (((w.seed >>> 7) % 21) - 10) * 0.01;
+        const into = VIEW_ROWS[Math.floor(slot / VIEW_ROW)];
+        const fx = Math.sin(v.yaw);
+        const fz = Math.cos(v.yaw);
+        tx = v.x + fz * along + fx * into;
+        tz = v.z - fx * along + fz * into;
+        yaw = v.yaw;
         pose = w.emotion === 'wowed' ? 'cheer' : 'idle';
       } else {
-        w.t += (w.speed * (panic ? 3 : 1) * dt) / TILE;
+        const ax = (w.from % n) + 0.5;
+        const az = Math.floor(w.from / n) + 0.5;
+        const bx = (w.to % n) + 0.5;
+        const bz = Math.floor(w.to / n) + 0.5;
+        let dx = bx - ax;
+        let dz = bz - az;
+        const len = Math.hypot(dx, dz);
+        if (len > 0.01) {
+          dx /= len;
+          dz /= len;
+          yaw = Math.atan2(dx, dz);
+        } else {
+          dx = Math.sin(w.yaw);
+          dz = Math.cos(w.yaw);
+        }
+        // The right of the walking direction is (−dz, dx). Everyone close by pushes sideways; someone right in front
+        // slows them down; someone further ahead in the way (coming towards them, slower or standing) is stepped round.
+        const lane = LANE.min + (LANE.max - LANE.min) * (((w.seed >>> 4) % 100) / 100);
+        let goal = lane;
+        let push = 0;
+        let slow = 1;
+        let blockF = Infinity;
+        near(w.x, w.z, (o) => {
+          if (o === w) return;
+          const rx = o.x - w.x;
+          const rz = o.z - w.z;
+          const f = rx * dx + rz * dz;
+          const side = -rx * dz + rz * dx;
+          const across = Math.abs(side);
+          if (across >= ROOM) return;
+          if (Math.abs(f) < 0.5) push += (side > 0 || (side === 0 && w.seed & 1) ? -1 : 1) * (ROOM - across);
+          if (f <= 0.05) return;
+          if (f < 0.65 && across < ROOM * 0.75) slow = Math.min(slow, Math.max(0, (f - 0.3) / 0.35));
+          if (f > LOOK_AHEAD || f >= blockF) return;
+          // Someone walking the same way at least as fast is pulling away.
+          if (o.moving && o.dx * dx + o.dz * dz > 0.5 && o.speed >= w.speed * 0.95) return;
+          blockF = f;
+          // Step to whichever side of them needs less, staying on the path.
+          const them = w.lat + side;
+          const options = [them - ROOM, them + ROOM].filter((l) => Math.abs(l) <= LANE_EDGE);
+          goal = options.length ? options.reduce((p, q) => (Math.abs(p - w.lat) <= Math.abs(q - w.lat) ? p : q)) : side > 0 ? -LANE_EDGE : LANE_EDGE;
+        });
+        // Held up for long (a crowd with no room): shuffle on through.
+        w.stuck = slow < 0.2 ? w.stuck + dt : 0;
+        if (w.stuck > 2.5) slow = 0.4;
+        const v = Math.max(-SIDESTEP, Math.min(SIDESTEP, (goal - w.lat) * 3 + push * 6));
+        w.lat = Math.max(-LANE_EDGE, Math.min(LANE_EDGE, w.lat + v * dt));
+        w.t += (w.speed * slow * (panic ? 3 : 1) * dt) / TILE;
         while (w.t >= 1) {
           w.t -= 1;
           w.prev = w.from;
           w.from = w.to;
           w.to = nextTile(w);
         }
-        const ax = (w.from % n) + 0.5;
-        const az = Math.floor(w.from / n) + 0.5;
-        const bx = (w.to % n) + 0.5;
-        const bz = Math.floor(w.to / n) + 0.5;
-        const dx = bx - ax;
-        const dz = bz - az;
-        const len = Math.hypot(dx, dz) || 1;
-        // Each keeps to their own side of the path.
-        w.x = (ax + dx * w.t - (dz / len) * w.side * 0.4) * TILE;
-        w.z = (az + dz * w.t + (dx / len) * w.side * 0.4) * TILE;
-        if (len > 0.01 && (dx || dz)) w.yaw = Math.atan2(dx, dz);
+        const cx = (w.from % n) + 0.5 + ((w.to % n) + 0.5 - ((w.from % n) + 0.5)) * w.t;
+        const cz = Math.floor(w.from / n) + 0.5 + (Math.floor(w.to / n) - Math.floor(w.from / n)) * w.t;
+        tx = cx * TILE - dz * w.lat;
+        tz = cz * TILE + dx * w.lat;
+        w.dx = dx;
+        w.dz = dz;
       }
-      if (!y) y = groundY(map, w.x, w.z);
+      // Ease towards the spot (no jumps where the path turns); someone appearing or far off is put there.
+      const gap = Math.hypot(tx - w.x, tz - w.z);
+      if (appearing || gap > 3) {
+        w.x = tx;
+        w.z = tz;
+        w.yaw = yaw;
+      } else {
+        const k = Math.min(1, dt * 8);
+        w.x += (tx - w.x) * k;
+        w.z += (tz - w.z) * k;
+        const turn = Math.atan2(Math.sin(yaw - w.yaw), Math.cos(yaw - w.yaw));
+        w.yaw += turn * Math.min(1, dt * 7);
+      }
+      w.moving = pose === 'walk';
+      if (!y) y = floorY(w.x, w.z);
       w.pose = pose;
       visitors.place(w.index, { x: w.x, y, z: w.z, yaw: w.yaw, pose, hidden: false });
-      if (w.emotion) icons.show(w.i, w.x, y + headTop(w.look, pose), w.z, w.emotion);
-      else icons.hide(w.i);
+      // The mood: just after it changed, or under the mouse.
+      let size = w.emotion ? iconScale(w) : 0;
+      if (w.emotion && hover && Math.hypot(w.x - hover.x, w.z - hover.z) < HOVER_RADIUS) size = 1;
+      if (size > 0 && icons < iconCap) {
+        icons++;
+        iconLayer.show(w.i, w.x, y + headTop(w.look, pose), w.z, w.emotion, size);
+      } else iconLayer.hide(w.i);
     }
     visitors.update();
-    icons.update();
+    iconLayer.update();
   }
 
   // ---- Staff ------------------------------------------------------------------------------------------------------
@@ -241,24 +402,19 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas, h
       const list = enclosuresOf(state);
       if (!list.length) return wander(m, hour);
       const p = list[(Math.floor(minute / 30) + m.seed) % list.length];
-      const d = doorTile(p);
-      return { key: `door:${p.id}`, x: d.x + 0.5, z: d.z + 0.5, pose: 'idle' };
+      return { key: `door:${p.id}`, ...doorSpot(p, m, grid), pose: 'idle' };
     }
     const zone = zoneOf(state, m);
     if (m.role === 'guard') {
       // Patrol: the front of a zone enclosure, a new one every hour.
       if (!zone.length) return wander(m, hour);
       const p = zone[(hour + m.id) % zone.length];
-      const d = doorTile(p);
-      return { key: `door:${p.id}`, x: d.x + 0.5, z: d.z + 0.5, pose: 'idle' };
+      return { key: `door:${p.id}`, ...doorSpot(p, m, grid), pose: 'idle' };
     }
     const task = m.task && minute - m.task.minute < TASK_MINUTES ? m.task : null;
     const p = task?.enclosure != null ? state.placements.find((q) => q.id === task.enclosure) : null;
     if (!p) return { ...wander(m, hour), pose: task ? 'work' : 'idle' };
-    if (p.kind !== 'enclosure') {
-      const d = doorTile(p);
-      return { key: `door:${p.id}`, x: d.x + 0.5, z: d.z + 0.5, pose: 'work' };
-    }
+    if (p.kind !== 'enclosure') return { key: `door:${p.id}`, ...doorSpot(p, m, grid), pose: 'work' };
     // Inside the enclosure, a tile in from the keeper's gate (like the keeper's quick-travel).
     const g = gateTile(p);
     const f = frameOf(p);
@@ -267,6 +423,21 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas, h
     const x = Math.min(r.x1 - 1.5, Math.max(r.x0 + 1.5, ix));
     const z = Math.min(r.z1 - 1.5, Math.max(r.z0 + 1.5, iz));
     return fits(grid, n, x, z) ? { key: `in:${p.id}`, x, z, pose: 'work' } : { key: `gate:${p.id}`, x: g.x + 0.5, z: g.z + 0.5, pose: 'work' };
+  }
+
+  /**
+   * Where someone stands at a placement's door (tiles): beside the visitors' rows at the fence, each employee on their
+   * own spot, so two at the same door don't stand in each other. The door tile itself if that spot isn't walkable.
+   */
+  function doorSpot(p, m, grid) {
+    const d = doorTile(p);
+    const yaw = (p.rot * Math.PI) / 2 + Math.PI;
+    const k = Math.abs(m.id) + 1;
+    const along = (k % 2 ? 1 : -1) * (1.15 + 0.4 * (Math.floor(k / 2) % 3));
+    const into = 0.2;
+    const x = d.x + 0.5 + Math.cos(yaw) * along + Math.sin(yaw) * into;
+    const z = d.z + 0.5 - Math.sin(yaw) * along + Math.cos(yaw) * into;
+    return fits(grid, n, x, z) ? { x, z } : { x: d.x + 0.5, z: d.z + 0.5 };
   }
 
   /** A path tile to stroll to, a new one every hour. */
@@ -309,7 +480,7 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas, h
       const f = figures.get(m.id);
       const to = targets.get(m.id);
       const at = f ? f.k : to.x >= 0 ? to : spawn(state, m);
-      return { id: m.id, x: at.x * TILE, y: groundY(map, at.x * TILE, at.z * TILE), z: at.z * TILE, r: 1, selected: m.role === 'inspector' };
+      return { id: m.id, x: at.x * TILE, y: floorY(at.x * TILE, at.z * TILE), z: at.z * TILE, r: 1, selected: m.role === 'inspector' };
     });
     const sel = camera
       ? chooseDrawn(items, camera, { budget: staffBudget, standins: false }, staffChoices, STAFF_DRAW)
@@ -349,7 +520,7 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas, h
       f.pose = f.route.length ? 'walk' : to.pose;
       const x = f.k.x * TILE;
       const z = f.k.z * TILE;
-      staffCrowd.place(f.index, { x, y: groundY(map, x, z), z, yaw: f.k.facing ?? 0, pose: f.pose });
+      staffCrowd.place(f.index, { x, y: floorY(x, z), z, yaw: f.k.facing ?? 0, pose: f.pose });
     }
     staffCrowd?.update();
   }
@@ -399,10 +570,16 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas, h
      * One frame: the visitors in the park (up to the cap), the staff on shift and the litter.
      * @param {number} t animation time (seconds)
      */
-    update(state, grid, t, dt, { inspector = null, camera = null } = {}) {
+    update(state, grid, t, dt, { inspector = null, camera = null, keeper = null, pointer = null, reduced = false } = {}) {
       CROWD_UNIFORMS.uPeopleTime.value = t;
-      icons.uniforms.uTime.value = t;
-      stepVisitors(state, Math.min(cap, Math.round(state.crowd?.inPark ?? 0)), dt);
+      iconLayer.uniforms.uTime.value = t;
+      hover = pointer;
+      reducedIcons = reduced;
+      // The staff and the keeper, for the visitors to keep clear of (where the staff were last frame).
+      const others = [];
+      for (const f of figures.values()) others.push({ x: f.k.x * TILE, z: f.k.z * TILE, moving: f.pose === 'walk', dx: Math.sin(f.k.facing ?? 0), dz: Math.cos(f.k.facing ?? 0), speed: KEEPER_SPEED * 0.8 * TILE });
+      if (keeper) others.push({ x: keeper.x, z: keeper.z, moving: false, dx: 0, dz: 1, speed: 0 });
+      stepVisitors(state, Math.min(cap, Math.round(state.crowd?.inPark ?? 0)), dt, others);
       stepStaff(state, grid, dt, inspector, camera);
       syncLitter(state, false);
     },
@@ -420,11 +597,11 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas, h
     },
     /** Emotion icons shown now. */
     get iconCount() {
-      return icons.mesh.visible ? icons.mesh.count : 0;
+      return iconLayer.mesh.visible ? iconLayer.mesh.count : 0;
     },
     /** Shows or hides the emotion icons (photo mode hides them with the HUD). */
     setIcons(on) {
-      icons.mesh.visible = on;
+      iconLayer.mesh.visible = on;
     },
     /**
      * Puts every staff figure at the end of its route at once, working (for screenshots and tests: walking there
@@ -443,14 +620,18 @@ export function createZooPeople({ map, materials, detail, cap, shadows, atlas, h
     get litterCount() {
       return Math.max(0, litterCount);
     },
-    /** The walkers shown: where (metres), the pose and the emotion (for the screenshot script). */
-    visitorList: () => walkers.filter((w) => w.shown).map((w) => ({ x: w.x, z: w.z, pose: w.pose, emotion: w.emotion })),
+    /** The walkers shown: where (metres), the pose, the emotion and whether its icon shows (for the screenshot script). */
+    visitorList: () => walkers.filter((w) => w.shown).map((w) => ({ x: w.x, z: w.z, pose: w.pose, emotion: w.emotion, icon: iconLayer.shows(w.i) })),
+    /** Pops every mood up now (for screenshots: they show for a few seconds). */
+    popMoods() {
+      for (const w of walkers) w.iconAt = clock;
+    },
     dispose() {
       dropLitter();
       if (staffCrowd) staffCrowd.dispose();
       staffCrowd = null;
       visitors.dispose();
-      icons.dispose();
+      iconLayer.dispose();
       geometries.dispose();
       crowdMaterials.dispose();
     },

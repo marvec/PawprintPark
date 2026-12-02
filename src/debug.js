@@ -469,6 +469,10 @@ export function attach({ game, renderer, scene, camera }) {
       game.render();
       return events;
     },
+    /** Pops up the visitors' moods now (they show for a few seconds from the next frame, a few at a time). */
+    moods() {
+      game.view.popMoods();
+    },
     /** Sets the crowd (`inPark`, `litter`, `toilets`, `dayVisitors`) and returns the visitors' mood and emotions. */
     crowd(values = {}) {
       const st = game.session.state;

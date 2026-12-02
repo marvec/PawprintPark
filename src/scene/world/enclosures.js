@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { equipmentLayout, poopSpot } from '../../core/enclosure.js';
 import { createRng, hashString } from '../../core/rng.js';
 import { doorTile, footprintRect } from '../../core/paths.js';
+import { SURFACE_LIFT } from './terrain.js';
 import { TILE, addBeam, createKit, mixHex, placementFrame, shadeHex, withinAll } from './kit.js';
 import * as P from './props.js';
 
@@ -198,7 +199,7 @@ function groundPatch(kit, f, gy, biome, level, cleanliness, rng, open = []) {
   const noise = (x, z) => (Math.sin((x + seedX) * 0.9) * Math.cos((z + seedZ) * 0.7) + Math.sin((x - z) * 0.37 + seedX)) / 4 + 0.5;
   const pos = [];
   // Well clear of the terrain: a few centimetres less and the two flicker when the camera is far away.
-  const lift = 0.1;
+  const lift = SURFACE_LIFT.floor;
   const v = (i, j) => {
     const lx = -f.W / 2 + i * step;
     const lz = -f.D / 2 + j * step;

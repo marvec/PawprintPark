@@ -2119,8 +2119,19 @@ export function createGame(env) {
       pinch = Math.hypot(a.x - b.x, a.y - b.y);
     }
   });
+  /** Where the mouse points on the ground (metres), for the visitors' moods; looked up at most every 100 ms. */
+  let hoverAt = null;
+  let hoverTime = 0;
+  canvas.addEventListener('pointerleave', () => {
+    hoverAt = null;
+  });
   canvas.addEventListener('pointermove', (e) => {
     const prev = pointers.get(e.pointerId);
+    if (!prev && e.pointerType === 'mouse' && g.mode === 'play' && g.screen === 'hud' && e.timeStamp - hoverTime > 100) {
+      hoverTime = e.timeStamp;
+      const p = groundAt(e.clientX, e.clientY);
+      hoverAt = p ? { x: p.x, z: p.z } : null;
+    }
     if (!prev) {
       // A mouse hovering in build mode carries the ghost.
       if (e.pointerType === 'mouse' && (g.mode === 'place' || g.mode === 'move') && g.screen === 'hud') {
@@ -2343,6 +2354,7 @@ export function createGame(env) {
       hour: g.screen === 'photo' && g.photo.time !== null ? PHOTO_TIMES[g.photo.time].hour : undefined,
       // Photo mode hides the HUD, and with it the visitors' emotion icons.
       photo: g.screen === 'photo',
+      pointer: g.mode === 'play' && g.screen === 'hud' ? hoverAt : null,
     });
     sound(dt);
     updateHud();

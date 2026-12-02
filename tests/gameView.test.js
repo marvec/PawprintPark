@@ -10,6 +10,9 @@ import { createSession } from '../src/core/session.js';
 import { createWorld } from '../src/core/state.js';
 import { DAYS_PER_YEAR, MINUTES_PER_DAY } from '../src/core/time.js';
 import { QUALITY } from '../src/data/quality.js';
+import { isHouse } from '../src/core/enclosure.js';
+import { footprintRect } from '../src/core/paths.js';
+import { createSurface, groundY, SURFACE_LIFT, TILE } from '../src/scene/world/index.js';
 import { statuesReady } from '../src/scene/world/statues.js';
 import { shelfAwards, wallProjects } from '../src/scene/world/zoo-pieces.js';
 
@@ -113,7 +116,8 @@ describe('the view of staff, visitors and pieces (milestone 8)', async () => {
     const near = (v) => [-1, 0, 1].some((dx) => [-1, 0, 1].some((dz) => path[(Math.floor(v.z / 2) + dz) * map.size + Math.floor(v.x / 2) + dx]));
     expect(after.every(near)).toBe(true);
     expect(after.some((v) => v.emotion)).toBe(true);
-    expect(view.iconCount()).toBe(after.filter((v) => v.emotion).length);
+    // The moods a zoo opens with don't pop up: no icons until a mood changes or the mouse points at someone.
+    expect(view.iconCount()).toBe(0);
     state.crowd.inPark = 10_000;
     view.update(camera, rig, 3, { walking: false, dt: 0.016 });
     expect(view.crowdCount()).toBe(QUALITY.low.visitorCap);
@@ -123,6 +127,99 @@ describe('the view of staff, visitors and pieces (milestone 8)', async () => {
     expect(view.iconCount()).toBe(0);
     view.dispose();
   }, 30000);
+
+  test('emotion icons pop up when a mood changes, a few at a time, and show under the mouse', () => {
+    const { session, state } = setup();
+    state.crowd.inPark = 40;
+    const scene = new THREE.Scene();
+    const view = createWorldView(scene, session, { quality: 'low', sign: () => null });
+    for (let i = 0; i < 5; i++) view.update(camera, rig, i * 0.1, { walking: false, dt: 0.1 });
+    expect(view.iconCount()).toBe(0);
+    // The mouse over a visitor with a mood: the moods within a few metres show, nobody else's.
+    const someone = view.visitorList().find((v) => v.emotion);
+    view.update(camera, rig, 0.6, { walking: false, dt: 0.016, pointer: { x: someone.x, z: someone.z } });
+    const hovered = view.visitorList();
+    expect(view.iconCount()).toBeGreaterThan(0);
+    for (const v of hovered.filter((v) => v.icon)) expect(Math.hypot(v.x - someone.x, v.z - someone.z)).toBeLessThan(4.2);
+    view.update(camera, rig, 0.7, { walking: false, dt: 0.016 });
+    expect(view.iconCount()).toBe(0);
+    // A day of moods changing: icons come and go, never more than the cap (12% of the visitors, at least 6).
+    let most = 0;
+    let seen = 0;
+    for (let i = 0; i < 600; i++) {
+      if (i % 10 === 0) state.clock.minute += 10;
+      view.update(camera, rig, 1 + i * 0.1, { walking: false, dt: 0.1 });
+      most = Math.max(most, view.iconCount());
+      seen += view.iconCount();
+    }
+    expect(most).toBeGreaterThan(0);
+    expect(most).toBeLessThanOrEqual(6);
+    expect(seen / 600).toBeLessThan(6);
+    // Each pops up for a few seconds, then goes.
+    for (let i = 0; i < 50; i++) view.update(camera, rig, 70 + i * 0.1, { walking: false, dt: 0.1 });
+    expect(view.iconCount()).toBe(0);
+    // Photo mode hides them all.
+    view.update(camera, rig, 76, { walking: false, dt: 0.016, photo: true, pointer: { x: someone.x, z: someone.z } });
+    expect(view.iconCount()).toBe(0);
+    view.dispose();
+  }, 30000);
+
+  test('visitors keep out of each other: their own side of the path, round anyone in the way', () => {
+    const { session, state } = setup();
+    // Crowded: the starting zoo's few paths with the Low tier's whole sample.
+    state.crowd.inPark = 40;
+    const scene = new THREE.Scene();
+    const view = createWorldView(scene, session, { quality: 'low', sign: () => null });
+    let overlaps = 0;
+    let frames = 0;
+    for (let i = 0; i < 400; i++) {
+      view.update(camera, rig, i * 0.05, { walking: false, dt: 0.05 });
+      if (i < 40) continue;
+      const list = view.visitorList().filter((v) => v.pose !== 'sit');
+      for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) if (Math.hypot(list[a].x - list[b].x, list[a].z - list[b].z) < 0.25) overlaps++;
+      frames++;
+    }
+    // Walking into one another was about ten pairs a frame here; now it's rare (in a jam they shuffle through).
+    expect(overlaps / frames).toBeLessThan(0.5);
+    view.dispose();
+  }, 30000);
+
+  test('animals stand on their enclosure’s ground, which lies a little above the terrain', () => {
+    const { session, pen } = setup();
+    const scene = new THREE.Scene();
+    const view = createWorldView(scene, session, { quality: 'low', sign: () => null });
+    const r = footprintRect(pen);
+    const target = new THREE.Vector3(((r.x0 + r.x1) / 2) * TILE, 0, ((r.z0 + r.z1) / 2) * TILE);
+    const near = new THREE.PerspectiveCamera(38, 1, 0.3, 5000);
+    near.position.set(target.x, 25, target.z + 25);
+    near.lookAt(target);
+    near.updateMatrixWorld();
+    for (let i = 0; i < 3; i++) view.update(near, { target, dist: 30 }, i * 0.1, { walking: false, dt: 0.1 });
+    const goats = view.animals.filter((a) => a.species === 'domestic-goat');
+    expect(goats.length).toBe(3);
+    for (const a of goats) expect(a.group.position.y).toBeCloseTo(groundY(map, a.group.position.x, a.group.position.z) + SURFACE_LIFT.floor, 5);
+    view.dispose();
+  }, 30000);
+
+  test('the surface feet stand on: paths and enclosure ground are lifted, houses keep their own floors', () => {
+    const { session, state, pen } = setup();
+    const surface = createSurface(map, (p) => p.kind === 'enclosure' && !isHouse(p));
+    surface.set(state.placements, session.network.path);
+    const r = footprintRect(pen);
+    const ix = (r.x0 + 1.5) * TILE;
+    const iz = (r.z0 + 1.5) * TILE;
+    expect(surface.y(ix, iz) - groundY(map, ix, iz)).toBeCloseTo(SURFACE_LIFT.floor, 6);
+    const path = session.network.path;
+    const t = path.findIndex((v) => v === 1);
+    const px = ((t % map.size) + 0.5) * TILE;
+    const pz = (Math.floor(t / map.size) + 0.5) * TILE;
+    expect(surface.y(px, pz) - groundY(map, px, pz)).toBeCloseTo(SURFACE_LIFT.path, 6);
+    // Bare grass, and a house (its animals have their own spots).
+    expect(surface.y(5, 5) - groundY(map, 5, 5)).toBe(0);
+    const house = { kind: 'enclosure', biome: 'reptile-house', x: r.x0, z: r.z0, rot: pen.rot, size: pen.size };
+    surface.set([house], null);
+    expect(surface.y(ix, iz) - groundY(map, ix, iz)).toBe(0);
+  });
 
   test('staff on shift walk to their task and work there; off shift they’re gone', () => {
     const { session, state, pen } = setup();

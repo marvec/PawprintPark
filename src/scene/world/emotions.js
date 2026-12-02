@@ -93,10 +93,12 @@ uniform float uSize;
 varying vec2 vUv;
 void main() {
   vec4 centre = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+  // The icon's own size (it pops up and fades by scaling), carried in the instance matrix's scale.
+  float pop = length(instanceMatrix[0].xyz);
   // A gentle bob, each icon on its own beat.
   centre.y += sin(uTime * 2.4 + aIcon * 1.7 + instanceMatrix[3].x) * 0.05;
   // Bigger further away, so a bubble stays readable over a crowd.
-  centre.xy += position.xy * uSize * clamp(-centre.z / 22.0, 1.0, 3.2);
+  centre.xy += position.xy * uSize * pop * clamp(-centre.z / 22.0, 1.0, 3.2);
   gl_Position = projectionMatrix * centre;
   vUv = vec2((uv.x + aIcon) / ${EMOTIONS.length.toFixed(1)}, uv.y);
 }
@@ -113,8 +115,8 @@ void main() {
 `;
 
 /**
- * Emotion icons for up to `capacity` people: `show(i, x, y, z, emotion)` puts one over a point (metres; y is the
- * top of the head), `hide(i)` removes it. Call `update()` after changes.
+ * Emotion icons for up to `capacity` people: `show(i, x, y, z, emotion, size)` puts one over a point (metres; y is the
+ * top of the head; `size` 0–1 scales it, for popping up), `hide(i)` removes it. Call `update()` after changes.
  * @param {{ capacity: number, atlas: THREE.Texture | null, size?: number }} opts
  */
 export function createEmotionIcons({ capacity, atlas, size = 0.62 }) {
@@ -131,15 +133,18 @@ export function createEmotionIcons({ capacity, atlas, size = 0.62 }) {
   mesh.name = 'emotions';
   mesh.count = 0;
   mesh.frustumCulled = false;
-  /** @type {({ x: number, y: number, z: number, emotion: string } | null)[]} */
+  /** @type {({ x: number, y: number, z: number, emotion: string, size: number } | null)[]} */
   const shown = [];
   const _m = new THREE.Matrix4();
+  const _s = new THREE.Vector3();
   return {
     mesh,
     uniforms: material.uniforms,
-    show(i, x, y, z, emotion) {
-      shown[i] = { x, y: y + 0.12, z, emotion };
+    show(i, x, y, z, emotion, size = 1) {
+      shown[i] = { x, y: y + 0.12, z, emotion, size: Math.max(0.001, size) };
     },
+    /** Whether person `i` shows an icon. */
+    shows: (i) => !!shown[i],
     hide(i) {
       shown[i] = null;
     },
@@ -147,7 +152,7 @@ export function createEmotionIcons({ capacity, atlas, size = 0.62 }) {
       let n = 0;
       for (const s of shown) {
         if (!s) continue;
-        mesh.setMatrixAt(n, _m.makeTranslation(s.x, s.y, s.z));
+        mesh.setMatrixAt(n, _m.makeScale(s.size, s.size, s.size).setPosition(s.x, s.y, s.z));
         icon.setX(n, EMOTIONS.indexOf(/** @type {any} */ (s.emotion)));
         n++;
       }

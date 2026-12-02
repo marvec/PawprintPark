@@ -22,7 +22,7 @@ import { createStandins } from '../scene/animals/standins.js';
 import { animalItems, audibleOf, chooseDrawn } from '../core/drawing.js';
 import { warningsOf } from '../core/alerts.js';
 import { createAtmosphere } from '../scene/world/atmosphere.js';
-import { buildWorldScene, groundY, TILE } from '../scene/world/index.js';
+import { buildWorldScene, createSurface, groundY, TILE } from '../scene/world/index.js';
 import { createWorldMaterials, SWAY_UNIFORMS } from '../scene/world/kit.js';
 import { paintEmotionAtlas } from '../scene/world/emotions.js';
 import { paintConservationWall } from '../scene/world/wall-paint.js';
@@ -140,7 +140,10 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
   scene.add(pieces.group);
   /** Today's real-world holiday (PRD §13.5): the visitors' outfits. */
   let holiday = null;
-  let people = createZooPeople({ map, materials, detail: tier.detail, cap: tier.visitorCap, shadows: tier.shadows, atlas, holiday, staffBudget: tier.staffBudget });
+  /** Where feet stand: the terrain, a path or an enclosure's ground (both drawn a little above the terrain). */
+  const surface = createSurface(map, (p) => p.kind === 'enclosure' && !isHouse(p));
+  const floorY = (x, z) => surface.y(x, z);
+  let people = createZooPeople({ map, materials, detail: tier.detail, cap: tier.visitorCap, shadows: tier.shadows, atlas, holiday, staffBudget: tier.staffBudget, floorY });
   scene.add(people.group);
   // Distant animals: one instanced stand-in per species (PRD §17.1).
   let standins = createStandins({ triangles: tier.standinTriangles });
@@ -187,6 +190,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       old.dispose();
     }
     scene.add(world.group);
+    surface.set(state.placements, session.network.path);
     builtLooks.clear();
     for (const p of state.placements) builtLooks.set(p.id, lookKey(state, p));
     // Enclosures may have moved: every animal starts again from its enclosure's spots.
@@ -395,7 +399,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
         const fx = a.fixed;
         const x = fx ? fx.x : a.x;
         const z = fx ? fx.z : a.z;
-        return { x, y: fx ? fx.y : groundY(map, x, z), z };
+        return { x, y: fx ? fx.y : floorY(x, z), z };
       },
     });
     const sel = chooseDrawn(items, { eye: camera.position, focus: { x: rig.target.x, z: rig.target.z }, dist: rig.dist, planes }, { budget: tier.animalBudget, best: tier.bestMesh }, choices);
@@ -485,7 +489,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
       const fx = a.fixed;
       const x = fx ? fx.x : a.x;
       const z = fx ? fx.z : a.z;
-      const y = fx ? fx.y : groundY(map, x, z);
+      const y = fx ? fx.y : floorY(x, z);
       const yaw = fx ? fx.yaw : a.yaw;
       if (a.model) {
         a.model.group.position.set(x, y, z);
@@ -687,14 +691,15 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
    * @param {THREE.PerspectiveCamera} camera
    * @param {{ target: THREE.Vector3, dist: number }} rig
    * @param {number} t seconds since start (animation time)
-   * @param {{ walking: boolean, dt: number, grid?: boolean, plotLines?: boolean }} f
+   * @param {{ walking: boolean, dt: number, grid?: boolean, plotLines?: boolean, pointer?: { x: number, z: number } | null }} f
+   *   `pointer`: where the mouse points on the ground (metres)
    */
   function update(camera, rig, t, f) {
     sync();
     const k = state.keeper;
     const kx = k.x * TILE;
     const kz = k.z * TILE;
-    keeper.group.position.set(kx, groundY(map, kx, kz), kz);
+    keeper.group.position.set(kx, floorY(kx, kz), kz);
     keeper.group.rotation.y = k.facing;
     if (f.walking) walkT += f.dt;
     const riding = !!session.travel && session.cart;
@@ -731,6 +736,10 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     people.setIcons(!f.photo);
     people.update(state, session.grid, reduced ? t * 0.5 : t, Math.min(f.dt, 0.1), {
       inspector: session.inspector(),
+      keeper: { x: kx, z: kz },
+      // The mouse over the world shows the moods of the visitors around it.
+      pointer: f.pointer ?? null,
+      reduced,
       camera: { eye: camera.position, focus: { x: rig.target.x, z: rig.target.z }, dist: rig.dist, planes: frustum.planes.map((pl) => [pl.normal.x, pl.normal.y, pl.normal.z, pl.constant]) },
     });
   }
@@ -740,7 +749,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     const fx = a.fixed;
     const x = fx ? fx.x : a.x;
     const z = fx ? fx.z : a.z;
-    return new THREE.Vector3(x, fx ? fx.y : groundY(map, x, z), z);
+    return new THREE.Vector3(x, fx ? fx.y : floorY(x, z), z);
   }
 
   /** The animal under a screen ray (the closest one whose body the ray passes near), or null. */
@@ -836,7 +845,7 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     atlas = paintAtlas();
     pieces = createZooPieces({ map, materials, detail: tier.detail, wall: paintWall, wallKey: () => lang });
     scene.add(pieces.group);
-    people = createZooPeople({ map, materials, detail: tier.detail, cap: tier.visitorCap, shadows: tier.shadows, atlas, holiday, staffBudget: tier.staffBudget });
+    people = createZooPeople({ map, materials, detail: tier.detail, cap: tier.visitorCap, shadows: tier.shadows, atlas, holiday, staffBudget: tier.staffBudget, floorY });
     scene.add(people.group);
     standins = createStandins({ triangles: tier.standinTriangles });
     scene.add(standins.group);
@@ -912,6 +921,8 @@ export function createWorldView(scene, session, { quality, reduced = false, sign
     crowdCount: () => people.visitorCount,
     /** Emotion icons shown now. */
     iconCount: () => people.iconCount,
+    /** Pops up every visitor's mood now (they show for a few seconds, a few at a time): for screenshots. */
+    popMoods: () => people.popMoods(),
     /** The visitors shown: where (metres), pose and emotion. */
     visitorList: () => people.visitorList(),
     /** Staff drawn and staff on shift (PRD §17.1's staff budget). */

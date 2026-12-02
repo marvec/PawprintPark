@@ -421,6 +421,9 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   (`STANDIN_UNIFORMS`), the coat's seed and a fade per instance; `set(list)` each frame.
 - `src/scene/world/`: the world scene (approved visuals feed milestone 4). One tile is `TILE` = 2 m; map heights
   are in tiles too.
+  - Paths and enclosure ground are drawn above the terrain (`SURFACE_LIFT` in `terrain.js`: 5 and 10 cm), so
+    anything standing on them uses `createSurface(map, hasFloor)` (`set(placements, path)`, `y(x, z)`), not
+    `groundY`: the view stands animals, the keeper, staff and visitors on it.
   - `index.js`: `buildWorldScene({ map, plots, placements, network, name, materials, detail, sign, terrain, reserved })`
     → terrain (pass `terrain` to reuse one: it's the slow part), scatter, paths, lamps (never in a gateway or against
     a fence, a building or a `reserved` tile), one entry per enclosure, gate and storehouse (`enclosures[]` with animal
@@ -443,8 +446,10 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
     and the trophy shelf (`shelfAwards`: the 12 newest) and the conservation wall (`wallProjects`: one pin and plaque
     per project funded), built with `buildPiece` and rebuilt only when they change; statues after `statuesReady`;
     `pieceFrame`, `isDrawnPiece`) and `zoo-people.js` (`createZooPeople`: the walking sample, as many as are in the
-    zoo up to the tier's `visitorCap`, along the paths, sitting on benches and looking into the pens, each with an
-    icon from `emotionFor`; staff on shift walking the keeper's grid to their last task and working there, guards
+    zoo up to the tier's `visitorCap`, along the paths (each keeps to their right of the middle, steps round
+    anyone in the way and slows behind them with no room), sitting on benches and looking into the pens in two rows;
+    each has a mood from `emotionFor` that holds four in-game hours, and its icon pops up for a few seconds when it
+    changes (at most 12% of the visitors at once) and for the visitors under the mouse (`update`'s `pointer`); `popMoods()`; staff on shift walking the keeper's grid to their last task and working there, guards
     patrolling; the welfare inspector on a visit walking from enclosure to enclosure; visitors fleeing an animal on
     the loose; holiday outfits (`setHoliday`); litter on the paths; `settle()`; staff drawn by `chooseDrawn` up to the
     tier's `staffBudget`, nearest the focus, the inspector first: `staffCount`).
@@ -519,7 +524,7 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
 - Zoopedia, photo mode, audio and settings (milestone 11): `__pawprint.zoopedia(species, { tab, biome, query })` (opens
   it, or a species' page; returns the totals), `.marks(species, { bronze, silver, gold })`, `.photo({ shoot, focus,
   dist, tilt, turn, time })` (photo mode on an animal; `shoot` takes the photo and returns what it was of),
-  `.settings(patch)`, `.lang('cs')`, `.call(species)`, `.music('day' | 'night' | null)`, `.ui(name)`, `.fanfare()`,
+  `.settings(patch)`, `.lang('cs')`, `.moods()` (pops every visitor's mood up now, for screenshots), `.call(species)`, `.music('day' | 'night' | null)`, `.ui(name)`, `.fanfare()`,
   `.audio()`, `.storage(fraction)` (a filler slot up to that share of the quota, for the near-full warning; `0`
   removes it).
 - Events (milestone 9): `__pawprint.weather(id)` (today's weather until midnight: `sun`, `rain`, `snow`, `heat`;

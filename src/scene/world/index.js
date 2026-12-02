@@ -11,7 +11,7 @@ import { addGate, addLampPost, addStorehouse } from './props.js';
 import { buildPaths, buildScatter, buildTerrain, groundY } from './terrain.js';
 
 export { TILE } from './kit.js';
-export { groundY } from './terrain.js';
+export { createSurface, groundY, SURFACE_LIFT } from './terrain.js';
 
 /**
  * @typedef {import('../../core/paths.js').Placement & import('./enclosures.js').EnclosureLook & { biome?: string }} WorldThing
