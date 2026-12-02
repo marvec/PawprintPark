@@ -317,7 +317,7 @@ describe('buildAnimal', () => {
     expect(resolveLook('reindeer', { sex: 'male' }).extras.antlers).toBeDefined();
     expect(resolveLook('reindeer', { sex: 'male', age: 'baby' }).extras?.antlers).toBeUndefined();
     expect(resolveLook('asian-elephant', { sex: 'male', age: 'baby' }).extras?.tusks).toBeUndefined();
-  });
+  }, 30_000); // Builds every species at three ages: about 4 s alone, more on a busy machine or CI (handbook §16).
 
   test('true sizes are plausible: a giraffe is tall, a meerkat is small', () => {
     const height = (id) => {

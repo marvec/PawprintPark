@@ -11,7 +11,7 @@ import { dailyNeed, die } from './core/care.js';
 import { fallIll } from './core/illness.js';
 import { headOf, partsOf } from './core/enclosure.js';
 import { addXp } from './core/progression.js';
-import { fillGoals, tutorialSteps, yearAwards } from './core/goals.js';
+import { fillGoals, TIPS, tutorialSteps, yearAwards } from './core/goals.js';
 import { marketOf } from './core/market.js';
 import { appealOf, reputationTarget, visitorsPerDay, zooValue, loanLimit } from './core/economy.js';
 import { pieceLevel, unlocksAt } from './core/progression.js';
@@ -570,17 +570,33 @@ export function attach({ game, renderer, scene, camera }) {
         const c = s.hiringList().find((x) => x.role === role);
         if (c) s.hire(c.id);
       }
-      // A storehouse stocked for the weeks ahead.
-      s.upgradeStore();
-      for (const p of st.placements) {
-        if (p.kind !== 'enclosure') continue;
-        for (const [food, k] of Object.entries(dailyNeed(st, p))) s.buyFood(food, Math.ceil(k * days));
-      }
+      // The storehouse upgraded as far as level 16 allows, then day by day: the food topped up each morning (as a
+      // player does; auto-reorder comes after v1), the real core runs the day and the staff do the care.
+      st.coins = Math.max(st.coins, 60000);
+      for (let i = 0; i < 4; i++) s.upgradeStore();
+      const homes = () => st.placements.filter((p) => p.kind === 'enclosure' && st.animals.some((a) => a.enclosure === p.id));
+      const restock = () => {
+        const need = {};
+        for (const p of homes()) for (const [food, k] of Object.entries(dailyNeed(st, p))) need[food] = (need[food] ?? 0) + k;
+        for (const [food, k] of Object.entries(need)) {
+          const want = Math.ceil(k * 3) - (st.store.food[food] ?? 0);
+          if (want > 0) s.buyFood(food, want);
+        }
+      };
       st.coins = Math.max(st.coins, 20000);
       st.reputation = 70;
-      this.time('8:00');
-      this.hours(days * 24);
-      this.time('11:00');
+      this.time('7:00');
+      for (let d = 0; d < days; d++) {
+        restock();
+        this.hours(24);
+      }
+      restock();
+      // On to 11:00 with the zoo open, so the crowd is in.
+      this.hours(4);
+      // The stars the build needed were the helper's; a mid-game zoo has a few dozen, and has seen the tips.
+      st.stars = 40;
+      for (const t of TIPS) s.seeTip(t.id);
+      game.g.levelQueue.length = 0;
       s.touch();
       game.save();
       game.render();

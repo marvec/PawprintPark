@@ -52,3 +52,11 @@ Where it goes, at High:
 ## Open art questions
 
 These are listed in the milestone 2 report and under "Decisions to review" in [v1-checklist.md](../../v1-checklist.md).
+
+## Post-processing on review (milestone 12)
+
+PRD §17 puts post-processing on the High tier; nothing had an approved look, so milestone 12 proposes one here:
+`?post=1&quality=high` (P toggles it), from `src/engine/post.js`. A light bloom only the brightest things reach (the
+lamps and lit windows at night, the sun's glint on water) and a soft vignette. Night and day, with and without:
+`post-night-1.jpg` / `post-night-0.jpg`, `post-day-1.jpg` / `post-day-0.jpg`. Approved, it goes into the game on
+High; dropped, "post-processing" leaves PRD §17.
