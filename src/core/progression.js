@@ -52,7 +52,7 @@ export function isUnlocked(state, kind, id) {
 
 /**
  * What a level unlocks, for the level-up card: biomes first, then built species, equipment, storehouse upgrades,
- * the golf cart, conservation, staff roles, facilities, decorations and landmarks.
+ * the golf cart, conservation, staff roles, better staff, facilities, decorations and landmarks.
  * @returns {{ kind: string, id: string }[]}
  */
 export function unlocksAt(level) {
@@ -66,6 +66,8 @@ export function unlocksAt(level) {
   if (ECONOMY.cartUnlock === level) out.push({ kind: 'cart', id: 'cart' });
   if (ECONOMY.conservationUnlock === level) out.push({ kind: 'conservation', id: 'conservation' });
   for (const [id, l] of Object.entries(ECONOMY.staffUnlock)) if (l === level && level > 1) out.push({ kind: 'staff', id });
+  // Staff upgrades (PRD §12.1): better candidates on the hiring list.
+  for (const [q, l] of Object.entries(ECONOMY.staffQuality.unlock)) if (l === level && level > 1) out.push({ kind: 'staffQuality', id: q });
   for (const [id, l] of Object.entries(ECONOMY.facilityUnlock)) if (l === level && level > 1) out.push({ kind: 'facility', id });
   for (const [id, l] of Object.entries(ECONOMY.decorationUnlock)) if (l === level && level > 1) out.push({ kind: 'decoration', id });
   for (const l of ECONOMY.landmarks) if (l.level === level) out.push({ kind: 'landmark', id: l.id });

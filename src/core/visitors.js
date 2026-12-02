@@ -10,7 +10,8 @@ import { fallIll } from './illness.js';
 import { earn, spend } from './ledger.js';
 import { residentsOf } from './needs.js';
 import { createRng, hashString } from './rng.js';
-import { guardCoverage, litterPerDay } from './staff.js';
+import { binCatchShare, guardCoverage } from './staff.js';
+import { wearsKit } from './enclosure.js';
 import { progressOf } from './progression.js';
 import { HOURS, HOURS_PER_DAY, MINUTES_PER_HOUR } from './time.js';
 
@@ -24,15 +25,16 @@ export const INCIDENTS = /** @type {const} */ (['feeding', 'litter', 'glass']);
 
 /**
  * @typedef {{ arrivals: number[], inPark: number, litter: number, toilets: number, happiness: number,
- *   dayVisitors: number, happySum: number, happyHours: number, sales: Record<string, number> }} Crowd
+ *   dayVisitors: number, happySum: number, happyHours: number, sales: Record<string, number>, bins: number }} Crowd
  *   `arrivals`: the last few open hours' arrivals (the crowd in the park is their sum); `litter`: pieces on the
  *   paths; `toilets`: how clean they are (0–100); `dayVisitors`: yesterday's visitors (or today's so far, if more),
  *   the scale for needs; `happySum`/`happyHours`: today's happiness, for the day's average; `sales`: this month's
- *   sales per stand kind and tickets per attraction.
+ *   sales per stand kind and tickets per attraction; `bins`: litter pieces in the bins, all together (each holds
+ *   `binHolds`; full ones catch nothing more until they're emptied).
  */
 
 /** @returns {Crowd} */
-export const newCrowd = () => ({ arrivals: [], inPark: 0, litter: 0, toilets: 100, happiness: 60, dayVisitors: 0, happySum: 0, happyHours: 0, sales: {} });
+export const newCrowd = () => ({ arrivals: [], inPark: 0, litter: 0, toilets: 100, happiness: 60, dayVisitors: 0, happySum: 0, happyHours: 0, sales: {}, bins: 0 });
 
 export const crowdOf = (state) => (state.crowd ??= newCrowd());
 
@@ -264,14 +266,19 @@ export function crowdHour(state, hour, come) {
   };
   for (const [kind, s] of Object.entries(ECONOMY.stands)) sell(kind, s, standStep(state, kind), standPrice(kind, standStep(state, kind), rep), s.income, true);
   for (const [kind, a] of Object.entries(ECONOMY.attractions)) sell(kind, a, ticketStep(state, kind), ticketPrice(kind, ticketStep(state, kind), rep), 'rides', false);
-  // Litter and the toilets.
-  c.litter = Math.min(500, c.litter + litterPerDay(come, (n.bin ?? 0) / OPEN_HOURS));
+  // Litter and the toilets. The bins catch their share while they have room (PRD §9: janitors empty them).
+  const dropped = come * ECONOMY.litterPerVisitor;
+  const holds = (n.bin ?? 0) * ECONOMY.binHolds;
+  const inBins = Math.min(holds, c.bins ?? 0);
+  const caught = Math.min(holds - inBins, dropped * binCatchShare(come, (n.bin ?? 0) / OPEN_HOURS));
+  c.bins = inBins + caught;
+  c.litter = Math.min(500, c.litter + dropped - caught);
   if (n.toilet) c.toilets = clamp(c.toilets - (come * ECONOMY.toiletDirt) / 100 / n.toilet);
   // Happiness, for the day's average and the reputation.
   c.happiness = visitorMood(state).happiness;
   c.happySum += c.happiness;
   c.happyHours++;
-  return incidentsHour(state, hour, minute);
+  return [...incidentsHour(state, hour, minute), ...vandalismHour(state, hour, minute)];
 }
 
 /** After closing, the park empties. */
@@ -334,6 +341,37 @@ export function incidentsHour(state, hour, minute) {
     const y = progressOf(state).year;
     if (y) y.incidents = (y.incidents ?? 0) + 1;
     events.push({ type: 'incident', kind, enclosure: p.id, animal: a.id });
+  }
+  return events;
+}
+
+// ---- Vandalism (PRD §9) -------------------------------------------------------------------------------------------
+
+/** The chance of vandalism at an enclosure this hour: grows with the crowd, drops where a guard covers it. */
+export function vandalChance(inPark, covered) {
+  const base = Math.min(ECONOMY.vandalCap, (ECONOMY.vandalBase * inPark) / 100);
+  return base * (covered ? 1 - ECONOMY.guardCut : 1);
+}
+
+/**
+ * Each open hour, each enclosure may be vandalised: the fence is damaged, or the equipment where it has any that
+ * wears. Guards prevent most of it where they cover. An alert says so for a few hours (`care.vandal`).
+ * @returns {object[]} events
+ */
+export function vandalismHour(state, hour, minute) {
+  const c = crowdOf(state);
+  if (!c.inPark) return [];
+  const covered = guardCoverage(state, hour % HOURS_PER_DAY);
+  const events = [];
+  for (const p of enclosuresOf(state)) {
+    const rng = createRng(hashString(`${state.seed}:vandal:${p.id}:${hour}`));
+    if (rng.next() >= vandalChance(c.inPark, covered.has(p.id))) continue;
+    const kit = wearsKit(state, p) && rng.next() < 0.5;
+    if (!kit && p.care.broken) continue;
+    if (kit) p.care.kit = clamp((p.care.kit ?? 100) - ECONOMY.vandalKit);
+    else p.care.fence = clamp(p.care.fence - ECONOMY.vandalFence);
+    p.care.vandal = minute;
+    events.push({ type: 'vandalism', enclosure: p.id, what: kit ? 'kit' : 'fence' });
   }
   return events;
 }

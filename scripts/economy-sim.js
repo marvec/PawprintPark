@@ -48,7 +48,7 @@ import { isUnlocked, speciesLevel } from '../src/core/progression.js';
 import { lifeStage } from '../src/core/animals.js';
 import { drivers } from '../src/core/needs.js';
 import { total } from '../src/core/ledger.js';
-import { groundOf, slotsOf, kitOf } from '../src/core/enclosure.js';
+import { groundOf, slotsOf, kitOf, wearsKit } from '../src/core/enclosure.js';
 import { DAYS_PER_MONTH, HOURS_PER_DAY, MINUTES_PER_HOUR } from '../src/core/time.js';
 
 // ---- Flags ----------------------------------------------------------------------------------------------------------
@@ -134,11 +134,17 @@ function choreList() {
       for (const a of residents) if (a.illness?.severity === 'mild') out.push({ kind: 'medicine', enclosure: p.id, animal: a.id });
     }
     if (c.broken || c.fence < 40) out.push({ kind: 'repair', enclosure: p.id });
+    if (residents.length && (c.kit ?? 100) < 40 && wearsKit(state, p)) out.push({ kind: 'fix', enclosure: p.id });
     for (const serial of c.poop) out.push({ kind: 'poop', enclosure: p.id, serial });
     if (c.cleanliness < 70) out.push({ kind: 'clean', enclosure: p.id });
   }
+  // Full bins (PRD §9): until a janitor does it, the keeper empties them (picking up litter at the bin).
+  const bins = state.placements.filter((b) => b.kind === 'bin');
+  if (!state.staff.some((m) => m.role === 'janitor') && bins.length && state.crowd.bins >= ECONOMY.binEmptyAt * ECONOMY.binHolds * bins.length) {
+    for (const b of bins) out.push({ kind: 'bin', enclosure: b.id });
+  }
   // Food and water everywhere first, then medicine, repairs, poop and cleaning.
-  const order = ['catch', 'feed', 'water', 'medicine', 'repair', 'poop', 'clean'];
+  const order = ['catch', 'feed', 'water', 'medicine', 'repair', 'fix', 'poop', 'clean', 'bin'];
   return out.sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind));
 }
 
@@ -154,7 +160,7 @@ function doChores(keeperPoints, rounds) {
     }
     if (keeper >= pts) {
       if (profile.skip && chance(`skip:${c.kind}`) < profile.skip) continue;
-      const r = doChore(state, c, state.clock.minute);
+      const r = doChore(state, c.kind === 'bin' ? { ...c, kind: 'litter' } : c, state.clock.minute);
       keeper -= pts;
       if (r.ok) events(gainXp(state, r.xp, 'chore'));
     } else left += pts;

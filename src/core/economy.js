@@ -32,7 +32,8 @@ export function averageHappiness(state) {
 
 /**
  * The zoo's appeal (economy.md §2.1): each species' tier appeal for its first animal, a quarter for each extra one,
- * 1.5× for babies, +15% per habitat level of the enclosure it's in; all times the average happiness.
+ * 1.5× for babies, +15% per habitat level of the enclosure it's in, a little more or less for its traits (PRD §6.8:
+ * playful and curious animals are fun to watch, shy ones hide); all times the average happiness.
  */
 export function appealOf(state, minute = state.clock.minute) {
   const seen = new Set();
@@ -43,17 +44,49 @@ export function appealOf(state, minute = state.clock.minute) {
     const first = !seen.has(a.species);
     seen.add(a.species);
     const baby = lifeStage(a, minute) === 'baby' ? ECONOMY.babyAppeal : 1;
-    total += ECONOMY.appeal[tierOf(a.species)] * (first ? 1 : ECONOMY.extraAnimalAppeal) * baby * (1 + ECONOMY.upgradeAppeal * level);
+    total += ECONOMY.appeal[tierOf(a.species)] * (first ? 1 : ECONOMY.extraAnimalAppeal) * baby * (1 + ECONOMY.upgradeAppeal * level) * traitAppeal(a);
   }
   return total * (averageHappiness(state) / 100);
 }
 
+/** How much visitors like an animal for its traits (PRD §6.8): 1 plus its traits' shares. */
+export const traitAppeal = (a) => 1 + (a.traits ?? []).reduce((s, t) => s + (ECONOMY.traitAppeal[t] ?? 0), 0);
+
 /**
- * The fair entrance fee in whole coins (economy.md §2.3): it rises with appeal (rare and happy animals; neglect lowers
- * it) and a little with reputation.
+ * What neglect takes off the fair fee (PRD §11.2): dirty enclosures (poop and dirt), litter on the paths, sick and
+ * unhappy animals, and nowhere to buy food or drinks. Each reason with its cut (a share), biggest first.
+ * @returns {{ factor: number, reasons: { id: 'dirty' | 'litter' | 'sick' | 'unhappy' | 'food' | 'drinks', cut: number }[] }}
  */
-export const fairFee = (state, appeal = appealOf(state)) =>
-  Math.round((ECONOMY.feeBase + ECONOMY.feeSlope * Math.sqrt(appeal)) * (1 + (ECONOMY.feeReputation * ((state.reputation ?? 50) - 50)) / 50));
+export function feeNeglect(state) {
+  const N = ECONOMY.feeNeglect;
+  const reasons = [];
+  const add = (id, cut) => {
+    if (cut > 0.005) reasons.push({ id, cut: Math.round(cut * 100) / 100 });
+  };
+  if (state.animals.length) {
+    const homes = new Set(state.animals.map((a) => a.enclosure));
+    const list = enclosuresOf(state).filter((p) => homes.has(p.id));
+    const clean = list.length ? list.reduce((s, p) => s + p.care.cleanliness, 0) / list.length : 100;
+    add('dirty', (N.dirty.cut * Math.max(0, N.dirty.below - clean)) / N.dirty.below);
+    add('sick', Math.min(N.sick.cap, (N.sick.share * state.animals.filter((a) => a.illness).length) / state.animals.length));
+    add('unhappy', (N.unhappy.cut * Math.max(0, N.unhappy.below - averageHappiness(state))) / N.unhappy.below);
+    const c = crowdOf(state);
+    add('litter', Math.min(N.litter.cap, (N.litter.perPiece * c.litter * 100) / Math.max(100, c.dayVisitors)));
+    const n = countKinds(state);
+    const sells = (need) => Object.entries(ECONOMY.stands).some(([kind, st]) => st.need === need && n[kind]);
+    if (c.dayVisitors >= N.standsFrom && !sells('hunger')) add('food', N.food);
+    if (c.dayVisitors >= N.standsFrom && !sells('thirst')) add('drinks', N.drinks);
+  }
+  reasons.sort((a, b) => b.cut - a.cut);
+  return { factor: Math.max(0, 1 - reasons.reduce((s, r) => s + r.cut, 0)), reasons };
+}
+
+/**
+ * The fair entrance fee in whole coins (economy.md §2.3): it rises with appeal (rare and happy animals) and a little
+ * with reputation; neglect lowers it (`feeNeglect`).
+ */
+export const fairFee = (state, appeal = appealOf(state), neglect = feeNeglect(state).factor) =>
+  Math.round((ECONOMY.feeBase + ECONOMY.feeSlope * Math.sqrt(appeal)) * (1 + (ECONOMY.feeReputation * ((state.reputation ?? 50) - 50)) / 50) * neglect);
 
 /** The entrance fee at a slider step (0 very cheap … 4 expensive). */
 export const feeAt = (state, step = priceStep(state), appeal = appealOf(state)) =>

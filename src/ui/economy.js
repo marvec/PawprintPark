@@ -271,7 +271,8 @@ export function pricesDialog(ctx, m, step, draft = {}, tab = 'entrance') {
       .map((x) => `<li class="${x.step === step ? 'now' : ''}"><span>${ctx.t(`price.step.${x.step}`)}</span><b>${coins(ctx, x.fee)}</b><small>${ctx.t('price.visitors', { count: num(ctx, x.visitors) })}</small></li>`)
       .join('');
     const change = s.change === 0 ? ctx.t('price.same') : ctx.t(s.change > 0 ? 'price.more' : 'price.fewer', { percent: Math.abs(s.change) });
-    body = `<p class="hint">${ctx.t('price.hint', { fair: num(ctx, m.fair) })}</p>
+    const neglect = m.neglect?.length ? ` ${ctx.t('price.neglect', { reasons: m.neglect.map((r) => ctx.t(`price.neglect.${r.id}`)).join(', ') })}` : '';
+    body = `<p class="hint">${ctx.t('price.hint', { fair: num(ctx, m.fair) })}${neglect}</p>
   <label class="slider price-slider">${icon('ticket', { size: 18 })}<span>${ctx.t('price.entrance')}</span><input type="range" id="fee-step" min="0" max="4" step="1" value="${step}" aria-valuetext="${ctx.t(`price.step.${step}`)}"><b>${coins(ctx, s.fee)}</b></label>
   <div class="price-steps" aria-hidden="true">${m.steps.map((x) => `<span class="${x.step === step ? 'now' : ''}">${ctx.t(`price.step.${x.step}`)}</span>`).join('')}</div>
   <div class="callout ${s.change < 0 ? 'warn' : s.change > 0 ? 'good' : ''}" data-predict>${icon('people')}<span>${change} ${ctx.t('price.visitorsNow', { count: num(ctx, s.visitors) })}${s.happiness ? ` · ${ctx.t('price.happiness', { change: signed(ctx, s.happiness) })}` : ''}</span></div>
@@ -348,13 +349,14 @@ const confetti = () => Array.from({ length: 36 }, (_, i) => `<i style="--x:${(i 
 /** The level-up card: confetti, the stars it paid and what it unlocked. */
 export function levelUpDialog(ctx, lu) {
   const unlock = (u) => {
-    const art = u.kind === 'species' ? portrait(u.id, { size: 48 }) : u.kind === 'biome' ? `<span class="swatch big b-${u.id}"></span>` : `<span class="art">${icon({ equipment: 'wrench', storehouse: 'storage', cart: 'cart', conservation: 'shield', facility: 'home', staff: 'people', decoration: 'leaf', landmark: 'trophy' }[u.kind] ?? 'sparkle', { size: 24 })}</span>`;
+    const art = u.kind === 'species' ? portrait(u.id, { size: 48 }) : u.kind === 'biome' ? `<span class="swatch big b-${u.id}"></span>` : `<span class="art">${icon({ equipment: 'wrench', storehouse: 'storage', cart: 'cart', conservation: 'shield', facility: 'home', staff: 'people', staffQuality: 'people', decoration: 'leaf', landmark: 'trophy' }[u.kind] ?? 'sparkle', { size: 24 })}</span>`;
     const name =
       u.kind === 'species' ? speciesName(ctx, u.id)
       : u.kind === 'biome' ? ctx.t(`biome.${u.id}`)
       : u.kind === 'storehouse' ? ctx.t('levelup.storehouse', { n: u.id })
       : u.kind === 'cart' || u.kind === 'conservation' ? ctx.t(`levelup.${u.kind}`)
       : u.kind === 'staff' ? ctx.t(`role.${u.id}.plural`)
+      : u.kind === 'staffQuality' ? ctx.t('levelup.staffQuality', { quality: u.id })
       : ctx.t(`${u.kind}.${u.id}`);
     return `<li>${art}<span><small>${ctx.t(`levelup.kind.${u.kind}`)}</small><b>${name}</b></span></li>`;
   };

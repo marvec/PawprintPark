@@ -12,6 +12,7 @@ import { PERSON_NAMES, PERSON_SURNAMES } from '../data/people.js';
 import { zoneIds } from './areas.js';
 import { doChore, feederWants } from './chores.js';
 import { enclosuresOf } from './care.js';
+import { wearsKit } from './enclosure.js';
 import { footprintRect } from './paths.js';
 import { vetVisit } from './illness.js';
 import { residentsOf } from './needs.js';
@@ -56,24 +57,36 @@ export function capacityOf(m) {
   return m.role === 'guard' ? Math.round(c) : c;
 }
 
+/**
+ * The best work quality on the hiring list at a level (PRD §12.1: staff upgrades): `staffQuality.start` at first,
+ * then each better quality from its level.
+ */
+export function bestQuality(level = 1) {
+  let q = ECONOMY.staffQuality.start;
+  for (const [quality, at] of Object.entries(ECONOMY.staffQuality.unlock)) if (level >= at) q = Math.max(q, Number(quality));
+  return q;
+}
+
 /** The hiring week a minute falls in. */
 export const hiringWeek = (minute) => Math.floor(minute / (ECONOMY.hiringDays * MINUTES_PER_DAY));
 
 /**
  * The hiring list (PRD §9): a few candidates per role, from the seed and the week, refreshed weekly. Candidates
- * already hired this week are gone from it.
+ * already hired this week are gone from it. Their quality is capped by the zoo's level (`bestQuality`), after the
+ * draw, so the rest of the list stays the same.
  * @returns {Candidate[]}
  */
 export function hiringList(state, minute = state.clock.minute) {
   const week = hiringWeek(minute);
   const taken = state.hiring?.week === week ? state.hiring.taken : [];
   const out = [];
+  const best = bestQuality(state.level ?? 1);
   for (const role of ROLES) {
     for (let i = 0; i < ECONOMY.hiringPerRole; i++) {
       const seed = hashString(`${state.seed}:hire:${week}:${role}:${i}`);
       const rng = createRng(seed);
       const r = rng.next();
-      const quality = r < 0.25 ? 1 : r < 0.55 ? 2 : r < 0.8 ? 3 : r < 0.94 ? 4 : 5;
+      const quality = Math.min(best, r < 0.25 ? 1 : r < 0.55 ? 2 : r < 0.8 ? 3 : r < 0.94 ? 4 : 5);
       const [s0, s1] = ECONOMY.staffSpeed;
       const speed = Math.round(lerp(s0, s1, rng.next()) * 100) / 100;
       const name = `${rng.pick(PERSON_NAMES)} ${rng.pick(PERSON_SURNAMES)}`;
@@ -228,8 +241,8 @@ function addWork(state, role, points) {
 }
 
 /**
- * One hour of everyone's shift: caretakers feed, water, pick up poop and clean; janitors repair fences, clean the
- * toilets and pick up litter; vets check and treat the sick (no call-out fee). Guards just stand guard (coverage).
+ * One hour of everyone's shift: caretakers feed, water, pick up poop and clean; janitors repair fences and worn
+ * equipment, clean the toilets, empty the bins and pick up litter; vets check and treat the sick (no call-out fee). Guards just stand guard (coverage).
  * @returns {object[]} events
  */
 export function staffHour(state, hour) {
@@ -257,6 +270,11 @@ export function staffHour(state, hour) {
         if (!(p.care.broken || p.care.fence < 50) || m.carry < P().repair) continue;
         if (work(state, m, { kind: 'repair', enclosure: p.id }, P().repair, minute, events) && p.care.fence >= 100) events.push({ type: 'repaired', enclosure: p.id, by: m.id });
       }
+      // Then worn equipment (PRD §9), where animals use it.
+      for (const p of zone) {
+        if ((p.care.kit ?? 100) >= CARE.kitWornBelow || m.carry < P().fix || !wearsKit(state, p) || !residentsOf(state, p.id).length) continue;
+        work(state, m, { kind: 'fix', enclosure: p.id }, P().fix, minute, events);
+      }
       const c = state.crowd;
       if (c && c.toilets < 70 && m.carry >= P().toilet && state.placements.some((p) => p.kind === 'toilet')) {
         c.toilets = 100;
@@ -264,6 +282,16 @@ export function staffHour(state, hour) {
         m.done += P().toilet;
         addWork(state, m.role, P().toilet);
         m.task = { enclosure: state.placements.find((p) => p.kind === 'toilet').id, kind: 'toilet', minute };
+      }
+      // The bins, once they're getting full: as many as the points allow, each emptying its share.
+      const bins = state.placements.filter((p) => p.kind === 'bin');
+      if (c && bins.length && (c.bins ?? 0) >= ECONOMY.binEmptyAt * ECONOMY.binHolds * bins.length && m.carry >= P().bin) {
+        const k = Math.min(bins.length, Math.floor(m.carry / P().bin));
+        c.bins -= (c.bins * k) / bins.length;
+        m.carry -= k * P().bin;
+        m.done += k * P().bin;
+        addWork(state, m.role, k * P().bin);
+        m.task = { enclosure: bins[0].id, kind: 'bin', minute };
       }
       if (c && c.litter >= 1 && m.carry >= P().litter) {
         const pieces = Math.min(Math.floor(c.litter), Math.floor(m.carry / P().litter));
@@ -347,7 +375,7 @@ export function payday(state, minute) {
 
 /**
  * Each role's daily work against its staff's capacity, with a hiring hint (economy.md §3.3). Caretakers: feeding,
- * water, poop and cleaning in enclosures with animals; janitors: fence repairs, litter and toilets; guards: the
+ * water, poop and cleaning in enclosures with animals; janitors: fence and equipment repairs, litter, bins and toilets; guards: the
  * enclosures with animals; vets: the animals.
  * @returns {{ role: string, work: number, capacity: number, load: number | null, hire: number, staff: number,
  *   unlocked: boolean }[]}
@@ -365,9 +393,12 @@ export function workloadOf(state, visitors = state.crowd?.dayVisitors ?? 0) {
       work.guard += 1;
     }
     work.janitor += ((CARE.fenceWearPerDay + CARE.fenceWearPerSize * size) / 50) * P.repair;
+    if (residents.length && wearsKit(state, p)) work.janitor += ((CARE.kitWearPerDay + CARE.kitWearPerSize * size) / CARE.kitWornBelow) * P.fix;
   }
   const bins = state.placements.filter((p) => p.kind === 'bin').length;
   work.janitor += litterPerDay(visitors, bins) * P.litter;
+  // Emptying the bins: what they catch a day, a bin's worth at a time.
+  if (bins) work.janitor += ((visitors * ECONOMY.litterPerVisitor * binCatchShare(visitors, bins)) / (ECONOMY.binEmptyAt * ECONOMY.binHolds)) * P.bin;
   if (state.placements.some((p) => p.kind === 'toilet')) work.janitor += ((visitors * ECONOMY.toiletDirt) / 100 / 30) * P.toilet;
   return ROLES.map((role) => {
     const team = staffOf(state).filter((m) => m.role === role);
@@ -381,8 +412,10 @@ export function workloadOf(state, visitors = state.crowd?.dayVisitors ?? 0) {
   });
 }
 
+/** The share of the litter this many bins catch for this many visitors (when they have room). */
+export const binCatchShare = (visitors, bins) => ECONOMY.binCatch * Math.min(1, (bins * ECONOMY.binServes) / Math.max(1, visitors));
+
 /** Litter pieces a day from this many visitors with this many bins. */
 export function litterPerDay(visitors, bins) {
-  const caught = ECONOMY.binCatch * Math.min(1, (bins * ECONOMY.binServes) / Math.max(1, visitors));
-  return visitors * ECONOMY.litterPerVisitor * (1 - caught);
+  return visitors * ECONOMY.litterPerVisitor * (1 - binCatchShare(visitors, bins));
 }

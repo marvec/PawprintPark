@@ -284,6 +284,12 @@ export function achievementCount(state, a, minute = state.clock.minute) {
       return Math.floor(safeYears(state, minute));
     case 'awards':
       return pr.awards.length;
+    case 'landmarks':
+      // Landmarks built (PRD §11.9: they count toward achievements).
+      return ECONOMY.landmarks.filter((l) => state.placements.some((p) => p.kind === l.id)).length;
+    case 'gold':
+      // Zoopedia pages at gold (PRD §12.3): every mark earned, owned, bred and photographed (zoopedia.js).
+      return (pr.photographed ?? []).filter((sp) => pr.bred.includes(sp)).length;
     default:
       return 0;
   }

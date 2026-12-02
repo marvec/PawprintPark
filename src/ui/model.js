@@ -7,7 +7,7 @@ import { ageYears, compatibilityLists, familyOf, lifeStage } from '../core/anima
 import { relativesNearby } from '../core/breeding.js';
 import { feederStatus, freshness } from '../core/care.js';
 import { careBy } from '../core/chores.js';
-import { areaOf, frameOf, groundOf, headOf, isHouse, kitOf, partsOf, slotsOf } from '../core/enclosure.js';
+import { areaOf, frameOf, groundOf, headOf, isHouse, kitOf, partsOf, slotsOf, wearsKit } from '../core/enclosure.js';
 import { canCallVet, canMedicate } from '../core/illness.js';
 import { drivers, feltTemperature } from '../core/needs.js';
 import { checkEquipment, upgradeCost } from '../core/shop.js';
@@ -21,7 +21,7 @@ import { enclosureCost, enclosureNumber, plotCost, shortOf, SIZES, V1_BIOMES } f
 import { buyablePlots } from '../core/plots.js';
 import { calendarOf, DAYS_PER_MONTH, isNight, START_MINUTE, temperatureAt } from '../core/time.js';
 import {
-  appealOf, canFund, fairFee, loanLimit, priceStep, pricePrediction, projectCost, reputationTarget, storeCapacity,
+  appealOf, canFund, fairFee, feeNeglect, loanLimit, priceStep, pricePrediction, projectCost, reputationTarget, storeCapacity,
   storeUpgrade, storeUsed, visitorsPerDay, zooFoodNeed,
 } from '../core/economy.js';
 import { achievementsOf, goalProgress, tutorialActive, tutorialSteps } from '../core/goals.js';
@@ -297,6 +297,8 @@ export function enclosureModel(ctx, session, partId) {
       waterQuality: Math.round(p.care.waterQuality),
       fence: Math.round(p.care.fence),
       broken: p.care.broken,
+      // The equipment's condition (PRD §9), when it has any that wears: null otherwise.
+      kit: wearsKit(st, p) ? Math.round(p.care.kit ?? 100) : null,
       feeder: feederStatus(st, p),
       freshness: freshness(p.care, minute),
     },
@@ -451,6 +453,7 @@ export function pricesModel(state) {
   return {
     step: priceStep(state),
     fair: fairFee(state),
+    neglect: feeNeglect(state).reasons,
     steps: pricePrediction(state),
     appeal: Math.round(appealOf(state)),
     stands: STAND_KINDS.filter((k) => n[k]).map((k) => row('stands', k, standStep(state, k))),

@@ -12,16 +12,21 @@ import { createRng, hashString } from './rng.js';
 
 /**
  * @typedef {{ cleanliness: number, poop: number[], feeder: Record<string, number>, fedAt: number | null,
- *   water: number, waterQuality: number, fence: number, broken: boolean, nextPile: number }} EnclosureCare
+ *   water: number, waterQuality: number, fence: number, broken: boolean, nextPile: number, kit: number,
+ *   vandal: number | null }} EnclosureCare
  *   - `poop`: the piles on the ground, each a serial number (its spot comes from the serial, `poopSpot`);
  *   - `feeder`: portions in the feeders by food; `fedAt`: the minute the oldest food in them went in (null if empty);
- *   - `water` 0–100 full; `waterQuality`, `cleanliness` and `fence` (condition) 0–100; `broken`: the fence has a gap.
+ *   - `water` 0–100 full; `waterQuality`, `cleanliness` and `fence` (condition) 0–100; `broken`: the fence has a gap;
+ *   - `kit`: the equipment's condition 0–100 (0 broken); `vandal`: the minute of the last vandalism, or null.
  */
 
 /** A clean, empty enclosure's care: empty feeders and water points, a new fence. */
 export function newCare() {
-  return { cleanliness: 100, poop: [], feeder: {}, fedAt: null, water: 0, waterQuality: 100, fence: 100, broken: false, nextPile: 1 };
+  return { cleanliness: 100, poop: [], feeder: {}, fedAt: null, water: 0, waterQuality: 100, fence: 100, broken: false, nextPile: 1, kit: 100, vandal: null };
 }
+
+/** Equipment that wears (PRD §9): anything beyond the feeders and water points every enclosure has. */
+export const wearsKit = (s, p) => kitOf(s, p).some((e) => e !== 'feeder' && e !== 'water');
 
 /** What every new enclosure comes with (PRD §5: a feeder and a water point). */
 export const STARTING_EQUIPMENT = ['feeder', 'water'];

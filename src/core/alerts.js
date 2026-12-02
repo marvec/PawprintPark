@@ -6,7 +6,7 @@ import { CARE, NEEDS } from '../data/animals.js';
 import { dailyNeed, enclosuresOf } from './care.js';
 import { drivers, feltTemperature, placementOf } from './needs.js';
 import { MINUTES_PER_DAY, MINUTES_PER_HOUR } from './time.js';
-import { isHouse } from './enclosure.js';
+import { isHouse, wearsKit } from './enclosure.js';
 import { workloadOf } from './staff.js';
 
 /**
@@ -89,6 +89,13 @@ export function alertsOf(state, minute) {
     else if (care.poop.length >= 6) add({ ...base, id: `poop:${p.id}`, kind: 'dirt', level: 'warn', key: 'alert.poop', params: { count: care.poop.length } });
     if (care.broken) add({ ...base, id: `fence:${p.id}`, kind: 'fence', level: 'critical', key: residents.length && !isHouse(p) ? 'alert.fenceBrokenOut' : 'alert.fenceBroken', params: {} });
     else if (care.fence < W.fence[0]) add({ ...base, id: `fence:${p.id}`, kind: 'fence', level: 'warn', key: 'alert.fenceWearing', params: {} });
+    // The equipment (PRD §9): worn, it gives the animals less; broken, nothing. Same repair icon as the fence.
+    const kit = care.kit ?? 100;
+    if (residents.length && wearsKit(state, p) && kit < W.kit[0]) {
+      add({ ...base, id: `kit:${p.id}`, kind: 'fence', level: kit <= W.kit[1] ? 'critical' : 'warn', key: kit <= W.kit[1] ? 'alert.kitBroken' : 'alert.kitWearing', params: {} });
+    }
+    // Vandalism in the last few hours (PRD §9): guards prevent it.
+    if (care.vandal != null && minute - care.vandal <= 3 * MINUTES_PER_HOUR) add({ ...base, id: `vandal:${p.id}`, kind: 'info', level: 'warn', key: 'alert.vandalism', params: {} });
   }
 
   // The storehouse: less than a day's food left for what the zoo eats.

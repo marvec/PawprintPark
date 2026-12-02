@@ -52,6 +52,8 @@ export const ECONOMY = {
   appeal: [0, 2, 4, 8, 14, 22, 35, 55, 80],
   extraAnimalAppeal: 0.25,
   babyAppeal: 1.5,
+  /** Traits change how much visitors like an animal (PRD §6.8): its appeal × (1 + the sum of its traits' shares). */
+  traitAppeal: { playful: 0.1, curious: 0.1, social: 0.05, shy: -0.1, lazy: -0.05 },
   /** The market: listings per week, a few locked "Coming soon" silhouettes, and how often it refreshes (days). */
   marketListings: 8,
   marketLocked: 3,
@@ -79,6 +81,23 @@ export const ECONOMY = {
     { price: 1.6, visitors: 0.65, happiness: -15 },
   ],
   fairStep: 2,
+  /**
+   * Neglect lowers the fair fee (PRD §11.2): each factor cuts it by a share. `dirty`: the enclosures with animals'
+   * average cleanliness (poop and dirt) below `below`, up to `cut` at 0; `litter`: per piece on the paths per 100
+   * visitors, up to `cap`; `sick`: × the share of animals that are ill, up to `cap`; `unhappy`: the animals' average
+   * happiness below `below`, up to `cut` at 0 (on top of what unhappiness takes off the appeal); `food` and `drinks`:
+   * nowhere to buy them (no stand meeting hunger, or thirst) once the zoo has `standsFrom` visitors a day (a small
+   * new zoo isn't expected to have stands).
+   */
+  feeNeglect: {
+    dirty: { below: 35, cut: 0.15 },
+    litter: { perPiece: 0.002, cap: 0.1 },
+    sick: { share: 0.3, cap: 0.15 },
+    unhappy: { below: 60, cut: 0.1 },
+    food: 0.05,
+    drinks: 0.05,
+    standsFrom: 100,
+  },
 
   // ---- The crowd (economy.md §2.4, §2.6; PRD §10) ---------------------------------------------------------------
   /** Visitors stay this many hours, so the crowd in the park is the last few hours' arrivals. */
@@ -150,6 +169,18 @@ export const ECONOMY = {
   incidentBase: 0.004,
   incidentCap: 0.04,
   guardCut: 0.85,
+  /**
+   * Vandalism (PRD §9): each open hour each enclosure has `vandalBase` × visitors in the park / 100 of a chance (capped)
+   * of damage, less `guardCut` where a guard covers it: the fence loses `vandalFence`, or the equipment `vandalKit`.
+   */
+  vandalBase: 0.002,
+  vandalCap: 0.02,
+  vandalFence: 8,
+  vandalKit: 20,
+  /** Bins (PRD §9): each holds this many pieces of litter; full bins catch nothing more until a janitor empties them. */
+  binHolds: 30,
+  /** Janitors empty the bins once they're this full (a share of what they hold). */
+  binEmptyAt: 0.5,
 
   // ---- Staff (economy.md §3.3, PRD §9) ---------------------------------------------------------------------------
   /**
@@ -170,7 +201,7 @@ export const ECONOMY = {
    * Work points per chore (economy.md §3.3); litter is per piece, a toilet clean per 100 visits; catching an animal on
    * the loose is the keeper's (the simulation counts it; guards and vets catch without points).
    */
-  workPoints: { poop: 0.5, water: 1, feed: 1, medicine: 2, repair: 3, clean: 3, litter: 0.1, toilet: 2, check: 0.5, catch: 2 },
+  workPoints: { poop: 0.5, water: 1, feed: 1, medicine: 2, repair: 3, fix: 2, clean: 3, litter: 0.1, bin: 0.5, toilet: 2, check: 0.5, catch: 2 },
   /** The keeper's own work, for the hints: about this many points a day. */
   keeperPoints: 20,
   /** Day shifts run these hours; night shifts the rest, and need staff quarters (beds per quarters). */
@@ -324,6 +355,11 @@ export const ECONOMY = {
   decorationUnlock: { flowers: 1, bush: 1, tree: 1, planter: 2, hedge: 2, rock: 2, 'bird-bath': 3, fountain: 5, 'statue-lion': 7, 'statue-elephant': 9 },
   /** Staff roles unlock by level: the caretaker first (economy.md §1: first hire at about 30 minutes). */
   staffUnlock: { caretaker: 3, janitor: 4, guard: 6, vet: 9 },
+  /**
+   * Staff upgrades (PRD §12.1): the best work quality on the hiring list rises with the level. Up to `start` at first,
+   * then each quality from its level (candidates drawn better are capped, so the list stays the same otherwise).
+   */
+  staffQuality: { start: 3, unlock: { 4: 10, 5: 18 } },
   facilityUnlock: { bin: 1, bench: 1, toilet: 2, drinks: 2, coffee: 3, hotdog: 4, 'ice-cream': 5, playground: 6, souvenir: 7, carousel: 8, quarters: 9, restaurant: 13, 'show-arena': 19 },
   /** The golf cart: the keeper rides it for quick-travel, this much faster. */
   cartUnlock: 8,
@@ -377,6 +413,10 @@ export const ECONOMY = {
     { id: 'giant-panda', kind: 'own', species: 'giant-panda', count: 1 },
     { id: 'safe-5', kind: 'safe-years', count: 5 },
     { id: 'awards-5', kind: 'awards', count: 5 },
+    { id: 'landmark-1', kind: 'landmarks', count: 1 },
+    { id: 'landmarks-5', kind: 'landmarks', count: 5 },
+    { id: 'gold-1', kind: 'gold', count: 1 },
+    { id: 'gold-10', kind: 'gold', count: 10 },
   ],
   /** Yearly awards: what the year's average must reach for bronze, silver and gold, and the stars each gives. */
   awards: [

@@ -73,12 +73,20 @@ export function drivers(state, a, minute) {
   else if (kin > max) out.push({ id: 'social', score: Math.round(clamp(100 - 12 * (kin - max))), note: 'driver.social.many', params: { count: max } });
   else out.push({ id: 'social', score: 100 });
 
-  // Enrichment: the equipment it enjoys, plus a little per habitat level.
-  const missing = n.enrichment.filter((e) => !(kit.includes(e) || (e === 'pool' && poolIn(state, p))));
+  // Enrichment: the equipment it enjoys, plus a little per habitat level. Worn equipment gives less, broken none
+  // (PRD §9); a biome's own pool doesn't wear.
+  const natural = (e) => e === 'pool' && !kit.includes('pool') && poolIn(state, p);
+  const missing = n.enrichment.filter((e) => !(kit.includes(e) || natural(e)));
   const base = traits.includes('playful') || traits.includes('curious') ? 35 : traits.includes('lazy') ? 55 : 45;
-  const have = n.enrichment.length - missing.length;
+  const condition = kitCondition(p.care);
+  const have = n.enrichment.filter((e) => !missing.includes(e)).reduce((s, e) => s + (natural(e) ? 1 : condition), 0);
   const enrich = Math.round(clamp(base + ((100 - base) * have) / n.enrichment.length + 5 * (p.upgrade ?? 0)));
-  out.push(missing.length ? { id: 'enrichment', score: enrich, note: 'driver.enrichment.missing', params: { item: missing[0] } } : { id: 'enrichment', score: enrich });
+  const worn = condition < 1 && have < n.enrichment.length - missing.length;
+  out.push(
+    missing.length ? { id: 'enrichment', score: enrich, note: 'driver.enrichment.missing', params: { item: missing[0] } }
+    : worn ? { id: 'enrichment', score: enrich, note: (p.care.kit ?? 100) <= 0 ? 'driver.enrichment.broken' : 'driver.enrichment.worn' }
+    : { id: 'enrichment', score: enrich },
+  );
 
   // Cleanliness.
   const clean = Math.round(p.care.cleanliness);
@@ -98,8 +106,8 @@ export function drivers(state, a, minute) {
     }
   }
 
-  // Visitors: no visitors are simulated yet (milestone 8), so this is calm; shy animals still mind the path.
-  out.push(traits.includes('shy') ? { id: 'visitors', score: 75, note: 'driver.visitors.shy' } : { id: 'visitors', score: 90 });
+  // Visitors (PRD §6.2): noise and crowding, from the crowd in the park now (none at night or when closed).
+  out.push(visitorsDriver(state, traits));
 
   // Personality.
   let pers = 85;
@@ -112,6 +120,35 @@ export function drivers(state, a, minute) {
   const last = Math.max(a.care?.pet ?? -Infinity, a.care?.brush ?? -Infinity, a.care?.treat ?? -Infinity);
   out.push(minute - last < CARE.careDriverHours * 60 ? { id: 'treat', score: 100, note: 'driver.treat.recent' } : { id: 'treat', score: 60 });
   return out;
+}
+
+/** What the equipment's condition leaves of its enrichment (PRD §9): all of it down to worn, then less, broken none. */
+export const kitCondition = (care) => Math.min(1, Math.max(0, (care.kit ?? 100) / CARE.kitWornBelow));
+
+/** Enclosures with animals at home, for spreading the crowd over the viewing areas. */
+const occupied = (state) => {
+  const homes = new Set();
+  for (const a of state.animals) if (!a.escape) homes.add(a.enclosure);
+  return Math.max(1, homes.size);
+};
+
+/**
+ * The visitors driver (PRD §6.2): the crowd in the park spread over the enclosures with animals, against a
+ * comfortable number. Shy animals mind it twice as much and mind people at all; curious and social ones half as much.
+ * Calm with nobody in (the night, a closed zoo).
+ * @returns {{ id: 'visitors', score: number, note?: string }}
+ */
+export function visitorsDriver(state, traits = []) {
+  const inPark = state.crowd?.inPark ?? 0;
+  if (!(inPark > 0)) return { id: 'visitors', score: CARE.visitorsCalm };
+  const shy = traits.includes('shy');
+  const mind = shy ? 2 : traits.includes('curious') || traits.includes('social') ? 0.5 : 1;
+  const ratio = inPark / occupied(state) / CARE.visitorsComfort;
+  const crowding = Math.min(CARE.visitorsMaxCut, CARE.visitorsCrowding * mind * Math.max(0, ratio - 1));
+  const score = Math.round(clamp(CARE.visitorsCalm - crowding - (shy ? CARE.visitorsShy : 0)));
+  if (crowding >= 5) return { id: 'visitors', score, note: 'driver.visitors.crowded' };
+  if (shy) return { id: 'visitors', score, note: 'driver.visitors.shy' };
+  return { id: 'visitors', score };
 }
 
 /**

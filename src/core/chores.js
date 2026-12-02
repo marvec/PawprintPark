@@ -11,7 +11,7 @@
 import { CARE, NEEDS } from '../data/animals.js';
 import { canMedicate, medicate } from './illness.js';
 import { dailyNeed, feederCount, feederStatus, freshness } from './care.js';
-import { enclosureAt, equipmentLayout, frameOf, isHouse, partsOf, pileAt } from './enclosure.js';
+import { enclosureAt, equipmentLayout, frameOf, isHouse, partsOf, pileAt, wearsKit } from './enclosure.js';
 import { doorTile, footprintRect } from './paths.js';
 import { residentsOf } from './needs.js';
 import { canCatch, catchAnimal } from './escapes.js';
@@ -28,6 +28,7 @@ export const CHORES = {
   water: { seconds: 1.2, xp: 1, icon: 'water' },
   poop: { seconds: 1.0, xp: 1, icon: 'trash' },
   repair: { seconds: 2.0, xp: 3, icon: 'wrench' },
+  fix: { seconds: 1.8, xp: 2, icon: 'wrench' },
   clean: { seconds: 2.0, xp: 5, icon: 'sparkle' },
   treat: { seconds: 1.0, xp: 2, icon: 'gift' },
   pet: { seconds: 1.2, xp: 2, icon: 'hand' },
@@ -128,6 +129,8 @@ export function choresNear(state, keeper, minute) {
       }
       if (best) out.push({ kind: 'poop', enclosure: p.id, serial: best.serial, x: best.x, z: best.z, ok: true });
       if (care.cleanliness < 95) out.push({ kind: 'clean', enclosure: p.id, x: keeper.x, z: keeper.z, ok: true });
+      // Worn equipment (PRD §9), from anywhere inside.
+      if ((care.kit ?? 100) < 70 && wearsKit(state, p)) out.push({ kind: 'fix', enclosure: p.id, x: keeper.x, z: keeper.z, ok: true });
     }
     for (const a of residents) {
       const n = NEEDS[a.species];
@@ -154,7 +157,9 @@ export function choresNear(state, keeper, minute) {
         break;
       }
     }
-    if (crowd.litter >= 1) out.push({ kind: 'litter', enclosure: null, x: keeper.x, z: keeper.z, ok: true });
+    // At a bin that's getting full, picking up litter empties it too (PRD §9: bins).
+    const bin = (crowd.bins ?? 0) >= 1 ? state.placements.find((b) => b.kind === 'bin' && dist(keeper, doorTile(b).x + 0.5, doorTile(b).z + 0.5) <= REACH + 1) : null;
+    if (bin || crowd.litter >= 1) out.push({ kind: 'litter', enclosure: bin?.id ?? null, x: keeper.x, z: keeper.z, ok: true });
   }
   // An animal on the loose in reach (PRD §13.2): a dangerous one needs a guard or the vet with a tranquilliser.
   if (!here) {
@@ -201,9 +206,14 @@ export function doChore(state, c, minute) {
   if (c.kind === 'litter' || c.kind === 'toilet') {
     const crowd = state.crowd;
     if (!crowd) return { ok: false, reason: 'gone' };
+    const bin = c.kind === 'litter' && c.enclosure != null ? state.placements.find((b) => b.id === c.enclosure && b.kind === 'bin') : null;
     if (c.kind === 'toilet') crowd.toilets = 100;
-    else if (crowd.litter < 1) return { ok: false, reason: 'gone' };
-    else crowd.litter = Math.max(0, crowd.litter - LITTER_PICK);
+    else if (crowd.litter < 1 && !(bin && crowd.bins >= 1)) return { ok: false, reason: 'gone' };
+    else {
+      crowd.litter = Math.max(0, crowd.litter - LITTER_PICK);
+      // Emptying one bin: its share of what the bins hold.
+      if (bin) crowd.bins = Math.max(0, crowd.bins - crowd.bins / Math.max(1, state.placements.filter((b) => b.kind === 'bin').length));
+    }
     return { ok: true, xp: CHORES[c.kind].xp };
   }
   const p = state.placements.find((q) => q.id === c.enclosure);
@@ -255,6 +265,9 @@ export function doChore(state, c, minute) {
     case 'repair':
       care.fence = 100;
       care.broken = false;
+      return { ok: true, xp };
+    case 'fix':
+      care.kit = 100;
       return { ok: true, xp };
     case 'medicine': {
       const a = state.animals.find((b) => b.id === c.animal);
