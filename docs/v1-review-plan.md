@@ -85,6 +85,17 @@ Seven parts, in order. Severity: **critical** (soft-lock, data loss, script inje
 notice, or an exploit), **medium** (edge cases), **low**. Every fix in `src/core/` gets a test under `bun test`;
 browser-only fixes name the check to run.
 
+Constraints for all of it:
+
+- **Saves.** Where the state's shape changes (the hunger reserve, wage arrears, the goals' bests, anything else),
+  bump `SAVE_VERSION`, migrate older saves and add a fixture test. A version-6 save made before this milestone
+  must load and play on.
+- **Maps.** The two fingerprints pinned in `tests/map.test.js` must not change, unless Part 7's cross-engine check
+  forces rounding in the generator; then say so in the commit.
+- **Paths.** No existing zoo's routes may change (D1 tries land first).
+- **Economy.** Numbers stay in `src/data/economy.js` and `docs/economy.md`, in step. Retune nothing beyond what a
+  fix needs.
+
 ### Part 1: blockers (soft-locks, data loss, security, starting up)
 
 1. **Land can't be bought through the UI** (X1, critical, seen in the browser, checked in the code). With enough
@@ -453,9 +464,16 @@ browser first (`__pawprint` helpers), and pull logic into pure functions where a
    (P11); CLAUDE.md's "mirrored to native storage" (P20); the call interval in the checklist (P20); every
    checklist line this plan proves wrong gets its proof replaced (§9 uncovered work, §12 three goals, §18 blocked
    storage, §6.7 fights, §17.1 shadows and fades).
-10. **Wrap-up**: `bun run sim --v1` for the three profiles (the food, water, transfer, goal and wage changes move
-    the numbers; update economy.md §7, retune nothing); `bun scripts/big-zoo.js` with the clock running;
-    `bun scripts/game-shots.js --set=m12`; a fresh-context review of the whole diff.
+10. **Wrap-up**, after everything else:
+    - a fresh-context review of the whole milestone diff with subagents (correctness, saves and migrations, input
+      parity, GPU resources and context loss); fix what it confirms;
+    - `bun run sim --v1` for the good, careless, greedy and cautious profiles (the food, water, transfer, goal and
+      wage changes move the numbers); update economy.md §7; fix only a stall or a zoo that can't avoid going
+      broke;
+    - `bun scripts/big-zoo.js` with the clock running, compared with `docs/game/m10`;
+    - `bun scripts/game-shots.js --set=m13`;
+    - docs: CLAUDE.md (state keys, helpers, commands, key files), the PRD where a decision changed a rule (§3
+      bridges, §6.1 and §6.7 fights, §9 wages, §11.7 transfers), the handbook's lessons.
 
 ## Not in this plan
 
@@ -690,72 +708,47 @@ Note: Christmas hats in in-game May (device date) — by design, looks odd.
 
 ## The goal prompt
 
-Run it with `/goal`. It does all seven parts; to split the work into reviewable runs, change the "Do Parts" line
-(for example 1–3, then 4 and 6, then 5 and 7) and keep the wrap-up for the run that includes Part 7.
+Run it with `/goal` (a goal takes at most 4,000 characters; this one has 2447). It does all seven parts; to split
+the work into reviewable runs, change the "Do Parts" line (for example 1–3, then 4 and 6, then 5 and 7) and keep
+the wrap-up for the run that includes Part 7.
 
 ```
 Milestone 13 for Pawprint Park v1: the review fixes.
 
 Follow "Rules for every milestone" in docs/milestones.md, in a worktree on feature/v1-m13-review-fixes.
-Read docs/v1-review-plan.md first: it is the specification. It lists every finding of the 2026-12-09 review
-with its location, status, fix and test, in seven parts, and a Decisions table (D1 to D13, approved on
-2026-12-10). If the file isn't in the worktree (it was written untracked in the main working tree), copy it from
-there and commit it with Part 1.
+docs/v1-review-plan.md is the specification: every finding of the 2026-12-09 review with its fix and test, in
+seven parts with their constraints, and the approved decisions D1 to D13.
 
-Do Parts 1 to 7, in order. Build all of it: no finding is left for a later milestone.
+Do Parts 1 to 7, in order. No finding is left for a later milestone.
 
 For every finding:
-1. Reproduce it first. For core findings write the failing test the plan names. For findings marked "traced" or
-   "seen in the browser", confirm them at :5428 with the __pawprint helpers. Line numbers are from 2027e36 and
-   will drift: find the code by what it does.
-2. If it doesn't reproduce, leave the code alone and note it under "Milestone 13" in docs/v1-checklist.md with
-   what you tried.
-3. Fix the cause. If the plan's suggested fix is wrong or a simpler one exists, use yours and say why in the
-   checklist.
-4. Keep the test. A browser-only fix gets a pure function pulled out and unit-tested, or a check in
+1. Reproduce it first: with the failing test the plan names, or at :5428 for findings marked "traced" or "seen
+   in the browser". Line numbers are from 2027e36 and will drift.
+2. If it doesn't reproduce, leave the code alone and note what you tried under "Milestone 13" in
+   docs/v1-checklist.md.
+3. Fix the cause. If your fix differs from the plan's, say why in the checklist.
+4. Keep the test. A browser-only fix gets a pure function with a unit test, or a check in
    scripts/game-shots.js (a new set, m13).
 
-Decisions: D1 to D13 in the plan's Decisions table are approved. Follow them and log each under "Decisions (M13)"
-in the checklist as approved on 2026-12-10. Anything else you have to decide on your own goes under "Decisions to
-review (M13)". The new visuals (the bridge of D1, the foundations of D10) go on the world mockup page, are marked
-"to review" in the checklist's mockup table, and are built in the game in this milestone; that exception to
-"mockups first" is approved too.
+Log D1 to D13 under "Decisions (M13)" in the checklist as approved on 2026-12-10, and your own decisions under
+"Decisions to review (M13)". The bridge (D1) and the foundations (D10) go on the world mockup, marked "to
+review", and are built in the game in this milestone.
 
-Constraints:
-- Saves: where the state's shape changes (the hunger reserve, wage arrears, the goals' bests, anything else),
-  bump SAVE_VERSION, migrate older saves and add a fixture test. A version-6 save made before this milestone
-  must load and play on.
-- The two map fingerprints pinned in tests/map.test.js must not change, unless Part 7's cross-engine check
-  forces rounding in the generator; then say so in the commit.
-- No existing zoo's path routes may change (D1 tries land first).
-- Economy numbers stay in src/data/economy.js and docs/economy.md, in step. Retune nothing beyond what a fix
-  needs.
-- Every new string in English and Czech.
-- Commit after each part with `bun test` green; the message names the findings fixed, in full sentences.
-- Not part of this goal: the Pages source setting, the site's origin and the privacy page (the plan lists them
-  for the owner).
+Commit after each part with `bun test` green. A version-6 save must load and play on. The map fingerprints in
+tests/map.test.js and existing zoos' path routes must not change.
 
-After Part 7:
-- run a fresh-context review of the whole milestone diff with subagents (correctness, saves and migrations,
-  input parity, GPU resources and context loss) and fix what it confirms;
-- rerun `bun run sim --v1` for the good, careless, greedy and cautious profiles and update economy.md §7; fix
-  only a stall or a zoo that can't avoid going broke;
-- run `bun scripts/big-zoo.js` with the clock running and compare with docs/game/m10;
-- update CLAUDE.md (state keys, helpers, commands, key files), the PRD where a decision changed a rule (§3
-  bridges, §6.1 and §6.7 fights, §9 wages, §11.7 transfers), the handbook's lessons, and every checklist proof
-  the plan shows was wrong.
+Finish with Part 7's wrap-up: the fresh-context review by subagents, the simulation's four profiles, the big
+zoo and the docs.
 
 Done when:
-- every finding in the parts done is fixed with its test or check, or listed as not reproduced with the
-  evidence;
+- every finding is fixed with its test or check, or listed as not reproduced with the evidence;
 - `bun test` passes and `bun run build` succeeds (show both), and the suite also passes with a CPU hog running;
 - screenshots at 5428 (set m13) show: land bought by a real click; a Polar S enclosure with the keeper filling
   its water point beside a blue pool; a bridge with an enclosure on the far bank; a restaurant on a slope; two
   frames a second apart with visitors' legs in different poses; an animal's shadow at 16:30 on High; the phone
   HUD in Czech with six-digit coins; post-processing on High at night;
-- the sim output and the big-zoo table are shown;
+- the simulation's output and the big-zoo table are shown;
 - the fresh-context review's findings and their fixes are listed;
 - the work is committed, develop is fast-forwarded, and nothing was pushed;
-- you have stopped with a summary, the not-reproduced list and the "Decisions to review (M13)" list (your own
-  decisions; empty if there were none).
+- you have stopped with a summary, the not-reproduced list and the "Decisions to review (M13)" list.
 ```
