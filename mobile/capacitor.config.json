@@ -1,0 +1,12 @@
+{
+  "appId": "org.marvec.pawprintpark",
+  "appName": "Pawprint Park",
+  "webDir": "www",
+  "backgroundColor": "#f1dfc0",
+  "ios": {
+    "contentInset": "never",
+    "scrollEnabled": false,
+    "backgroundColor": "#f1dfc0",
+    "scheme": "Pawprint Park"
+  }
+}

@@ -14,7 +14,8 @@ import { createSettingsStore, qualityOf } from './core/settings.js';
 import { defaultQuality, QUALITY_NAMES } from './data/quality.js';
 import { LANGUAGES } from './data/strings.js';
 import { createAudio } from './engine/audio.js';
-import { initPlatform, isTouch, onAppState, reducedMotion } from './engine/platform.js';
+import { createMirror, nativeFiles } from './engine/mirror.js';
+import { initPlatform, isNative, isTouch, onAppState, plugin, reducedMotion } from './engine/platform.js';
 import { createRenderer } from './engine/renderer.js';
 import { createGame } from './game/game.js';
 
@@ -37,6 +38,11 @@ const storage = (() => {
     return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
   }
 })();
+// In the apps, the saves are mirrored to files, since iOS may clear the WebView's localStorage (handbook §8). They
+// come back before anything reads them.
+const mirrorFiles = isNative() ? nativeFiles(plugin('Filesystem')) : null;
+const mirror = mirrorFiles && createMirror(storage, mirrorFiles);
+if (mirror) await mirror.restore().catch(() => {});
 const settings = createSettingsStore(storage, navigator.languages ?? [navigator.language]);
 if (LANGUAGES.includes(/** @type {any} */ (params.get('lang')))) settings.set({ language: params.get('lang') });
 document.documentElement.lang = settings.get().language;
@@ -82,10 +88,18 @@ view.onRebuild?.((r) => game.attach(r));
 
 // Autosave when the app goes to the background or the page closes (PRD §18).
 onAppState((active) => {
-  if (!active) game.save();
+  if (!active) {
+    game.save();
+    mirror?.sync();
+  }
   audio.background(!active);
 });
-addEventListener('pagehide', () => game.save());
+addEventListener('pagehide', () => {
+  game.save();
+  mirror?.sync();
+});
+// The autosave runs every in-game day; the mirror catches up with it (and with settings and photos) every 20 s.
+if (mirror) setInterval(() => mirror.sync(), 20_000);
 addEventListener('resize', () => game.render());
 
 game.boot({ seed: params.has('seed') ? Number(params.get('seed')) >>> 0 : null });

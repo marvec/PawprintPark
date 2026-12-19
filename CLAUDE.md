@@ -25,14 +25,15 @@ SynergyTower's code isn't available, so everything is written fresh.
 - **Three.js (WebGL)** for the world; a 2D canvas or DOM layer for the HUD and text.
 - **No asset files**: geometry, textures (canvas-painted), lighting, music and sound effects are all generated in
   code.
-- Saves in localStorage (slot store), mirrored to native storage inside the apps. No cookies, no accounts.
-- Website on GitHub Pages via Actions; apps via Capacitor 8 around the same bundle.
+- Saves in localStorage (slot store), mirrored to files inside the apps (`src/engine/mirror.js`). No cookies, no accounts.
+- Website on GitHub Pages via Actions; apps via Capacitor 9 around the same bundle (iOS in `mobile/`; Android not yet).
 
 ## Commands
 
 ```
 bun run dev        # dev server with hot reload → http://localhost:5427 (PORT=5428 for a second one)
 bun run build      # website → dist/ (mockup pages are dev-only and not built)
+bun run build:app  # the game alone → mobile/www for the iOS app; cd mobile && npm run sync | npm run ios (mobile/README.md: Xcode, TestFlight)
 bun run preview    # serve dist/ → http://localhost:4427
 bun test           # all tests (they gate the deploy)
 bun run sim        # pacing simulation on the real core, staff and stands included (docs/economy.md §7): [--v1] [--until=180] [--seed=7] [--profile=careless|greedy|cautious] [--sinks=0] [--trace] [--key=value]
@@ -45,7 +46,7 @@ bun scripts/big-zoo.js [--tiers=low,medium,high] [--phone]   # a late-game zoo (
 bun scripts/game-shots.js [--set=m08] [--only=desktop,phone] [--shots=walk,build]   # game screenshots → docs/game/<set>/ (m04 world and build mode, m05 animals, care and joining, m06 the tutorial, shop, market, statistics, prices, goals, level-up, m08 a busy zoo: staff, visitors, facilities, landmarks, the shelf and the wall, the staff sheet, m08b work areas, the prices per stand type and ride, ticket income, m09 events: an escape and its catch, a lion and the tranquilliser, the inspector and their reports, snow, a heat wave, the zoo at Halloween and Christmas, m11 the Zoopedia, photo mode, settings and the controls help in English and Czech, storage nearly full, m12 the first hour played through the dev helpers and the keeper's real chores: a fresh zoo with the tutorial's sheep, each tutorial step, days of play until the first expansion and hire, rain, an escape and its catch, the inspector, then a mid-game zoo from `__pawprint.midGame()` loaded again after a reload), and a save-reload check; the game is shown in English (`lang=en`)
 ```
 
-Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analytics.
+Not yet: the Android app, the service worker, analytics.
 
 ## Pages
 
@@ -511,7 +512,17 @@ Not yet: `bun run build:app` (Capacitor, `mobile/`), the service worker, analyti
   bloom and a soft vignette), on the world mockup only until it's approved. `src/engine/platform.js`: runtime platform questions
   (`isPhone`: on a phone the walking visitors are halved, `visitorCapFor` in quality.js);
   `sharePicture({ dataUrl, filename })` (the native share sheet in the apps through the `Filesystem` and `Share`
-  plugins, the browser's when it can share files, else a download) and `downloadDataUrl`.
+  plugins, the browser's when it can share files, else a download), `shareText` (an exported zoo in the apps, which
+  can't download: the share sheet's Save to Files) and `downloadDataUrl`. `src/engine/mirror.js`: the apps' save
+  mirror (`createMirror(storage, files)`: `restore()` at start-up puts every `pawprint.` key back when iOS has cleared
+  localStorage (no slot index), `sync()` writes what changed and removes what's gone, never while the index is
+  missing; `nativeFiles(fs)`: the `Filesystem` plugin under Library/saves, written beside and renamed over). `main.js`
+  restores before anything reads the saves and syncs every 20 s, on going to the background and on `pagehide`.
+- `mobile/` (the iPad app, Capacitor 9, Swift packages; iPad only): `capacitor.config.json` (app id `org.marvec.pawprintpark`),
+  `package.json` (the native plugins `app`, `filesystem`, `share`; the web bundle never imports them), `icons.sh` (the
+  icon and launch image from `public/icon.svg`), `ios/` (committed; Info.plist: status bar hidden, every orientation,
+  no encryption, photo-library add), `www/` (built by `scripts/build-app.js`, git-ignored), `README.md` (Xcode,
+  signing, TestFlight).
 
 ## Debug helpers
 

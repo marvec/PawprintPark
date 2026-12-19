@@ -42,6 +42,20 @@ export function initPlatform() {
   html.classList.toggle('touch', isTouch());
 }
 
+/**
+ * Shares a text file from the apps (an exported zoo): the `Filesystem` plugin writes it to the cache and the `Share`
+ * plugin opens the share sheet, where Save to Files keeps it.
+ * @param {{ text: string, filename: string }} o
+ */
+export async function shareText({ text, filename }) {
+  const fs = plugin('Filesystem');
+  const share = plugin('Share');
+  if (!fs || !share) return false;
+  const { uri } = await fs.writeFile({ path: filename, data: text, directory: 'CACHE', encoding: 'utf8' });
+  await share.share({ title: filename, files: [uri] });
+  return true;
+}
+
 /** A data URL as a Blob. */
 function blobOf(dataUrl) {
   const [head, body] = dataUrl.split(',');

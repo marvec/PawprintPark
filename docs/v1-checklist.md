@@ -260,7 +260,7 @@ milestone that delivers it ([milestones.md](milestones.md)). A line is ticked on
 | [x] | Autosave every in-game day and when the app goes to the background | 4 | `session.test.js › the clock in the loop › a day boundary is reported once (for the autosave)…`; `bun scripts/game-shots.js` checks `autosaveAtMidnight` and `autosaveInBackground`; reload identical |
 | [x] | The slot picker shows name, date, thumbnail and storage use | 4 | `gameUi.test.js › game screens › render…`; `docs/game/m04/slots-desktop.jpg`, `slots-phone.jpg` |
 | [x] | Export, import and delete in the picker UI; the near-full warning on screen | 11 | Export, import and delete in the slot picker (since M4), now with the Zoopedia's photos (`zoopedia.test.js › photo mode › photos are kept with their slot, count toward storage, go with an export and are deleted with the slot`); the near-full warning in the picker, the pause menu and a toast after a save (`gameUi.test.js › game screens › render…` with `nearlyFull`); `docs/game/m11/slots-full-desktop.jpg`, `pause-full-desktop.jpg`, `saved-full-desktop.jpg`; `__pawprint.storage(0.86)` |
-| [ ] | Saves are mirrored to native storage in the apps | — | Out of scope for v1 milestones (Capacitor apps) |
+| [x] | Saves are mirrored to native storage in the apps | `tests/mirror.test.js` (copied, updated, removed, restored after a wipe, never emptied by one) | The iOS app (`mobile/`, `src/engine/mirror.js`): files under Library/saves; on a real iPad only once TestFlight runs |
 
 ## §19 Languages, settings and accessibility
 

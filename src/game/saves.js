@@ -3,6 +3,7 @@
 
 import { createSlotStore } from '../core/slots.js';
 import { deserialize, serialize } from '../core/state.js';
+import { isNative, shareText } from '../engine/platform.js';
 import { dayOfPlay } from '../ui/model.js';
 
 const LAST_KEY = 'pawprint.last';
@@ -53,8 +54,12 @@ export function createSaves(storage) {
   };
 }
 
-/** Downloads text as a file. */
+/** Downloads text as a file; in the apps, which can't download, the share sheet offers Save to Files instead. */
 export function download(text, filename) {
+  if (isNative()) {
+    shareText({ text, filename }).catch(() => {});
+    return;
+  }
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url;
