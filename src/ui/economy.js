@@ -59,7 +59,8 @@ export function animalsSection(ctx, m) {
         )
         .join('')}</ul>`
     : '';
-  return `<p class="hint">${icon('clock', { size: 14 })}${ctx.t('shop.market.refresh', { count: m.refreshDays })}</p><ul class="items grid">${listings}${locked}</ul>${bred}`;
+  const forPlace = m.forPlace ? `<div class="callout">${icon('heart')}<span>${ctx.t('shop.market.for', { place: placeName(ctx, m.forPlace) })}</span></div>` : '';
+  return `${forPlace}<p class="hint">${icon('clock', { size: 14 })}${ctx.t('shop.market.refresh', { count: m.refreshDays })}</p><ul class="items grid">${listings}${locked}</ul>${bred}`;
 }
 
 /** The Conservation section (PRD §11.9): projects to fund with coins, for reputation. */
@@ -215,7 +216,7 @@ export function statsScreen(ctx, m, tab = 'money') {
       }),
     )}${btn(ctx.t('staff.hire'), { icon: 'people', act: 'staff', cls: 'primary', key: 'k' })}`;
   } else if (t === 'food') {
-    body = `<p class="hint">${ctx.t('stats.foodHint')} ${ctx.t('shop.food.storehouse', { used: num(ctx, m.store.used), capacity: num(ctx, m.store.capacity) })}</p>${
+    body = `<p class="hint">${ctx.t('stats.foodHint')} ${ctx.t('shop.food.storehouse', { used: num(ctx, m.store.used), count: num(ctx, m.store.capacity) })}</p>${
       m.food.length
         ? hBars(
             m.food.map((f) => {

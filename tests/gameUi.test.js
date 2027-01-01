@@ -403,6 +403,30 @@ describe('care screens (milestone 5)', async () => {
     const html = care.animalScreen(ctx, m, 'overview');
     for (const s of ['Happiness', 'Health', 'Hunger', 'Thirst', 'Domestic sheep', 'Adult', 'Rename']) expect(html).toContain(s);
   });
+
+  test('an empty enclosure’s panel adds animals: the market opens for it, and its listings pick it', async () => {
+    const eco = await import('../src/ui/economy.js');
+    const { marketOf, buyListing } = await import('../src/core/market.js');
+    const session = createSession(createWorld({ seed: 5 }), { map: generateMap(5) });
+    const st = session.state;
+    st.flags.tutorial = 'done';
+    st.level = 2;
+    st.coins = 10_000;
+    const empty = st.placements.find((p) => p.kind === 'enclosure' && !st.animals.some((a) => a.enclosure === p.id));
+    const { t } = strict();
+    const ctx = { t, long: false, layout: 'desktop', touch: false, data: null };
+    const panel = care.enclosureScreen(ctx, model.enclosureModel(ctx, session, empty.id));
+    expect(panel).toContain('Nobody lives here yet.');
+    expect(panel).toContain(`data-act="shop-animals" data-arg="${empty.id}"`);
+    const section = eco.animalsSection(ctx, model.marketModel(st, empty.id));
+    expect(section).toContain('Moving into Farmyard 2: pick an animal.');
+    expect(eco.animalsSection(ctx, model.marketModel(st))).not.toContain('Moving into');
+    // An alpaca (new at level 2) is on the list, its listing picks the empty pen, and buying it puts it there.
+    const alpaca = marketOf(st).listings.find((l) => l.species === 'alpaca');
+    const l = model.listingModel(st, alpaca.id, empty.id);
+    expect(l.place).toBe(empty.id);
+    expect(buyListing(st, alpaca.id, l.place)).toMatchObject({ ok: true, animal: { species: 'alpaca', enclosure: empty.id } });
+  });
 });
 
 describe('economy and progression screens (milestone 6)', async () => {
@@ -512,6 +536,28 @@ describe('economy and progression screens (milestone 6)', async () => {
     expect(html).toContain('Level 4');
     const eq = careShopSection(ctx, 'equipment', model.careShopModel(st, 3));
     expect(eq).toContain('Level 6');
+  });
+
+  test('the shop’s Equipment section picks its enclosure itself, so it works when opened from the shop', () => {
+    const st = createWorld({ seed: 7 });
+    const { t } = strict();
+    const ctx = { t, long: false, layout: 'desktop', touch: false, data: null };
+    const pens = st.placements.filter((p) => p.kind === 'enclosure');
+    const m = model.careShopModel(st, pens[1].id);
+    expect(m.enclosures.map((e) => e.id)).toEqual(pens.map((p) => p.id));
+    const eq = careShopSection(ctx, 'equipment', m);
+    // One chip per enclosure, the picked one pressed; every item buys into it.
+    expect(eq.match(/data-act="equip-for"/g).length).toBe(pens.length);
+    expect(eq).toContain(`data-act="equip-for" data-arg="${pens[1].id}" aria-pressed="true"`);
+    expect(eq).toContain(`data-act="equip-for" data-arg="${pens[0].id}" aria-pressed="false"`);
+    expect(m.equipment.find((e) => e.id === 'feeder')).toMatchObject({ ok: true });
+    // Nothing picked: the chips still offer every enclosure, and the hint says to pick one.
+    const none = careShopSection(ctx, 'equipment', model.careShopModel(st, null));
+    expect(none.match(/data-act="equip-for"/g).length).toBe(pens.length);
+    expect(none).toContain('Pick the enclosure it goes into.');
+    // A zoo without enclosures says to build one.
+    const bare = { ...st, placements: st.placements.filter((p) => p.kind !== 'enclosure') };
+    expect(careShopSection(ctx, 'equipment', model.careShopModel(bare, null))).toContain('Build an enclosure first');
   });
 
   test('the price slider is a 0–4 range with a prediction for the step shown', () => {

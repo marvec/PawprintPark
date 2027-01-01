@@ -303,7 +303,9 @@ Not yet: the Android app, the service worker, analytics.
       takes from the device's date.
   - `src/core/market.js`: `marketOf` (8 listings a week from the seed and the week, a goat pair during the tutorial, drawn
     for the level and tutorial stored when the week began (`rollMarket`, at the start of `runHour`),
-    locked and "Coming soon" silhouettes), `fitOf`, `buyListing`, `moveAnimal`, `sellPrice`, `sellAnimal`,
+    locked and "Coming soon" silhouettes; after the week's draw, an extra listing (id `<week>:<species>`) for each
+    species the zoo is waiting for and has none of: the goals' "Get a …" species and those unlocked since the week
+    began or at the zoo's level, `wantedSpecies`), `fitOf`, `buyListing`, `moveAnimal`, `sellPrice`, `sellAnimal`,
     `transferAnimal`, `canPart(state, id, minute, how)` (babies and the tutorial's sheep stay; only animals born in
     the zoo can be transferred: reason `bought`; the tutorial's sheep can't move pens while the tutorial runs), `bredForSale`.
   - `src/core/goals.js`: the tutorial (`tutorialSteps`, `tickTutorial`, `endTutorial`, `tutorialTarget`, `tutorialPen`: the
@@ -350,8 +352,9 @@ Not yet: the Android app, the service worker, analytics.
     wandering).
 - `src/core/strings.js` + `src/data/strings.js`: the strings table (all UI text) in English and Czech
   (`strings-cs.js`, tykání; species names, ranges and facts in `species-strings.js` for both). A test checks every key
-  exists in both languages with the same placeholders and Czech plural forms (`one`, `few`, `other`). `createStrings(lang).t(key,
-  params)` fills `{placeholders}` and plural forms (`count`), and falls back to English and then to the key.
+  exists in both languages with the same placeholders and Czech plural forms (`one`, `few`, `other`), that no Czech
+  number stands before a noun without them, and that a `zero` form (0: "žádný druh") is in both or neither. `createStrings(lang).t(key,
+  params)` fills `{placeholders}` and plural forms (`count`, a number or `num`'s text; `zero` for 0 when the string has one), and falls back to English and then to the key.
   `createStrings(lang, table, { long: true })` stretches every string with `stretchText` (pseudo-Czech, to test
   layouts against longer text). `formatDate`, `formatTime`. UI keys are grouped by screen (`hud.*`, `alert.*`,
   `shop.*`, `stats.*` …). Species names are `species.<id>`, Zoopedia text `range.<id>` and `fact.<id>.1–3`.
@@ -359,8 +362,8 @@ Not yet: the Android app, the service worker, analytics.
   `#stage[data-layout]`), `icons.js`, `widgets.js` (`btn`, `sheet`, `coins`, `stars`, `placeName`, `esc`), `hud.js`
   (`renderHud` with `data-hud` hooks for in-place updates, `HOTKEYS`, `touchControls`), `screens.js` (the game's
   shop, "Get stars", build bar, sell and land dialogs, naming, slots, pause, controls), `care.js` (the alert feed,
-  the animal details panel (with an animal on the loose and the vet with a tranquilliser), the enclosure panel, the chore prompt and ring, floating warnings and hearts,
-  quick-travel, naming an animal, the death notice, the Remembered list, the shop's Food, Medicine and Equipment) and
+  the animal details panel (with an animal on the loose and the vet with a tranquilliser), the enclosure panel (Add animals opens the market for it, Add equipment the shop's Equipment), the chore prompt and ring, floating warnings and hearts,
+  quick-travel, naming an animal, the death notice, the Remembered list, the shop's Food, Medicine and Equipment, which picks its enclosure with chips) and
   `model.js` (view models from the state: `hudModel`, `shopModel`, `plotsModel`, `slotRows`, `dayOfPlay`,
   `alertRows`, `animalModel`, `enclosureModel`, `travelRows`, `careShopModel`, `marketModel`, `listingModel`,
   `placesFor`, `moveModel`, `partModel`, `goalsModel`, `recordsModel`, `pricesModel`, `statsModel`,

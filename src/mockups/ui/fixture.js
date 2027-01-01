@@ -122,7 +122,7 @@ export const FIXTURE = {
     { kind: 'health', level: 'warn', key: 'alert.ill', params: { name: 'Bramble', illness: 'cold', severity: 'mild' }, place: { biome: 'farmyard', n: 1 }, ago: 40 },
     { kind: 'thirst', level: 'warn', key: 'alert.waterDirty', params: {}, place: { biome: 'farmyard', n: 2 }, ago: 55 },
     { kind: 'dirt', level: 'warn', key: 'alert.dirty', params: { percent: 31 }, place: { biome: 'asian-jungle', n: 1 }, ago: 70 },
-    { kind: 'happiness', level: 'warn', key: 'alert.tooSmall', params: { species: 'reticulated-giraffe', tiles: 40 }, place: { biome: 'african-savanna', n: 1 }, ago: 95 },
+    { kind: 'happiness', level: 'warn', key: 'alert.tooSmall', params: { species: 'reticulated-giraffe', count: 40 }, place: { biome: 'african-savanna', n: 1 }, ago: 95 },
     { kind: 'temperature', level: 'warn', key: 'alert.tooHot', params: { species: 'gentoo-penguin' }, place: { biome: 'polar', n: 1 }, ago: 130 },
     { kind: 'info', level: 'warn', key: 'alert.workload', params: { role: 'caretaker', percent: 140 }, place: null, ago: 180 },
     { kind: 'info', level: 'warn', key: 'alert.due', params: { name: 'Nala', days: 3 }, place: { biome: 'african-savanna', n: 2 }, ago: 240 },
@@ -139,7 +139,7 @@ export const FIXTURE = {
     stats: { happiness: 71, health: 88, food: 34, water: 62 },
     /** Happiness drivers, each 0–100 (PRD §6.2), with a note key for the ones that are low. */
     drivers: [
-      { id: 'space', score: 58, note: 'driver.space.short', params: { tiles: 24 } },
+      { id: 'space', score: 58, note: 'driver.space.short', params: { count: 24 } },
       { id: 'biome', score: 92 },
       { id: 'social', score: 95 },
       { id: 'enrichment', score: 40, note: 'driver.enrichment.missing', params: { item: 'climbing-frame' } },

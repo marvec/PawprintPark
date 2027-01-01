@@ -11,7 +11,7 @@
 
 import * as THREE from 'three';
 import { candidateFor, canMove, isBuildItem, isPiece, itemCost } from '../core/build.js';
-import { headOf, isHouse, partsOf } from '../core/enclosure.js';
+import { enclosureAt, headOf, isHouse, partsOf } from '../core/enclosure.js';
 import { joinSide } from '../core/joining.js';
 import { footprintRect } from '../core/paths.js';
 import { buyablePlots, plotOfTile } from '../core/plots.js';
@@ -149,6 +149,7 @@ export function createGame(env) {
     shopSection: 'enclosures',
     /** The enclosure the shop's Equipment section installs into. */
     equipFor: null,
+    animalsFor: null,
     /** Naming an animal: which, how (rename or a newborn) and the text so far. */
     naming: null,
     /** Newborns waiting for a name, and deaths waiting for their notice. */
@@ -351,6 +352,8 @@ export function createGame(env) {
     if (screen === 'controls' && g.screen !== 'controls') g.controlsBack = g.screen === 'settings' ? 'settings' : 'pause';
     if (screen === 'photo' && g.screen !== 'photo') enterPhoto();
     g.screen = screen;
+    // Add animals' enclosure holds while the shop and a listing are open.
+    if (screen !== 'shop' && screen !== 'market') g.animalsFor = null;
     if (screen === 'slots') {
       g.slotConfirm = null;
       g.slotError = null;
@@ -820,7 +823,7 @@ export function createGame(env) {
     },
     listing: (id) => {
       g.listing = id;
-      const l = listingModel(session.state, id);
+      const l = listingModel(session.state, id, g.animalsFor);
       g.listingPlace = l?.place ?? null;
       show('market');
     },
@@ -835,6 +838,7 @@ export function createGame(env) {
       if (!r.ok) return flash(strings.t(`market.reason.${r.reason}`), 'info');
       onEvents(r.events);
       flash(strings.t('toast.boughtAnimal', { name: r.animal.name, place: placeText(l.place) }), 'heart');
+      g.animalsFor = null;
       show('shop');
     },
     part: (arg) => {
@@ -918,7 +922,7 @@ export function createGame(env) {
     },
     'upgrade-store': () => {
       const r = session.upgradeStore();
-      if (r.ok) flash(strings.t('toast.storeUpgraded', { capacity: num(ctx(), r.capacity) }), 'storage');
+      if (r.ok) flash(strings.t('toast.storeUpgraded', { count: num(ctx(), r.capacity) }), 'storage');
       else flash(strings.t(`care.reason.${r.reason === 'locked' ? 'locked' : r.reason}`), 'info');
       render();
     },
@@ -1124,6 +1128,16 @@ export function createGame(env) {
       g.shopSection = id;
       render();
     },
+    'equip-for': (id) => {
+      g.equipFor = Number(id);
+      render();
+    },
+    // Add animals in an enclosure's panel: the market, with that enclosure picked for whatever is bought.
+    'shop-animals': (id) => {
+      g.animalsFor = Number(id);
+      g.shopSection = 'animals';
+      show('shop');
+    },
     'shop-equipment': (id) => {
       g.equipFor = Number(id);
       g.shopSection = 'equipment';
@@ -1142,7 +1156,8 @@ export function createGame(env) {
       render();
     },
     'buy-equipment': (id) => {
-      if (g.equipFor == null) return;
+      g.equipFor = equipTarget();
+      if (g.equipFor == null) return flash(strings.t('shop.equipment.none'), 'info');
       const r = session.addEquipment(g.equipFor, id);
       if (r.ok) flash(strings.t('shop.installed', { item: strings.t(`equipment.${id}`), place: placeText(g.equipFor) }), 'wrench');
       else flash(strings.t(`care.reason.${r.reason}`), 'info');
@@ -1680,6 +1695,20 @@ export function createGame(env) {
 
   // ---- Rendering the DOM ------------------------------------------------------------------------------------------
 
+  /**
+   * The enclosure the shop's Equipment section is for: the one picked (its head, if it has been joined since), else
+   * the one the keeper stands in, else the first. Null without an enclosure that takes equipment.
+   */
+  function equipTarget() {
+    const st = session.state;
+    const ok = (p) => !!p && p.kind === 'enclosure' && p.joined == null && !isHouse(p);
+    const picked = headOf(st, st.placements.find((p) => p.id === g.equipFor) ?? null);
+    if (ok(picked)) return picked.id;
+    const here = enclosureAt(st, st.keeper.x, st.keeper.z);
+    if (ok(here)) return here.id;
+    return st.placements.find(ok)?.id ?? null;
+  }
+
   function flash(text, ic, ms = 2600) {
     g.toast = { text, icon: ic };
     g.toastUntil = performance.now() + ms;
@@ -1817,7 +1846,7 @@ export function createGame(env) {
       else if (g.screen === 'levelup' && g.levelUp) layer += levelUpDialog(c, g.levelUp);
       else if (g.screen === 'ribbon' && g.ribbon) layer += ribbonDialog(c, g.ribbon);
       else if (g.screen === 'inspection' && g.inspection) layer += inspectionDialog(c, g.inspection);
-    } else if (g.screen === 'shop') layer = shopScreen(c, shopModel(st, g.biome), g.shopSection, careShopModel(st, g.equipFor), { market: marketModel(st), conservation: conservationModel(st), pieces: piecesModel(st, g.shopSection, session.holiday) });
+    } else if (g.screen === 'shop') layer = shopScreen(c, shopModel(st, g.biome), g.shopSection, careShopModel(st, equipTarget()), { market: marketModel(st, g.animalsFor), conservation: conservationModel(st), pieces: piecesModel(st, g.shopSection, session.holiday) });
     else if (g.screen === 'market') {
       const l = listingModel(st, g.listing, g.listingPlace);
       layer = l ? marketDialog(c, l) : '';

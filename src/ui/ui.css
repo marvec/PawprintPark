@@ -1591,6 +1591,9 @@ button.chip {
 .biome-chip.small {
   min-height: 32px;
 }
+.chips.equip-for {
+  margin: 4px 0 12px;
+}
 .biome-chip[aria-pressed='true'] {
   border-color: var(--accent);
   background: #e3f0ec;

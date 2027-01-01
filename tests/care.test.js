@@ -103,7 +103,7 @@ describe('needs and soft scoring (PRD §6.1, §6.2)', () => {
     const d = driver(s, sheep, 'space');
     expect(d.score).toBeLessThan(100);
     expect(d.note).toBe('driver.space.short');
-    expect(d.params.tiles).toBe(6 * NEEDS['domestic-sheep'].space - 36);
+    expect(d.params.count).toBe(6 * NEEDS['domestic-sheep'].space - 36);
     // Overcrowding lowers everyone's happiness (PRD §6.6).
     for (const a of s.animals) expect(driver(s, a, 'space').score).toBe(d.score);
   });

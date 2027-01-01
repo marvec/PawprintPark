@@ -71,7 +71,7 @@ export function staffScreen(ctx, m, tab = 'hire') {
         ),
       )
       .join('');
-    body = `<p class="hint">${ctx.t('staff.wages', { amount: num(ctx, m.wages) })} ${m.beds ? ctx.t('staff.beds', { used: m.nights, beds: m.beds }) : ctx.t('staff.needsQuarters')}</p>
+    body = `<p class="hint">${ctx.t('staff.wages', { amount: num(ctx, m.wages) })} ${m.beds ? ctx.t('staff.beds', { used: m.nights, count: m.beds }) : ctx.t('staff.needsQuarters')}</p>
       <div class="team-tools">${btn(ctx.t('area.open'), { cls: 'small', icon: 'map', act: 'areas' })}<small>${ctx.t('area.count', { count: m.areas ?? 0 })}</small></div>
       ${rows ? `<ul class="people">${rows}</ul>` : `<p class="hint">${ctx.t('staff.none')}</p>`}`;
   }

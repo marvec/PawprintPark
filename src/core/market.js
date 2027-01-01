@@ -78,8 +78,17 @@ export function marketOf(state, minute = state.clock.minute) {
     const j = nr.int(0, i);
     [names[i], names[j]] = [names[j], names[i]];
   }
-  const listings = picks.map(([species, sex], i) => {
-    const id = `${week}:${i}`;
+  // The species the zoo is waiting for are always on the list, each as an extra listing after the week's draw (its id
+  // is the species, so it stays put): the active goals' "Get a …" species and the newly unlocked ones, while the zoo
+  // has none of them (`wantedSpecies`). Without this a new species could stay missing for weeks.
+  const regular = new Set(picks.map(([species]) => species));
+  for (const species of wantedSpecies(state, stored ? stored.level : state.level ?? 1, week)) {
+    if (regular.has(species)) continue;
+    const sex = hashString(`${state.seed}:wanted-sex:${week}:${species}`) % 2 ? 'female' : 'male';
+    picks.push([species, sex, `${week}:${species}`]);
+  }
+  const listings = picks.map(([species, sex, extraId], i) => {
+    const id = extraId ?? `${week}:${i}`;
     const lr = createRng(hashString(`${state.seed}:listing:${id}`));
     const n = NEEDS[species];
     const adult = lr.next() < 0.6;
@@ -90,7 +99,8 @@ export function marketOf(state, minute = state.clock.minute) {
       id,
       species,
       sex,
-      name: names[i % names.length],
+      // An extra listing's name comes from past the week's draw, by its species, so it doesn't shift either.
+      name: extraId ? names[ECONOMY.marketListings + (hashString(species) % (names.length - ECONOMY.marketListings))] : names[i % names.length],
       stage: adult ? 'adult' : 'juvenile',
       years: Math.round(years * 10) / 10,
       health,
@@ -102,6 +112,30 @@ export function marketOf(state, minute = state.clock.minute) {
   });
   return { week, listings, locked: lockedListings(state), refreshDays: daysToRefresh(minute) };
 }
+
+/**
+ * Species the market lists on top of the week's draw: those the active goals ask for, those unlocked since the week
+ * began (`weekLevel`) and those unlocked at the zoo's level, that are built, unlocked now and not in the zoo; and any of
+ * this week's extra listings already bought, so they stay on the list as sold.
+ */
+export function wantedSpecies(state, weekLevel, week = marketWeek(state.clock.minute)) {
+  const level = state.level ?? 1;
+  const bought = state.market?.week === week ? state.market.bought ?? [] : [];
+  const out = new Set();
+  const goals = state.progress?.goals ?? [];
+  for (const g of goals) if (g.kind === 'own' && g.params?.species) out.add(g.params.species);
+  // (Level 1's species are the whole of the first weeks' draw, so they need no extras.)
+  for (const s of SPECIES) if (speciesLevel(s.id) > weekLevel || (level > 1 && speciesLevel(s.id) === level)) out.add(s.id);
+  const forSaleNow = (id) => isBuilt(id) && speciesLevel(id) <= level && NEEDS[id];
+  const wanted = [...out].filter((id) => forSaleNow(id) && !state.animals.some((a) => a.species === id));
+  for (const id of bought) {
+    const sp = id.slice(String(week).length + 1);
+    if (SPECIES_IDS.has(sp) && !wanted.includes(sp)) wanted.push(sp);
+  }
+  return wanted.sort();
+}
+
+const SPECIES_IDS = new Set(SPECIES.map((s) => s.id));
 
 /** Silhouettes in the market: the next species to unlock, and one that isn't built yet ("Coming soon", PRD §8). */
 export function lockedListings(state) {

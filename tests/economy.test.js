@@ -18,7 +18,7 @@ import {
 } from '../src/core/goals.js';
 import { closeMonth, earn, spend, total } from '../src/core/ledger.js';
 import { bredForSale, buyListing, canPart, fitOf, marketOf, moveAnimal, rollMarket, sellAnimal, sellPrice, transferAnimal } from '../src/core/market.js';
-import { addXp, isUnlocked, levelStars, noteSpecies, rewardEvents, speciesLevel, unlocksAt, xpToNext } from '../src/core/progression.js';
+import { addXp, isBuilt, isUnlocked, levelStars, noteSpecies, progressOf, rewardEvents, speciesLevel, unlocksAt, xpToNext } from '../src/core/progression.js';
 import { createSession } from '../src/core/session.js';
 import { addEquipment, buyFood } from '../src/core/shop.js';
 import { checkPlace } from '../src/core/build.js';
@@ -351,13 +351,56 @@ describe('the market, selling and transfers (PRD §11.5, §11.7, §8)', () => {
     const a = marketOf(s);
     s.level = 12;
     s.flags.tutorial = 'skipped';
-    expect(marketOf(s).listings).toEqual(a.listings);
+    // The week's draw stays put; the species unlocked since then come after it (see the next test).
+    expect(marketOf(s).listings.slice(0, ECONOMY.marketListings)).toEqual(a.listings);
     // The next week starts from the new level, without the goats.
     const next = s.clock.minute + ECONOMY.marketDays * DAY;
     rollMarket(s, next);
     expect(s.market).toMatchObject({ level: 12, tutorial: false, bought: [] });
     expect(marketOf(s, next).listings).toEqual(marketOf({ ...s, market: { week: -1, bought: [] } }, next).listings);
     expect(marketOf(s, next).listings).not.toEqual(marketOf({ ...s, level: 1, flags: { tutorial: 'active' }, market: { week: -1, bought: [] } }, next).listings);
+  });
+
+  test('a species just unlocked or asked for by a goal is always for sale, as an extra listing that stays put', () => {
+    const s = createWorld({ seed: 5 });
+    s.flags.tutorial = 'done';
+    rollMarket(s);
+    const week = marketOf(s).listings;
+    expect(week.some((l) => l.species === 'alpaca')).toBe(false);
+    // Level 2 mid-week: the alpaca and the other new species join the list after the week's draw.
+    s.level = 2;
+    const after = marketOf(s).listings;
+    expect(after.slice(0, ECONOMY.marketListings)).toEqual(week);
+    const extra = after.slice(ECONOMY.marketListings);
+    const fresh = SPECIES.filter((sp) => isBuilt(sp.id) && speciesLevel(sp.id) === 2).map((sp) => sp.id).sort();
+    expect(extra.map((l) => l.species)).toEqual(fresh);
+    expect(extra.find((l) => l.species === 'alpaca').id).toBe(`${marketOf(s).week}:alpaca`);
+    // Bought into the empty pen: it stays on the list as sold, and the other extras keep their ids and names.
+    const empty = s.placements.find((p) => p.kind === 'enclosure' && !s.animals.some((a) => a.enclosure === p.id));
+    s.coins = 10_000;
+    const alpaca = extra.find((l) => l.species === 'alpaca');
+    expect(buyListing(s, alpaca.id, empty.id)).toMatchObject({ ok: true, animal: { species: 'alpaca', enclosure: empty.id } });
+    const sold = marketOf(s).listings;
+    expect(sold.find((l) => l.id === alpaca.id)).toMatchObject({ species: 'alpaca', bought: true });
+    expect(sold.filter((l) => l.species !== 'alpaca')).toEqual(after.filter((l) => l.species !== 'alpaca'));
+    // A goal's species is listed while the zoo has none, whatever the week drew.
+    const next = s.clock.minute + ECONOMY.marketDays * DAY;
+    s.level = 6;
+    rollMarket(s, next);
+    progressOf(s).goals = [{ id: 99, kind: 'own', params: { species: 'red-panda' }, target: 1, base: 0 }];
+    expect(marketOf(s, next).listings.filter((l) => l.species === 'red-panda').length).toBeGreaterThan(0);
+    s.animals.push({ ...s.animals[0], id: 999, species: 'red-panda' });
+    expect(marketOf(s, next).listings.some((l) => l.id.endsWith(':red-panda'))).toBe(false);
+    // Weeks later, still at level 2, the level's species are all on the list while the zoo has none of them.
+    const later = createWorld({ seed: 5 });
+    later.flags.tutorial = 'done';
+    later.level = 2;
+    for (let w = 1; w <= 4; w++) {
+      const minute = later.clock.minute + w * ECONOMY.marketDays * DAY;
+      rollMarket(later, minute);
+      const species = new Set(marketOf(later, minute).listings.map((l) => l.species));
+      expect(fresh.every((sp) => species.has(sp))).toBe(true);
+    }
   });
 
   test('during the tutorial the market always has a goat pair', () => {

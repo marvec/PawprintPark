@@ -278,11 +278,11 @@ function shopScreen(ctx) {
       )
       .join('')}</ul>`;
   } else if (sec === 'food') {
-    body = `<p class="hint">${ctx.t('shop.food.storehouse', { used: 378, capacity: 600 })}</p><ul class="items">${shop.food
+    body = `<p class="hint">${ctx.t('shop.food.storehouse', { used: 378, count: 600 })}</p><ul class="items">${shop.food
       .map((f) =>
         item({
           title: ctx.t(`food.${f.id}`),
-          sub: f.locked ? '' : ctx.t('shop.food.stock', { count: f.stock, days: f.perDay ? Math.floor(f.stock / f.perDay) : '—' }),
+          sub: f.locked ? '' : ctx.t('shop.food.stock', { stock: f.stock, count: f.perDay ? Math.floor(f.stock / f.perDay) : '—' }),
           art: art('food', f.stock < f.perDay * 2 && !f.locked ? 'bad' : ''),
           price: `<span class="per">${coins(ctx, f.price)}<small>${ctx.t('shop.food.perPortion')}</small></span><span class="bulk">${shop.bulk.map((n) => `<span class="btn tiny">+${n}</span>`).join('')}</span>`,
           locked: f.locked ? f.unlockLevel : 0,

@@ -59,7 +59,7 @@ export function drivers(state, a, minute) {
   const area = groundOf(state, p);
   const needed = residents.reduce((s, r) => s + NEEDS[r.species].space, 0);
   const space = needed <= area ? 100 : Math.round(100 * (area / needed) ** 1.5);
-  out.push(space < 100 ? { id: 'space', score: space, note: 'driver.space.short', params: { tiles: Math.ceil(needed - area) } } : { id: 'space', score: 100 });
+  out.push(space < 100 ? { id: 'space', score: space, note: 'driver.space.short', params: { count: Math.ceil(needed - area) } } : { id: 'space', score: 100 });
 
   // Habitat: the right biome.
   const home = SPECIES_BY_ID[a.species].biome;

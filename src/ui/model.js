@@ -338,6 +338,10 @@ export function careShopModel(state, enclosureId) {
     food: FOODS.map((id) => ({ id, price: ECONOMY.foodPrices[id], stock: state.store.food[id] ?? 0, perDay: zooNeed[id] ?? 0 })),
     medicine: MEDICINES.map((id) => ({ id, price: ECONOMY.medicinePrice, stock: state.store.medicine[id] ?? 0 })),
     enclosure: p ? { id: p.id, place: placeOf(state, p.id) } : null,
+    // The enclosures equipment can go into (not the Reptile House), for the section's picker.
+    enclosures: enclosuresOf(state)
+      .filter((q) => !isHouse(q))
+      .map((q) => ({ id: q.id, place: placeOf(state, q.id) })),
     equipment: EQUIPMENT.map((id) => {
       const locked = isUnlocked(state, 'equipment', id) ? 0 : equipmentLevel(id);
       const check = p ? checkEquipment(state, p, id) : { ok: false, reason: 'pick', cost: ECONOMY.equipmentPrices[id] };
@@ -349,10 +353,15 @@ export function careShopModel(state, enclosureId) {
 
 // ---- Economy and progression (milestone 6) --------------------------------------------------------------------------
 
-/** The shop's Animals section: this week's listings, locked silhouettes, and animals born here that can leave. */
-export function marketModel(state) {
+/**
+ * The shop's Animals section: this week's listings, locked silhouettes, and animals born here that can leave. `forId`:
+ * the enclosure the animal is for, when the shop was opened from its panel (Add animals).
+ */
+export function marketModel(state, forId = null) {
   const m = marketOf(state);
+  const forPen = forId == null ? null : headOf(state, state.placements.find((p) => p.id === forId && p.kind === 'enclosure') ?? null);
   return {
+    forPlace: forPen ? placeOf(state, forPen.id) : null,
     refreshDays: m.refreshDays,
     coins: Math.round(state.coins),
     listings: m.listings.map((l) => ({ ...l, short: !l.bought && state.coins < l.price })),

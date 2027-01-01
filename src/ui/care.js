@@ -195,6 +195,8 @@ export function enclosureScreen(ctx, e) {
         .map((r) => `<li><button type="button" class="place" data-act="open-animal" data-arg="${r.id}">${portrait(r.species, 32)}<span>${esc(r.name)} ${sexMark(ctx, r.sex)}<small> · ${ctx.t(`stage.${r.stage}`)}</small></span>${r.warn ? warningIcon(r.warn.kind, r.warn.level, { size: 22, label: ctx.t(`warning.${r.warn.kind}`) }) : `<small>${ctx.t('ui.percent', { value: r.happiness })}</small>`}</button></li>`)
         .join('')}</ul>`
     : `<p class="hint">${ctx.t('enclosure.empty')}</p>`;
+  // Animals come from the market; this opens it with this enclosure picked.
+  const addAnimals = `<div class="actions">${btn(ctx.t('enclosure.addAnimals'), { icon: 'heart', cls: e.residents.length ? 'small' : 'small primary', act: 'shop-animals', arg: e.id })}</div>`;
   const c = e.care;
   const feeder = c.feeder.length
     ? c.feeder.map((f) => `<span class="chip feed ${f.have < f.need ? 'low' : ''}">${icon('food', { size: 14 })}${ctx.t('enclosure.feederRow', { food: ctx.t(`food.${f.food}`), have: f.have, need: f.need })}</span>`).join('')
@@ -206,7 +208,7 @@ export function enclosureScreen(ctx, e) {
     cls: 'side enclosure',
     icon: icon('fence'),
     body: `<p class="hint">${e.parts.length > 1 ? ctx.t('enclosure.joined', { count: e.parts.length, sizes: e.parts.map((q) => ctx.t(`size.${q.size}`)).join(' + '), area: num(ctx, e.area) }) : ctx.t('enclosure.area', { area: num(ctx, e.area) })}</p>
-    <h4>${ctx.t('enclosure.residents')}</h4>${residents}
+    <h4>${ctx.t('enclosure.residents')}</h4>${residents}${addAnimals}
     <h4>${ctx.t('enclosure.care')}</h4>
     <div class="stat-bars">
       ${bar(ctx.t('enclosure.cleanliness'), c.cleanliness, 'broom')}
@@ -219,7 +221,7 @@ export function enclosureScreen(ctx, e) {
     ${c.kit != null && c.kit <= 0 ? `<div class="callout bad">${warningIcon('fence', 'critical', { size: 22 })}<span>${ctx.t('enclosure.kitBroken')}</span></div>` : ''}
     <div class="chips"><b>${ctx.t('enclosure.feeder')}</b>${feeder}${c.freshness ? `<small>${ctx.t(`enclosure.fresh.${c.freshness}`)}</small>` : ''}${c.poop ? `<span class="chip">${ctx.t('enclosure.poop', { count: c.poop })}</span>` : ''}${e.temperature != null ? `<span class="chip">${icon('heat', { size: 14 })}${ctx.t('enclosure.temperature', { degrees: e.temperature })}</span>` : ''}</div>
     <h4>${ctx.t('enclosure.equipment')}</h4><div class="chips">${eq}</div>
-    <p class="hint">${ctx.t('enclosure.slots', { used: e.equipment.length, max: e.slots })}</p>
+    <p class="hint">${ctx.t('enclosure.slots', { used: e.equipment.length, count: e.slots })}</p>
     <h4>${ctx.t('enclosure.habitat')}</h4><p class="hint">${ctx.t('enclosure.level', { level: up.level })} · ${ctx.t('enclosure.upgradeHint')}</p>`,
     footer: `<div class="actions">
       ${e.here ? '' : btn(ctx.t('animal.goThere'), { icon: 'walk', act: 'go-enclosure', arg: e.id })}
@@ -282,14 +284,14 @@ export function careShopSection(ctx, section, m) {
   if (section === 'food') {
     const st = m.store;
     const up = st.upgrade;
-    const store = `<div class="callout">${icon('storage')}<span>${ctx.t('shop.food.storehouse', { used: num(ctx, st.used), capacity: num(ctx, st.capacity) })}</span>${
+    const store = `<div class="callout">${icon('storage')}<span>${ctx.t('shop.food.storehouse', { used: num(ctx, st.used), count: num(ctx, st.capacity) })}</span>${
       up ? (st.level >= up.level ? btn(ctx.t('shop.store.upgrade', { capacity: num(ctx, up.capacity), price: num(ctx, up.price) }), { cls: 'small', act: 'upgrade-store', disabled: m.coins < up.price }) : `<span class="lock">${icon('lock', { size: 14 })}${ctx.t('shop.store.locked', { level: up.level })}</span>`) : ''
     }</div>`;
     return `<p class="hint">${ctx.t('shop.food.hint')}</p>${store}<ul class="items">${m.food
       .map((f) =>
         row({
           title: ctx.t(`food.${f.id}`),
-          sub: f.perDay ? ctx.t('shop.food.stock', { count: num(ctx, f.stock), days: Math.floor(f.stock / f.perDay) }) : ctx.t('shop.food.stockOnly', { count: num(ctx, f.stock) }),
+          sub: f.perDay ? ctx.t('shop.food.stock', { stock: num(ctx, f.stock), count: Math.floor(f.stock / f.perDay) }) : ctx.t('shop.food.stockOnly', { count: num(ctx, f.stock) }),
           artHtml: art('food', f.perDay && f.stock < f.perDay * 2 ? 'bad' : ''),
           price: `<span class="per">${coins(ctx, f.price)}<small>${ctx.t('shop.food.perPortion')}</small></span><span class="bulk">${m.bulk.map((n) => `<button type="button" class="btn tiny" data-act="buy-food" data-arg="${f.id}:${n}" ${m.coins < f.price * n || st.capacity - st.used < n ? 'disabled' : ''}>+${n}</button>`).join('')}</span>`,
         }),
@@ -309,7 +311,15 @@ export function careShopSection(ctx, section, m) {
       .join('')}</ul><div class="callout">${icon('info')}<span>${ctx.t('shop.medicine.vet')}</span></div>`;
   }
   const eqIcon = { feeder: 'food', water: 'water', shelter: 'home', heater: 'heat', cooler: 'snow', pool: 'water', 'climbing-frame': 'tree', toy: 'sparkle', chute: 'shield' };
-  const head = m.enclosure ? `<p class="hint">${ctx.t('shop.equipment.for', { place: placeName(ctx, m.enclosure.place) })}</p>` : `<p class="hint">${ctx.t('shop.equipment.pick')}</p>`;
+  // Which enclosure the equipment goes into: picked right here, so the section works when opened from the shop too.
+  const picker = (m.enclosures ?? []).length
+    ? `<div class="chips equip-for">${m.enclosures
+        .map((e) => `<button type="button" class="biome-chip small" data-act="equip-for" data-arg="${e.id}" aria-pressed="${e.id === m.enclosure?.id}"><span class="swatch b-${e.place.biome}"></span>${placeName(ctx, e.place)}</button>`)
+        .join('')}</div>`
+    : '';
+  const head = m.enclosure
+    ? `<p class="hint">${ctx.t((m.enclosures ?? []).length > 1 ? 'shop.equipment.hint' : 'shop.equipment.for', { place: placeName(ctx, m.enclosure.place) })}</p>${picker}`
+    : `<p class="hint">${ctx.t((m.enclosures ?? []).length ? 'shop.equipment.pick' : 'shop.equipment.none')}</p>${picker}`;
   return `${head}<ul class="items grid">${m.equipment
     .map(
       (e) => `<li class="item ${e.locked ? 'locked' : e.ok ? '' : 'short'}"><button type="button" class="item-btn" data-act="buy-equipment" data-arg="${e.id}" ${e.ok ? '' : 'aria-disabled="true"'}>

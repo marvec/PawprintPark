@@ -13,20 +13,38 @@ export function createStrings(lang, table = STRINGS, { long = false } = {}) {
   const own = table[lang] ?? {};
   const fallback = table.en ?? {};
   const plurals = new Intl.PluralRules(lang);
+  const decimal = new Intl.NumberFormat(lang).formatToParts(1.5).find((p) => p.type === 'decimal')?.value ?? '.';
 
   /**
    * @param {string} key
-   * @param {Record<string, string | number>} [params] `count` picks a plural form
+   * @param {Record<string, string | number>} [params] `count` picks a plural form (`pluralForm`)
    */
   function t(key, params = {}) {
     let value = own[key] ?? fallback[key];
     if (value === undefined) return key;
-    if (typeof value === 'object') {
-      const form = typeof params.count === 'number' ? plurals.select(params.count) : 'other';
-      value = value[form] ?? value.other ?? '';
-    }
+    if (typeof value === 'object') value = value[pluralForm(value, params.count)] ?? value.other ?? '';
     if (long) value = stretchText(value);
     return value.replace(/\{(\w+)\}/g, (m, name) => (name in params ? String(params[name]) : m));
+  }
+
+  /**
+   * The plural form for a count: `zero` for 0 when the string has one (Czech "žádný druh", English "no species"; the
+   * language's own rules never pick it), else the language's form (Czech `one` 1, `few` 2–4, `many` fractions, `other`
+   * 0 and 5+). A count already formatted for display (`num`: "1 500", "2,5") is read back as a number.
+   * @param {Record<string, string>} forms
+   * @param {string | number | undefined} count
+   */
+  function pluralForm(forms, count) {
+    const n = typeof count === 'number' ? count : typeof count === 'string' ? readNumber(count) : NaN;
+    if (!Number.isFinite(n)) return 'other';
+    if (n === 0 && 'zero' in forms) return 'zero';
+    return plurals.select(n);
+  }
+
+  /** A number as `num` formats it in this language, read back ("1 500" → 1500, "2,5" → 2.5 in Czech). */
+  function readNumber(text) {
+    const plain = text.replace(/[\s\u00a0\u202f]/g, '').split(decimal).map((part) => part.replace(/[^\d-]/g, ''));
+    return plain.length > 2 || !/\d/.test(plain[0] + (plain[1] ?? '')) ? NaN : Number(plain.join('.'));
   }
 
   /** Whether the language has its own text for a key (not the English fallback). */
